@@ -13,6 +13,7 @@ import {
   type Result,
   type StreamChatRequest,
   type StreamChatResult,
+  type StreamDelta,
   type ThinkingGear,
   type VisionExtractRequest,
   type VisionExtractResult,
@@ -104,8 +105,21 @@ function endpointUrl(endpoint: ModelEndpoint): string {
   return `${base}/chat/completions`;
 }
 
-async function readSse(response: Response, now: () => number): Promise<SseSnapshot> {
-  const parser = createSseAccumulator({ onDelta: () => undefined, now });
+async function readSse(
+  response: Response,
+  now: () => number,
+  onDelta: ((delta: StreamDelta) => void) | undefined,
+): Promise<SseSnapshot> {
+  const parser = createSseAccumulator({
+    onDelta: (snapshot) => {
+      onDelta?.({
+        text: snapshot.text,
+        reasoningChars: snapshot.reasoningChars,
+        outChars: snapshot.outChars,
+      });
+    },
+    now,
+  });
   const body = response.body;
   if (!body) {
     return parser.finish();
@@ -223,13 +237,9 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
           }, response.status, gear, drop ?? "http"));
           return err(domainError(REASON.gatewayFailed, `模型请求失败。请求编号 ${request.requestId}。`));
         }
-        const snap = await readSse(response, now);
+        const snap = await readSse(response, now, request.onDelta);
         const fields = finishLog(snap, response.status, gear, drop);
-        if (snap.text.trim().length === 0) {
-          write("error", "ai_request_empty", request.requestId, fields);
-        } else {
-          write("info", "ai_request_done", request.requestId, fields);
-        }
+        write("info", "ai_request_done", request.requestId, fields);
         return ok({
           text: snap.text,
           finishReason: snap.finishReason,
@@ -300,8 +310,7 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
         let payload: unknown;
         try {
           payload = (await response.json()) as unknown;
-        } catch (error) {
-          const failed = error instanceof Error;
+        } catch {
           write("error", "ai_request_failed", request.requestId, {
             mode: "vision",
             model: options.vision.model,
@@ -311,7 +320,7 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
             reasoningChars: 0,
             finishReason: null,
             httpStatus: response.status,
-            drop: failed ? "invalid_body" : "invalid_body",
+            drop: "invalid_body",
             truncated: false,
             gear: "off",
           });

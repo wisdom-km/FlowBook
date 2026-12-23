@@ -236,4 +236,110 @@ describe("receipt extraction", () => {
     expect(gateway.calls).toHaveLength(0);
     expect(captured.lines.some((line) => line.includes("pdf_render_failed") && line.includes("total_pages=2") && line.includes("selected_count=2"))).toBe(true);
   });
+
+  it("unwraps fenced JSON, rejects a non-positive amount, and keeps a bank slip without an invoice number", async () => {
+    const book = personalBook();
+    const fencedPersonal = await extractReceiptImages({
+      requestId: "req-fence-p",
+      workspaceType: "personal",
+      images: [{ mimeType: "image/jpeg", base64: "p" }],
+      gateway: visionGateway(["```json\n" + personalRaw("围栏") + "\n```"]),
+      logger: book.ctx.logger,
+    });
+    expect(fencedPersonal.ok).toBe(true);
+    if (fencedPersonal.ok && fencedPersonal.value.drafts[0]?.schema === "personal") {
+      expect(fencedPersonal.value.drafts[0].merchant).toBe("围栏");
+    }
+    const fencedCompany = await extractReceiptImages({
+      requestId: "req-fence-c",
+      workspaceType: "company",
+      images: [{ mimeType: "image/jpeg", base64: "c" }],
+      gateway: visionGateway(["```\n" + companyRaw(113) + "\n```"]),
+      logger: book.ctx.logger,
+    });
+    expect(fencedCompany.ok).toBe(true);
+    if (fencedCompany.ok && fencedCompany.value.drafts[0]?.schema === "company") {
+      expect(fencedCompany.value.drafts[0].grossMinor).toBe(113);
+      expect(fencedCompany.value.drafts[0].totalsMismatch).toBe(false);
+    }
+    for (const amountMinor of [0, -5]) {
+      const rejected = await extractReceiptImages({
+        requestId: "req-amount",
+        workspaceType: "personal",
+        images: [{ mimeType: "image/jpeg", base64: "bad" }],
+        gateway: visionGateway([personalRaw("零").replace("1280", String(amountMinor))]),
+        logger: book.ctx.logger,
+      });
+      expect(rejected.ok).toBe(false);
+      if (!rejected.ok) {
+        expect(rejected.error.reasonCode).toBe(REASON.nonPositiveAmount);
+      }
+    }
+    const slip = JSON.stringify({
+      docType: "bank_slip",
+      invoiceDate: "2026-12-02",
+      sellerName: "甲",
+      netMinor: 100,
+      taxMinor: 0,
+      grossMinor: 100,
+      taxRateBps: 0,
+    });
+    const bank = await extractReceiptImages({
+      requestId: "req-slip",
+      workspaceType: "company",
+      images: [{ mimeType: "image/jpeg", base64: "slip" }],
+      gateway: visionGateway([slip]),
+      logger: book.ctx.logger,
+    });
+    expect(bank.ok).toBe(true);
+    if (bank.ok && bank.value.drafts[0]?.schema === "company") {
+      expect(bank.value.drafts[0].docType).toBe("bank_slip");
+      expect(bank.value.drafts[0].invoiceNo).toBe("");
+      expect(bank.value.drafts[0].buyerName).toBe("");
+      expect(bank.value.drafts[0].totalsMismatch).toBe(false);
+    }
+    const cut = await extractReceiptImages({
+      requestId: "req-cut-json",
+      workspaceType: "personal",
+      images: [{ mimeType: "image/jpeg", base64: "cut" }],
+      gateway: visionGateway(['```json\n{"amountMinor":']),
+      logger: book.ctx.logger,
+    });
+    expect(cut.ok).toBe(false);
+    if (!cut.ok) {
+      expect(cut.error.reasonCode).toBe(REASON.visionRejected);
+    }
+  });
+
+  it("logs pdf_render_failed when the page count returns an error", async () => {
+    const captured = capture(actor("owner", ["ws-p"]), "req-count");
+    const pdf: PdfPagePort = {
+      async getPageCount() {
+        return err(domainError(REASON.gatewayFailed, "count"));
+      },
+      async renderPageToJpeg() {
+        return err(domainError(REASON.gatewayFailed, "unused"));
+      },
+    };
+    const gateway = visionGateway([personalRaw("不会发生")]);
+    const result = await extractPdfReceipts({
+      requestId: "req-count",
+      workspaceType: "personal",
+      relPath: REL,
+      pdf,
+      gateway,
+      logger: captured.ctx.logger,
+    });
+    expect(result.ok).toBe(false);
+    expect(gateway.calls).toHaveLength(0);
+    expect(
+      captured.lines.some(
+        (line) =>
+          line.includes("pdf_render_failed") &&
+          line.includes("total_pages=0") &&
+          line.includes("selected_count=0") &&
+          line.includes("cause=gateway_failed"),
+      ),
+    ).toBe(true);
+  });
 });

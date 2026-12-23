@@ -225,4 +225,72 @@ describe("openai gateway contract", () => {
       expect(text).not.toContain(token);
     }
   });
+
+  it("forwards throttled onDelta text from a split SSE stream", async () => {
+    let now = 0;
+    const seen: string[] = [];
+    const encoder = new TextEncoder();
+    const chunks = [
+      'data: {"choices":[{"delta":{"content":"甲"},"finish_reason":null}]}\n',
+      'data: {"choices":[{"delta":{"content":"乙"},"finish_reason":null}]}\n',
+      'data: {"choices":[{"delta":{"content":"丙"},"finish_reason":"stop"}]}\n',
+    ];
+    const clocks = [0, 69, 140];
+    let index = 0;
+    const fetchFn: GatewayFetch = async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            if (index >= chunks.length) {
+              controller.close();
+              return;
+            }
+            now = clocks[index] ?? 140;
+            const piece = chunks[index];
+            index += 1;
+            if (piece !== undefined) {
+              controller.enqueue(encoder.encode(piece));
+            }
+            await new Promise<void>((resolve) => {
+              setTimeout(resolve, 0);
+            });
+          },
+        }),
+        { status: 200 },
+      );
+    const gateway = createOpenAiGateway({
+      chat: endpoint("chat-delta"),
+      vision: endpoint("vision-fixture"),
+      logger: recorder().logger,
+      fetchFn,
+      now: () => now,
+    });
+    const result = await gateway.streamChat({
+      ...chatRequest("off", "流"),
+      onDelta: (delta) => seen.push(delta.text),
+    });
+    expect(result.ok && result.value.text).toBe("甲乙丙");
+    expect(seen).toEqual(["甲", "甲乙丙"]);
+  });
+
+  it("logs only ai_request_done when an HTTP 200 stream body is empty", async () => {
+    const fetchFn: GatewayFetch = async () =>
+      sse(['data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n', "data: [DONE]\n"]);
+    const { logger, lines } = recorder();
+    const gateway = createOpenAiGateway({
+      chat: endpoint("chat-empty"),
+      vision: endpoint("vision-fixture"),
+      logger,
+      fetchFn,
+      now: () => 3,
+    });
+    const result = await gateway.streamChat(chatRequest("off"));
+    expect(result.ok && result.value.text).toBe("");
+    expect(result.ok && result.value.outChars).toBe(0);
+    const logged = lines.filter((line) => line.includes("ai_request_"));
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain("ai_request_done");
+    expect(logged[0]).toContain("out_chars=0");
+    expect(logged.join("\n")).not.toContain("ai_request_empty");
+  });
 });

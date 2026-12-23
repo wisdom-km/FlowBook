@@ -7,11 +7,18 @@ export interface ChatMessage {
   readonly content: string;
 }
 
+export interface StreamDelta {
+  readonly text: string;
+  readonly reasoningChars: number;
+  readonly outChars: number;
+}
+
 export interface StreamChatRequest {
   readonly requestId: string;
   readonly messages: readonly ChatMessage[];
   readonly gear: ThinkingGear;
   readonly maxOutputTokens: number;
+  readonly onDelta?: (delta: StreamDelta) => void;
 }
 
 export interface StreamChatResult {

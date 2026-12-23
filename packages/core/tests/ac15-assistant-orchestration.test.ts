@@ -233,6 +233,59 @@ describe("assistant orchestration", () => {
     expect(gateway.calls[0]?.maxOutputTokens).toBe(THINKING_OUTPUT_BUDGET.medium);
     expect(gateway.calls[1]?.gear).toBe("off");
     expect(gateway.calls[1]?.maxOutputTokens).toBe(THINKING_OUTPUT_BUDGET.off);
+    expect(book.lines.filter((line) => line.includes("ai_request_retry"))).toHaveLength(1);
+  });
+
+  it("forwards stream fragments and logs one retry plus one empty when the retry stays blank", async () => {
+    const book = personalBook();
+    const seen: string[] = [];
+    let step = 0;
+    const gateway: AiGatewayPort = {
+      async streamChat(request) {
+        const burned = step === 0;
+        step += 1;
+        request.onDelta?.({
+          text: burned ? "片" : "段",
+          reasoningChars: burned ? 4 : 0,
+          outChars: 1,
+        });
+        book.ctx.logger.info("ai_request_done", request.requestId, "mobile.ai", {
+          mode: "chat",
+          out_chars: 0,
+          reasoning_chars: burned ? 4 : 0,
+          finish_reason: burned ? "length" : "stop",
+          gear: request.gear,
+        });
+        return ok(
+          replied("", request.gear, {
+            finishReason: burned ? "length" : "stop",
+            reasoningChars: burned ? 4 : 0,
+            outChars: 0,
+          }),
+        );
+      },
+      async extractVision() {
+        return err(domainError(REASON.gatewayFailed, "unused"));
+      },
+    };
+    const result = await runAssistantTurn({
+      requestId: "req-chain",
+      gear: "high",
+      digest: digestFor(book, "烧空后再空"),
+      gateway,
+      logger: book.ctx.logger,
+      onDelta: (delta) => seen.push(delta.text),
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.reasonCode).toBe(REASON.assistantEmpty);
+      expect(result.error.message).toContain("req-chain");
+    }
+    expect(seen).toEqual(["片", "段"]);
+    expect(step).toBe(2);
+    expect(book.lines.filter((line) => line.includes("ai_request_empty"))).toHaveLength(1);
+    expect(book.lines.filter((line) => line.includes("ai_request_retry"))).toHaveLength(1);
+    expect(book.lines.filter((line) => line.includes("ai_request_done"))).toHaveLength(2);
   });
 
   it("keeps only the closed say when the JSON is cut off", async () => {

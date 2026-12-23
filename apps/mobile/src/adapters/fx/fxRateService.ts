@@ -32,6 +32,7 @@ export interface FxRateServiceOptions {
   readonly actor: ActorContext;
   readonly fetchFn: (url: string) => Promise<Response>;
   readonly logger: AppLogger;
+  readonly buildUrl?: (query: FxRateQuery) => string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -56,6 +57,7 @@ function referenceUrl(query: FxRateQuery): string {
 
 export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
   const { store, actor, fetchFn, logger } = options;
+  const urlFor = options.buildUrl ?? referenceUrl;
 
   function useFallback(query: FxRateQuery, cause: "offline" | "http_status" | "invalid_body", httpStatus: number | null): Result<FxRateQuote, DomainError> {
     logger.warn("fx_rate_fallback", query.requestId, MODULE, {
@@ -68,6 +70,16 @@ export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
 
   return {
     async getRate(query: FxRateQuery): Promise<Result<FxRateQuote, DomainError>> {
+      if (query.baseCurrency === query.quoteCurrency) {
+        return ok({
+          baseCurrency: query.baseCurrency,
+          quoteCurrency: query.quoteCurrency,
+          rateDate: query.rateDate,
+          rateE6: 1_000_000,
+          isFallback: false,
+          source: "identity",
+        });
+      }
       const cached = store.findFxRate(actor, query.workspaceId, query.baseCurrency, query.quoteCurrency, query.rateDate);
       if (!cached.ok) {
         return err(cached.error);
@@ -84,10 +96,9 @@ export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
       }
       let response: Response;
       try {
-        response = await fetchFn(referenceUrl(query));
-      } catch (error) {
-        const offline = error instanceof Error ? "offline" : "offline";
-        return useFallback(query, offline, null);
+        response = await fetchFn(urlFor(query));
+      } catch {
+        return useFallback(query, "offline", null);
       }
       if (!response.ok) {
         return useFallback(query, "http_status", response.status);
@@ -95,9 +106,8 @@ export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
       let payload: unknown;
       try {
         payload = (await response.json()) as unknown;
-      } catch (error) {
-        const invalid = error instanceof Error ? "invalid_body" : "invalid_body";
-        return useFallback(query, invalid, response.status);
+      } catch {
+        return useFallback(query, "invalid_body", response.status);
       }
       const rate = isRecord(payload) ? payload.rate_e6 : undefined;
       if (typeof rate !== "number" || !Number.isSafeInteger(rate) || rate <= 0) {

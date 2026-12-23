@@ -183,7 +183,7 @@ D:\FlowBook
 | `period_locked` | INFO | 月份封账成功（`count`：被打上 `locked_at` 的分录数）。拒绝仍走 `entry_rejected` |
 | `bill_import_done` / `bill_import_failed` | INFO / ERROR | 账单导入汇总（`added`, `transfer`, `skipped`, `cause`） |
 | `backup_exported` / `backup_restored` / `backup_failed` | INFO / ERROR | `.flowbook`/`.flowclaim`（`kind`, `entries`, `cause`） |
-| `ai_request_done` / `ai_request_retry` / `ai_request_empty` / `ai_request_failed` | INFO / WARN / ERROR | AI 调用（`mode`, `model`, `duration_ms`, `in_chars`, `out_chars`, `reasoning_chars`, `finish_reason`, `http_status`, `drop`, `truncated`, `gear`）。Phase 3 起由网关适配器和 `runAssistantTurn` 发出。不写提示词、回复、思维链或图片字节 |
+| `ai_request_done` / `ai_request_retry` / `ai_request_empty` / `ai_request_failed` | INFO / WARN / ERROR | AI 调用（`mode`, `model`, `duration_ms`, `in_chars`, `out_chars`, `reasoning_chars`, `finish_reason`, `http_status`, `drop`, `truncated`, `gear`）。HTTP 200 流结束只记一次 `ai_request_done`。`ai_request_empty` 只由 `runAssistantTurn` 在最终正文仍为空时记一次。不写提示词、回复、思维链或图片字节 |
 | `pdf_render_done` / `pdf_render_failed` | INFO / ERROR | PDF 渲染（`total_pages`, `selected_count`, `cause`）。Phase 3 由 `extractPdfReceipts` 发出 |
 | `fx_rate_fallback` | WARN | 公开汇率不可用，改用内置表（`cause`: `offline`\|`http_status`\|`invalid_body`，`quote_currency`，HTTP 失败另有 `http_status`）。不记响应正文，不记 `rate_e6` |
 | `calendar_export_done` | INFO | 日历导出（`channel`: `ics`\|`gemini_prompt`, `item_count`） |
@@ -193,7 +193,7 @@ D:\FlowBook
 
 - **界面兜底（M-05，Phase 0 已落地）**：`apps/mobile/App.tsx` 外层是 `AppErrorBoundary`。未捕获的渲染异常只向用户显示人话「应用发生意外错误，请重试或导出诊断日志」和 `request_id`（`err_` + 毫秒时间戳）。堆栈不进界面。日志走注入的 `AppLogger`，界面不写文件、不发网络。Phase 2B 的 `RollingFileLogger` 已按本节格式落盘，并提供 `flush()` 与 `exportMergedLogs(requestId)`。设置页按钮和真机导出未做。
 - **Phase 2B 已记的事件**：`bill_import_done` / `bill_import_failed`（字段只有 `added`、`transfer`、`skipped`、`cause`）、`backup_exported` / `backup_restored` / `backup_failed`（`kind`、`entries`、`cause`）、`log_export_done`、`sidecar_json_unreadable`。导入和备份日志不写金额、商户名或单号。
-- **Phase 3 已记的事件**：上表中的 `ai_request_*`、`pdf_render_*`、`fx_rate_fallback`，以及双模型配置保存时的 `settings_saved`（只有 `chat_configured`、`vision_configured` 两个布尔值）。不记 `apiKey`、完整 URL、提示词、回复、思维链、金额或图片字节。
+- **Phase 3 已记的事件**：上表中的 `ai_request_*`、`pdf_render_*`、`fx_rate_fallback`，以及双模型配置保存时的 `settings_saved`（只有 `chat_configured`、`vision_configured` 两个布尔值）。HTTP 200 空正文不记 `ai_request_empty`。不记 `apiKey`、完整 URL、提示词、回复、思维链、金额或图片字节。
 - **绝对禁止写入日志**：`apiKey`、`api_key`、`authorization`、`token`、`password`、`secret`、具体金额、账户余额、卡号、商户/客户/联系人姓名、票据原图、用户提示词正文、AI 回复正文、AI 思维链。`LogSanitizer` 按拆词丢掉含 `amount`、`balance`、`card`、`merchant`、`counterparty`、`prompt`、`content`、`reasoning`、`thought`、`image` 的键。最后一个词是 `chars` 或 `count` 的计数键保留，例如 `in_chars`、`out_chars`、`reasoning_chars`、`selected_count`、`item_count`。`reason_code` 保留。
 - **指标与链路**：未落地（V1 纯本地离线）。
 
@@ -204,7 +204,7 @@ D:\FlowBook
 
 | 编号 | 工具 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志 / AI 网关 / 汇率 / 状态契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip）。Phase 3 本地 2026-12-24 退出码 0（34 test files，116 tests，0 skip） |
+| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志 / AI 网关 / 汇率 / 状态契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip）。Phase 3 本地 2026-12-24 退出码 0（34 test files，122 tests，0 skip） |
 | C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **已通过**于 `f962c81`（run `51333518114`）和 `014bb79`（run `51337975066`，9 tests，0 skip）。其后的文档提交以它自己的 PR `check` 为准 |
 | C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **已落地**（2026-12-23 `PUT repos/wisdom-km/FlowBook/branches/main/protection` 退出码 0：必须经 PR，必需检查 `check`（GitHub Actions app_id 15368，strict），禁止 force push，禁止删除分支，管理员不可绕过。核准人数为 0） |
 

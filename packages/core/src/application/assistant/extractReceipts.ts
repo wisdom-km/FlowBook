@@ -111,6 +111,9 @@ function parsePersonal(record: Record<string, unknown>): Result<PersonalReceiptD
   if (!amountMinor.ok) {
     return amountMinor;
   }
+  if (amountMinor.value <= 0) {
+    return err(domainError(REASON.nonPositiveAmount, "金额必须大于 0。见 PRD.md 第 7 节。"));
+  }
   if (!txDate || !currency || !merchant || !categoryHint) {
     return err(domainError(REASON.visionRejected, "个人票据缺少日期、金额、币种、商户或分类，没有写入账本。"));
   }
@@ -125,12 +128,19 @@ function parsePersonal(record: Record<string, unknown>): Result<PersonalReceiptD
   });
 }
 
+const VAT_DOC_TYPES = new Set(["vat_special", "vat_normal"]);
+
+function readText(record: Record<string, unknown>, key: string): string {
+  const value = record[key];
+  return typeof value === "string" ? value.trim() : "";
+}
+
 function parseCompany(record: Record<string, unknown>): Result<CompanyReceiptDraft, DomainError> {
   const docType = readString(record, "docType");
-  const invoiceNo = readString(record, "invoiceNo");
+  const invoiceNo = readText(record, "invoiceNo");
   const invoiceDate = readString(record, "invoiceDate");
   const sellerName = readString(record, "sellerName");
-  const buyerName = readString(record, "buyerName");
+  const buyerName = readText(record, "buyerName");
   const netMinor = readMinor(record, "netMinor");
   const taxMinor = readMinor(record, "taxMinor");
   const grossMinor = readMinor(record, "grossMinor");
@@ -139,7 +149,11 @@ function parseCompany(record: Record<string, unknown>): Result<CompanyReceiptDra
   if (!taxMinor.ok) return err(taxMinor.error);
   if (!grossMinor.ok) return err(grossMinor.error);
   if (!taxRate.ok) return err(taxRate.error);
-  if (!docType || !invoiceNo || !invoiceDate || !sellerName || !buyerName) {
+  if (grossMinor.value <= 0 || netMinor.value < 0 || taxMinor.value < 0) {
+    return err(domainError(REASON.nonPositiveAmount, "价税金额不能为负，价税合计必须大于 0。见 PRD.md 第 7 节。"));
+  }
+  const vatDoc = docType !== null && VAT_DOC_TYPES.has(docType);
+  if (!docType || !invoiceDate || !sellerName || (vatDoc && (invoiceNo.length === 0 || buyerName.length === 0))) {
     return err(domainError(REASON.visionRejected, "公司税票字段不完整，没有写入账本。"));
   }
   const checked = verifyInvoiceTotals(netMinor.value, taxMinor.value, grossMinor.value, taxRate.value);
@@ -163,10 +177,26 @@ function parseCompany(record: Record<string, unknown>): Result<CompanyReceiptDra
   });
 }
 
+function stripFence(rawText: string): string {
+  const trimmed = rawText.trim();
+  if (!trimmed.startsWith("```")) {
+    return trimmed;
+  }
+  const newline = trimmed.indexOf("\n");
+  if (newline < 0) {
+    return trimmed;
+  }
+  let body = trimmed.slice(newline + 1);
+  if (body.endsWith("```")) {
+    body = body.slice(0, -3);
+  }
+  return body.trim();
+}
+
 function parseDraft(rawText: string, schema: WorkspaceType): Result<ReceiptDraft, DomainError> {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(rawText) as unknown;
+    parsed = JSON.parse(stripFence(rawText)) as unknown;
   } catch (error) {
     if (error instanceof SyntaxError) {
       return err(domainError(REASON.visionRejected, "识图结果不是可确认的草稿，没有写入账本。"));
@@ -241,15 +271,19 @@ export async function extractPdfReceipts(input: PdfExtractInput): Promise<Result
   try {
     const count = await input.pdf.getPageCount(input.relPath);
     if (!count.ok) {
+      input.logger.error("pdf_render_failed", input.requestId, MODULE, {
+        total_pages: 0,
+        selected_count: 0,
+        cause: count.error.reasonCode,
+      });
       return err(count.error);
     }
     totalPages = count.value;
-  } catch (error) {
-    const cause = error instanceof Error ? "render_threw" : "render_threw";
+  } catch {
     input.logger.error("pdf_render_failed", input.requestId, MODULE, {
       total_pages: 0,
       selected_count: 0,
-      cause,
+      cause: "render_threw",
     });
     return err(domainError(REASON.gatewayFailed, "PDF 页数读取失败，没有识图，也没有改原文件。"));
   }
@@ -283,12 +317,11 @@ export async function extractPdfReceipts(input: PdfExtractInput): Promise<Result
       pages.push(jpeg.value);
     }
     jpegPages = pages;
-  } catch (error) {
-    const cause = error instanceof Error ? "render_threw" : "render_threw";
+  } catch {
     input.logger.error("pdf_render_failed", input.requestId, MODULE, {
       total_pages: totalPages,
       selected_count: selected.length,
-      cause,
+      cause: "render_threw",
     });
     return err(domainError(REASON.gatewayFailed, "PDF 选页渲染失败，没有识图，也没有改原文件。"));
   }

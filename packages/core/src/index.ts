@@ -178,6 +178,7 @@ export type {
   ChatMessage,
   StreamChatRequest,
   StreamChatResult,
+  StreamDelta,
   ThinkingGear,
   VisionExtractRequest,
   VisionExtractResult,

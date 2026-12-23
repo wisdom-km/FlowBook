@@ -199,6 +199,49 @@ describe("fx cache, secret config, and workspace state", () => {
     store.getState().beginUserDrag();
     store.getState().noteScroll();
     expect(store.getState().dismissKeyboard).toBe(true);
+    store.getState().clearDismissKeyboard();
+    expect(store.getState().dismissKeyboard).toBe(false);
+    store.getState().noteScroll();
+    expect(store.getState().dismissKeyboard).toBe(true);
+    store.getState().beginProgrammaticScroll();
+    expect(store.getState().dismissKeyboard).toBe(false);
     expect(store.getState().book("personal").draftText).toBe("个人草稿");
+  });
+
+  it("returns one-to-one for the same currency and honors a custom rate url", async () => {
+    const { store, actor } = openBook();
+    let calls = 0;
+    const urls: string[] = [];
+    const service = createFxRateService({
+      store,
+      actor,
+      logger: recorder().logger,
+      buildUrl: (query) => `https://rates.example/v1?base=${query.baseCurrency}&quote=${query.quoteCurrency}`,
+      fetchFn: async (url) => {
+        calls += 1;
+        urls.push(url);
+        return Response.json({ rate_e6: 7_100_000 });
+      },
+    });
+    const same = must(await service.getRate({
+      requestId: "req-same",
+      workspaceId: "ws-p",
+      baseCurrency: "CNY",
+      quoteCurrency: "CNY",
+      rateDate: DAY,
+    }));
+    expect(same.rateE6).toBe(1_000_000);
+    expect(same.isFallback).toBe(false);
+    expect(same.source).toBe("identity");
+    expect(calls).toBe(0);
+    const cross = must(await service.getRate({
+      requestId: "req-url",
+      workspaceId: "ws-p",
+      baseCurrency: "USD",
+      quoteCurrency: "CNY",
+      rateDate: DAY,
+    }));
+    expect(cross.rateE6).toBe(7_100_000);
+    expect(urls).toEqual(["https://rates.example/v1?base=USD&quote=CNY"]);
   });
 });

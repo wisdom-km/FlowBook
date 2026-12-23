@@ -5,7 +5,7 @@ import { chatQuickReply } from "./chatQuickReply";
 import { THINKING_OUTPUT_BUDGET, decideThinkingRetry, unpackAssistantReply } from "./streamReplyParser";
 import type { DraftCard, ReplyAction } from "./streamReplyParser";
 import { buildLedgerDigest, type DigestInput } from "../digest/ledgerDigest";
-import type { AiGatewayPort, StreamChatResult, ThinkingGear } from "../ports/aiGatewayPort";
+import type { AiGatewayPort, StreamChatResult, StreamDelta, ThinkingGear } from "../ports/aiGatewayPort";
 
 const MODULE = "core.assistant";
 
@@ -29,6 +29,7 @@ export interface AssistantTurnInput {
   readonly digest: DigestInput;
   readonly gateway: AiGatewayPort;
   readonly logger: AppLogger;
+  readonly onDelta?: (delta: StreamDelta) => void;
 }
 
 function missingRequest(requestId: string): Result<never, DomainError> | null {
@@ -104,6 +105,7 @@ export async function runAssistantTurn(input: AssistantTurnInput): Promise<Resul
     messages: digest.value.messages,
     gear: input.gear,
     maxOutputTokens: THINKING_OUTPUT_BUDGET[input.gear],
+    onDelta: input.onDelta,
   });
   if (!first.ok) {
     return err(first.error);
@@ -121,6 +123,7 @@ export async function runAssistantTurn(input: AssistantTurnInput): Promise<Resul
       messages: digest.value.messages,
       gear: "off",
       maxOutputTokens: THINKING_OUTPUT_BUDGET.off,
+      onDelta: input.onDelta,
     });
     if (!second.ok) {
       return err(second.error);

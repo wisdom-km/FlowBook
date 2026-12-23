@@ -33,6 +33,7 @@ export interface ChatWorkspaceState {
   beginUserDrag(): void;
   endUserDrag(): void;
   noteScroll(): void;
+  clearDismissKeyboard(): void;
 }
 
 const EMPTY_CALENDAR: CalendarFilter = { year: 2026, month: 12, filter: "all" };
@@ -69,13 +70,13 @@ export function createChatWorkspaceStore(): StoreApi<ChatWorkspaceState> {
       set({ books: withBook(get().books, workspaceId, { calendar }) });
     },
     beginProgrammaticScroll(): void {
-      set({ programmaticScrolling: true });
+      set({ programmaticScrolling: true, dismissKeyboard: false });
     },
     endProgrammaticScroll(): void {
       set({ programmaticScrolling: false });
     },
     beginUserDrag(): void {
-      set({ userDragging: true });
+      set({ userDragging: true, dismissKeyboard: false });
     },
     endUserDrag(): void {
       set({ userDragging: false });
@@ -86,6 +87,9 @@ export function createChatWorkspaceStore(): StoreApi<ChatWorkspaceState> {
         return;
       }
       set({ dismissKeyboard: true });
+    },
+    clearDismissKeyboard(): void {
+      set({ dismissKeyboard: false });
     },
   }));
 }
