@@ -181,8 +181,8 @@ D:\FlowBook
 | 编号 | 工具 | 内容 | 状态 |
 | --- | --- | --- | --- |
 | C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1） |
-| C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **工作流已入库**。提交 `f962c81` 的 job `check` 已通过（run `51333518114`）。本次收口提交的结果以 PR 上新的 `check` 为准，出结果前不写成已通过 |
-| C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **未落地**（job 名是 `check`。合入前用 `gh api` 设置；未拿到该命令的成功输出前不写成已通过） |
+| C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **已通过**于 `f962c81`（run `51333518114`）和 `014bb79`（run `51337975066`，9 tests，0 skip）。其后的文档提交以它自己的 PR `check` 为准 |
+| C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **已落地**（2026-12-23 `PUT repos/wisdom-km/FlowBook/branches/main/protection` 退出码 0：必须经 PR，必需检查 `check`（GitHub Actions app_id 15368，strict），禁止 force push，禁止删除分支，管理员不可绕过。核准人数为 0） |
 
 ## 13. 开发环境与构建说明
 
