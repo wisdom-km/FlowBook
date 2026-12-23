@@ -1,0 +1,55 @@
+import type { DomainError, Result } from "../../domain/result";
+
+export type ThinkingGear = "off" | "low" | "medium" | "high";
+
+export interface ChatMessage {
+  readonly role: "system" | "user" | "assistant";
+  readonly content: string;
+}
+
+export interface StreamDelta {
+  readonly text: string;
+  readonly reasoningChars: number;
+  readonly outChars: number;
+}
+
+export interface StreamChatRequest {
+  readonly requestId: string;
+  readonly messages: readonly ChatMessage[];
+  readonly gear: ThinkingGear;
+  readonly maxOutputTokens: number;
+  readonly onDelta?: (delta: StreamDelta) => void;
+}
+
+export interface StreamChatResult {
+  readonly text: string;
+  readonly finishReason: string | null;
+  readonly reasoningChars: number;
+  readonly outChars: number;
+  readonly inChars: number;
+  readonly durationMs: number;
+  readonly httpStatus: number | null;
+  readonly model: string;
+  readonly gear: ThinkingGear;
+  readonly truncated: boolean;
+}
+
+export interface VisionImageInput {
+  readonly mimeType: string;
+  readonly base64: string;
+}
+
+export interface VisionExtractRequest {
+  readonly requestId: string;
+  readonly image: VisionImageInput;
+  readonly schema: "personal" | "company";
+}
+
+export interface VisionExtractResult {
+  readonly rawText: string;
+}
+
+export interface AiGatewayPort {
+  streamChat(request: StreamChatRequest): Promise<Result<StreamChatResult, DomainError>>;
+  extractVision(request: VisionExtractRequest): Promise<Result<VisionExtractResult, DomainError>>;
+}

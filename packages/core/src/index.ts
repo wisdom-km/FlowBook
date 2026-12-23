@@ -160,6 +160,33 @@ export type {
 } from "./application/assistant/streamReplyParser";
 export { foldDraftCards, parseReplyBlocks } from "./application/assistant/replyFormat";
 export type { FoldedCards, FormatBlock } from "./application/assistant/replyFormat";
+export { runAssistantTurn } from "./application/assistant/runAssistantTurn";
+export type { AssistantTurnInput, AssistantTurnValue, CrossWorkspaceAlert } from "./application/assistant/runAssistantTurn";
+export { extractPdfReceipts, extractReceiptImages } from "./application/assistant/extractReceipts";
+export type {
+  CompanyReceiptDraft,
+  ImageExtractInput,
+  ImageExtractValue,
+  PdfExtractInput,
+  PdfExtractValue,
+  PersonalReceiptDraft,
+  ReceiptDraft,
+  ReceiptImage,
+} from "./application/assistant/extractReceipts";
+export type {
+  AiGatewayPort,
+  ChatMessage,
+  StreamChatRequest,
+  StreamChatResult,
+  StreamDelta,
+  ThinkingGear,
+  VisionExtractRequest,
+  VisionExtractResult,
+  VisionImageInput,
+} from "./application/ports/aiGatewayPort";
+export type { AiDualModelConfig, ModelEndpoint, SecretStorePort } from "./application/ports/secretStorePort";
+export type { PdfPagePort } from "./application/ports/pdfPagePort";
+export type { FxRatePort, FxRateQuery, FxRateQuote } from "./application/ports/fxRatePort";
 export { BANK_PRESETS, findBankPreset, searchBankPresets } from "./domain/bankPresets";
 export type { BankPreset, BankRegion } from "./domain/bankPresets";
 export {

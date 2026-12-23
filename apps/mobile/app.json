@@ -10,6 +10,9 @@
     },
     "ios": {
       "bundleIdentifier": "io.github.wisdomkm.flowbook"
-    }
+    },
+    "plugins": [
+      "expo-secure-store"
+    ]
   }
 }

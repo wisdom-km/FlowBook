@@ -19,6 +19,9 @@ export const REASON = {
   pageSelectionRejected: "page_selection_rejected",
   snapshotFailed: "snapshot_failed",
   archiveRejected: "archive_rejected",
+  assistantEmpty: "assistant_empty",
+  visionRejected: "vision_rejected",
+  gatewayFailed: "gateway_failed",
 } as const;
 
 export type ReasonCode = (typeof REASON)[keyof typeof REASON];
