@@ -62,6 +62,41 @@ function kinds(query: CalendarQuery, date: string): string[] {
 }
 
 describe("calendar board and export", () => {
+  it("formats gemini amounts and stamps each ics event (AC-12)", () => {
+    const usd: CalendarItem = {
+      id: "usd",
+      date: "2026-12-06",
+      tone: "info",
+      family: "subscription",
+      kind: "renewal",
+      title: "美元订阅",
+      amountMinor: 3_000,
+      currency: "USD",
+      cycle: "monthly",
+      intervalDays: null,
+      remindDaysBefore: 1,
+      accountId: "card-usd",
+    };
+    const jpy: CalendarItem = {
+      ...usd,
+      id: "jpy",
+      date: "2026-12-07",
+      title: "日元订阅",
+      amountMinor: 1_500,
+      currency: "JPY",
+      accountId: "card-jpy",
+    };
+    const prompt = renderGeminiPrompt([jpy, usd]);
+    expect(prompt).toContain("金额：USD 30.00");
+    expect(prompt).toContain("金额：JPY 1500");
+    expect(prompt).not.toContain("金额：3000");
+    expect(prompt).not.toContain("金额：1500\n");
+    const stamped = renderIcs([usd], "20261223T153045Z");
+    expect(stamped).toContain("DTSTAMP:20261223T153045Z");
+    expect(stamped).toContain("DESCRIPTION:金额：USD 30.00");
+    expect(stamped).not.toContain("T000000Z");
+  });
+
   it("applies the three personal and company filters (AC-12)", () => {
     const personalAll = { ...sources(), workspaceType: "personal" as const, filter: "all" as const };
     const personalSub = { ...sources(), workspaceType: "personal" as const, filter: "subscription" as const };
@@ -109,6 +144,36 @@ describe("calendar board and export", () => {
     expect(code(buildMonthBoard({ ...companyAll, month: 0 }))).toBe("recurring_rule_rejected");
   });
 
+  it("isolates workspaces and raises overdue or soon tones from today (AC-12)", () => {
+    const own = rule({ id: "own", nextRunDate: "2026-12-01", ruleKind: "subscription" });
+    const other = rule({ id: "other", nextRunDate: "2026-12-02", ruleKind: "subscription", workspaceId: "ws-co" });
+    const dueToday = rule({ id: "today", nextRunDate: "2026-12-10", ruleKind: "subscription" });
+    const soon = rule({ id: "soon", nextRunDate: "2026-12-13", ruleKind: "subscription" });
+    const later = rule({ id: "later", nextRunDate: "2026-12-14", ruleKind: "subscription" });
+    const cancel = rule({ id: "cancel", nextRunDate: "2026-12-28", ruleKind: "subscription", toCancel: true });
+    const query = {
+      year: 2026,
+      month: 12,
+      workspaceType: "personal" as const,
+      filter: "all" as const,
+      workspaceId: "ws-p",
+      today: "2026-12-10",
+      rules: [own, other, dueToday, soon, later, cancel],
+      cards: [],
+      agreements: [],
+    };
+    const month = board(query);
+    const quiet = board({ ...query, today: undefined });
+    expect(dayCell(quiet, "2026-12-01").tone).toBe("info");
+    expect(dayCell(month, "2026-12-01").tone).toBe("danger");
+    expect(dayCell(month, "2026-12-02").items).toEqual([]);
+    expect(dayCell(month, "2026-12-10").tone).toBe("warning");
+    expect(dayCell(month, "2026-12-13").tone).toBe("warning");
+    expect(dayCell(month, "2026-12-14").tone).toBe("info");
+    expect(dayCell(month, "2026-12-28").tone).toBe("danger");
+    expect(code(buildMonthBoard({ ...query, today: "2026-02-31" }))).toBe("recurring_rule_rejected");
+  });
+
   it("renders one schedule as ics and a stable gemini prompt (AC-12)", () => {
     const early: CalendarItem = {
       id: "early",
@@ -143,8 +208,11 @@ describe("calendar board and export", () => {
     expect(ics).toContain("PRODID:-//wisdom-km//FlowBook//CN");
     expect(ics).toContain("BEGIN:VEVENT");
     expect(ics).toContain("UID:early@flowbook");
+    expect(ics).toContain("DTSTAMP:20261205T000000Z");
     expect(ics).toContain("DTSTART;VALUE=DATE:20261205");
     expect(ics).toContain("SUMMARY:租金\\,二月\\;含税\\\\路");
+    expect(ics).toContain("DESCRIPTION:金额：CNY 4242.42");
+    expect(ics.indexOf("DESCRIPTION:金额：CNY 4242.42")).toBeLessThan(ics.indexOf("BEGIN:VALARM"));
     expect(ics).toContain("RRULE:FREQ=MONTHLY");
     expect(ics).toContain("RRULE:FREQ=DAILY;INTERVAL=10");
     expect(ics).toContain("BEGIN:VALARM");
@@ -154,7 +222,8 @@ describe("calendar board and export", () => {
     expect(ics).toContain("\r\n ");
     expect(prompt.indexOf("日期：2026-12-05")).toBeLessThan(prompt.indexOf("日期：2026-12-20"));
     expect(prompt).toContain("不要修改任何日期、金额、币种、周期或提前提醒天数。");
-    expect(prompt).toContain("金额：424242");
+    expect(prompt).toContain("金额：CNY 4242.42");
+    expect(prompt).not.toContain("金额：424242");
     expect(prompt).toContain("周期：custom_days:10");
     expect(prompt).toContain("币种：CNY");
     expect(prompt).toContain("提前提醒天数：3");
@@ -179,15 +248,18 @@ describe("calendar board and export", () => {
     const ics = must(exportCalendar(ctx, [item], "ics"));
     const prompt = must(exportCalendar(ctx, [item], "gemini_prompt"));
     expect(ics.itemCount).toBe(1);
-    expect(prompt.text).toContain("424242");
+    expect(prompt.text).toContain("金额：USD 4242.42");
+    expect(prompt.text).not.toContain("金额：424242");
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain("calendar_export_done");
     expect(lines[0]).toContain("channel=ics");
     expect(lines[0]).toContain("item_count=1");
     expect(lines[1]).toContain("channel=gemini_prompt");
     expect(lines.join("\n")).not.toContain("424242");
+    expect(lines.join("\n")).not.toContain("4242.42");
     expect(lines.join("\n")).not.toContain("商户哨兵");
     expect(lines.join("\n")).not.toContain("card-424242");
+    expect(lines.join("\n")).not.toContain("金额");
     expect(lines.join("\n")).not.toContain("不要修改");
     const blank = exportCalendar({ ...ctx, requestId: "  " }, [item], "ics");
     expect(code(blank)).toBe("missing_request_id");

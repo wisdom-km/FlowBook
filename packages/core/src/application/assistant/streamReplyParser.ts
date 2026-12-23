@@ -90,7 +90,7 @@ function asCards(value: unknown): DraftCard[] {
       continue;
     }
     const amount = record.amountMinor;
-    if (amount !== null && (typeof amount !== "number" || !Number.isSafeInteger(amount))) {
+    if (amount !== null && amount !== undefined && (typeof amount !== "number" || !Number.isSafeInteger(amount))) {
       continue;
     }
     cards.push({
@@ -117,20 +117,59 @@ function asActions(value: unknown): ReplyAction[] {
   return actions;
 }
 
+const SIMPLE_ESCAPE: Readonly<Record<string, string>> = {
+  '"': '"',
+  "\\": "\\",
+  "/": "/",
+  b: "\b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+};
+
+function decodeSayPrefix(body: string): string {
+  let out = "";
+  let index = 0;
+  while (index < body.length) {
+    const char = body[index];
+    if (char === '"') {
+      break;
+    }
+    if (char !== "\\") {
+      out += char;
+      index += 1;
+      continue;
+    }
+    const next = body[index + 1];
+    if (next === undefined) {
+      break;
+    }
+    if (next === "u") {
+      const hex = body.slice(index + 2, index + 6);
+      if (!/^[0-9a-fA-F]{4}$/.test(hex)) {
+        break;
+      }
+      out += String.fromCharCode(Number.parseInt(hex, 16));
+      index += 6;
+      continue;
+    }
+    const decoded = SIMPLE_ESCAPE[next];
+    if (decoded === undefined) {
+      break;
+    }
+    out += decoded;
+    index += 2;
+  }
+  return out;
+}
+
 function closedSay(raw: string): string {
-  const match = /"say"\s*:\s*"((?:\\.|[^"\\])*)"/.exec(raw);
-  if (!match || match[1] === undefined) {
+  const match = /"say"\s*:\s*"/.exec(raw);
+  if (!match) {
     return "";
   }
-  try {
-    const parsed: unknown = JSON.parse(`"${match[1]}"`);
-    return typeof parsed === "string" ? parsed : "";
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      return "";
-    }
-    throw error;
-  }
+  return decodeSayPrefix(raw.slice(match.index + match[0].length));
 }
 
 function unpackComplete(parsed: unknown): UnpackedReply {

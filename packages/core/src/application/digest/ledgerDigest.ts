@@ -3,7 +3,7 @@ import { calculateAssets, calculateHistoricalActivity } from "../useCases/calcul
 import { buildMonthBoard, type CalendarQuery } from "../../domain/calendarBoard";
 import type { CnyPerUnitE6 } from "../../domain/currency";
 import type { ActorContext } from "../../domain/ledgerTypes";
-import { addMinor, type CurrencyCode } from "../../domain/money";
+import { addMinor, formatMinor, type CurrencyCode } from "../../domain/money";
 import { annualProjectedMinor, monthlyEquivalentMinor, type RecurringRule } from "../../domain/recurring";
 import { ok, type DomainError, type Result } from "../../domain/result";
 
@@ -23,6 +23,7 @@ export interface LedgerDigestFacts {
   readonly baseCurrency: CurrencyCode;
   readonly netWorthMinor: number;
   readonly liquidMinor: number;
+  readonly valuationMinor: number;
   readonly receivableMinor: number;
   readonly liabilityMinor: number;
   readonly expenseMinor: number;
@@ -158,16 +159,16 @@ export function buildAssistantMessages(parts: {
 }): readonly AssistantMessage[] {
   const user = [
     "<ledger_digest>",
-    parts.digest,
+    xmlEscape(parts.digest),
     "</ledger_digest>",
     "<short_id_map>",
-    parts.shortMap,
+    xmlEscape(parts.shortMap),
     "</short_id_map>",
     "<clean_history>",
-    parts.history,
+    xmlEscape(parts.history),
     "</clean_history>",
     "<user_message>",
-    parts.userText,
+    xmlEscape(parts.userText),
     "</user_message>",
   ].join("\n");
   return [
@@ -179,6 +180,7 @@ export function buildAssistantMessages(parts: {
 function sumSubscriptions(
   rules: readonly RecurringRule[],
   base: CurrencyCode,
+  table?: CnyPerUnitE6,
 ): Result<{ readonly monthly: number; readonly annual: number }, DomainError> {
   let monthly = 0;
   let annual = 0;
@@ -186,8 +188,8 @@ function sumSubscriptions(
     if (rule.ruleKind !== "subscription" || rule.status !== "active") {
       continue;
     }
-    const month = monthlyEquivalentMinor(rule, base);
-    const year = annualProjectedMinor(rule, base);
+    const month = monthlyEquivalentMinor(rule, base, undefined, table);
+    const year = annualProjectedMinor(rule, base, undefined, table);
     if (!month.ok) {
       return month;
     }
@@ -201,29 +203,31 @@ function sumSubscriptions(
 }
 
 function renderFacts(facts: LedgerDigestFacts): string {
+  const money = (name: string, minor: number): string => `${name}=${formatMinor(minor, facts.baseCurrency)}`;
   return [
     `base_currency=${facts.baseCurrency}`,
-    `net_worth_minor=${facts.netWorthMinor}`,
-    `liquid_minor=${facts.liquidMinor}`,
-    `receivable_minor=${facts.receivableMinor}`,
-    `liability_minor=${facts.liabilityMinor}`,
-    `expense_minor=${facts.expenseMinor}`,
-    `income_minor=${facts.incomeMinor}`,
-    `net_expense_minor=${facts.netExpenseMinor}`,
-    `subscription_monthly_minor=${facts.subscriptionMonthlyMinor}`,
-    `annual_subscription_minor=${facts.annualSubscriptionMinor}`,
+    money("net_worth", facts.netWorthMinor),
+    money("liquid", facts.liquidMinor),
+    money("valuation", facts.valuationMinor),
+    money("receivable", facts.receivableMinor),
+    money("liability", facts.liabilityMinor),
+    money("expense", facts.expenseMinor),
+    money("income", facts.incomeMinor),
+    money("net_expense", facts.netExpenseMinor),
+    money("subscription_monthly", facts.subscriptionMonthlyMinor),
+    money("annual_subscription", facts.annualSubscriptionMinor),
     `calendar_item_count=${facts.calendarItemCount}`,
   ].join("\n");
 }
 
 function renderCodes(codes: ShortCodeMap): string {
   return Object.entries(codes.idByCode)
-    .map(([code, id]) => `${code}=${xmlEscape(id)}`)
+    .map(([code, id]) => `${code}=${id}`)
     .join("\n");
 }
 
 function renderHistory(turns: readonly HistoryTurn[]): string {
-  return turns.map((turn) => `${turn.role}: ${xmlEscape(turn.text)}`).join("\n");
+  return turns.map((turn) => `${turn.role}: ${turn.text}`).join("\n");
 }
 
 export function buildLedgerDigest(input: DigestInput): Result<DigestPacket, DomainError> {
@@ -243,12 +247,12 @@ export function buildLedgerDigest(input: DigestInput): Result<DigestPacket, Doma
   if (!entries.ok) {
     return entries;
   }
-  const board = buildMonthBoard(input.calendar);
+  const board = buildMonthBoard({ ...input.calendar, workspaceId: input.workspaceId });
   if (!board.ok) {
     return board;
   }
   const workspaceRules = input.rules.filter((rule) => rule.workspaceId === input.workspaceId);
-  const subscriptions = sumSubscriptions(workspaceRules, workspace.value.baseCurrency);
+  const subscriptions = sumSubscriptions(workspaceRules, workspace.value.baseCurrency, input.liveRates);
   if (!subscriptions.ok) {
     return subscriptions;
   }
@@ -260,6 +264,7 @@ export function buildLedgerDigest(input: DigestInput): Result<DigestPacket, Doma
     baseCurrency: workspace.value.baseCurrency,
     netWorthMinor: assets.value.netWorthMinor,
     liquidMinor: assets.value.liquidMinor,
+    valuationMinor: assets.value.valuationMinor,
     receivableMinor: assets.value.receivableMinor,
     liabilityMinor: assets.value.liabilityMinor,
     expenseMinor: activity.value.expenseMinor,
@@ -279,7 +284,7 @@ export function buildLedgerDigest(input: DigestInput): Result<DigestPacket, Doma
     digest: renderFacts(facts),
     shortMap: renderCodes(codes),
     history: renderHistory(history),
-    userText: xmlEscape(input.userText),
+    userText: input.userText,
   });
   return ok({ facts, codes, messages });
 }

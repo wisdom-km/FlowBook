@@ -1,5 +1,6 @@
 import type { AppLogger } from "../../logging/logger";
 import type { CalendarItem } from "../../domain/calendarBoard";
+import { formatMinor } from "../../domain/money";
 import { REASON, domainError, err, ok, type DomainError, type Result } from "../../domain/result";
 
 export type CalendarChannel = "ics" | "gemini_prompt";
@@ -85,16 +86,37 @@ function trigger(days: number): string {
   return `-P${days}D`;
 }
 
-export function renderIcs(items: readonly CalendarItem[]): string {
+const UTC_STAMP = /^\d{8}T\d{6}Z$/;
+
+function dtstampFor(item: CalendarItem, dtstampUtc?: string): string {
+  if (dtstampUtc !== undefined && UTC_STAMP.test(dtstampUtc)) {
+    return dtstampUtc;
+  }
+  return `${item.date.replaceAll("-", "")}T000000Z`;
+}
+
+function amountText(item: CalendarItem): string | null {
+  if (item.amountMinor === null || item.currency === null) {
+    return null;
+  }
+  return formatMinor(item.amountMinor, item.currency);
+}
+
+export function renderIcs(items: readonly CalendarItem[], dtstampUtc?: string): string {
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//wisdom-km//FlowBook//CN", "CALSCALE:GREGORIAN"];
   for (const item of [...items].sort(compareItems)) {
     lines.push("BEGIN:VEVENT");
     lines.push(`UID:${escapeText(item.id)}@flowbook`);
+    lines.push(`DTSTAMP:${dtstampFor(item, dtstampUtc)}`);
     lines.push(`DTSTART;VALUE=DATE:${item.date.replaceAll("-", "")}`);
     lines.push(`SUMMARY:${escapeText(item.title)}`);
     const rule = rrule(item);
     if (rule) {
       lines.push(`RRULE:${rule}`);
+    }
+    const amount = amountText(item);
+    if (amount !== null) {
+      lines.push(`DESCRIPTION:${escapeText(`金额：${amount}`)}`);
     }
     lines.push("BEGIN:VALARM");
     lines.push("ACTION:DISPLAY");
@@ -109,7 +131,7 @@ export function renderIcs(items: readonly CalendarItem[]): string {
 
 export function renderGeminiPrompt(items: readonly CalendarItem[]): string {
   const blocks = [...items].sort(compareItems).map((item, index) => {
-    const amount = item.amountMinor === null ? "无" : String(item.amountMinor);
+    const amount = amountText(item) ?? "无";
     const currency = item.currency ?? "无";
     const cycle = item.cycle === null ? "无" : item.cycle === "custom_days" && item.intervalDays !== null ? `custom_days:${item.intervalDays}` : item.cycle;
     return [

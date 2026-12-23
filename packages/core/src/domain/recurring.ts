@@ -252,7 +252,7 @@ export function annualProjectedMinor(
   return ok(projected.value.annualProjectedMinor);
 }
 
-function dayDistance(from: string, to: string): Result<number, DomainError> {
+export function dayDistance(from: string, to: string): Result<number, DomainError> {
   const start = parseIsoDate(from);
   const end = parseIsoDate(to);
   if (!start.ok) {

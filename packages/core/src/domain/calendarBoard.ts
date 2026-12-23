@@ -1,5 +1,5 @@
 import type { CurrencyCode } from "./money";
-import { daysInMonth, advanceNextRunDate, parseIsoDate, type BillingCycle, type RecurringRule } from "./recurring";
+import { daysInMonth, advanceNextRunDate, dayDistance, parseIsoDate, type BillingCycle, type RecurringRule } from "./recurring";
 import { REASON, domainError, err, ok, type DomainError, type Result } from "./result";
 
 export type CalendarTone = "danger" | "warning" | "info";
@@ -55,6 +55,8 @@ interface CalendarSources {
   readonly rules: readonly RecurringRule[];
   readonly cards: readonly CardDue[];
   readonly agreements: readonly AgreedDate[];
+  readonly workspaceId?: string;
+  readonly today?: string;
 }
 
 export type CalendarQuery = CalendarSources &
@@ -68,8 +70,32 @@ function stronger(left: CalendarTone, right: CalendarTone): CalendarTone {
   return rank[left] >= rank[right] ? left : right;
 }
 
+function familyOf(kind: RecurringRule["ruleKind"]): CalendarFamily {
+  if (kind === "subscription") {
+    return "subscription";
+  }
+  if (kind === "salary") {
+    return "salary";
+  }
+  return "fixed";
+}
+
 function monthDate(year: number, month: number, day: number): string {
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function elevate(tone: CalendarTone, date: string, today: string): Result<CalendarTone, DomainError> {
+  const diff = dayDistance(today, date);
+  if (!diff.ok) {
+    return diff;
+  }
+  if (diff.value < 0) {
+    return ok(stronger(tone, "danger"));
+  }
+  if (diff.value <= 3) {
+    return ok(stronger(tone, "warning"));
+  }
+  return ok(tone);
 }
 
 function inMonth(date: string, year: number, month: number): boolean {
@@ -116,7 +142,7 @@ function pushRuleDates(
     cursor = next.value;
   }
   const tone = rule.toCancel ? "danger" : rule.lastActualAmountMinor !== null && rule.lastActualAmountMinor > rule.amountMinor ? "warning" : "info";
-  const family = rule.ruleKind === "subscription" ? "subscription" : rule.ruleKind === "salary" ? "salary" : "fixed";
+  const family = familyOf(rule.ruleKind);
   const kind = rule.ruleKind === "subscription" ? "renewal" : rule.ruleKind === "salary" ? "salary" : "bill";
   for (let guard = 0; guard < 40 && cursor <= end; guard += 1) {
     if (cursor >= start) {
@@ -152,11 +178,20 @@ export function buildMonthBoard(query: CalendarQuery): Result<MonthBoard, Domain
     return err(domainError(REASON.recurringRuleRejected, "月历月份必须是 1 到 12。见 PRD.md AC-12。"));
   }
   const staged: CalendarItem[] = [];
+  if (query.today !== undefined) {
+    const parsedToday = parseIsoDate(query.today);
+    if (!parsedToday.ok) {
+      return parsedToday;
+    }
+  }
   for (const rule of query.rules) {
+    if (query.workspaceId !== undefined && rule.workspaceId !== query.workspaceId) {
+      continue;
+    }
     if (rule.status !== "active") {
       continue;
     }
-    const family = rule.ruleKind === "subscription" ? "subscription" : rule.ruleKind === "salary" ? "salary" : "fixed";
+    const family = familyOf(rule.ruleKind);
     if (allowed(query, family)) {
       const pushed = pushRuleDates(staged, rule, query.year, query.month);
       if (!pushed.ok) {
@@ -251,7 +286,15 @@ export function buildMonthBoard(query: CalendarQuery): Result<MonthBoard, Domain
     });
   }
   const cells: Record<string, DayCell> = {};
-  for (const item of staged) {
+  for (const raw of staged) {
+    let item = raw;
+    if (query.today !== undefined) {
+      const raised = elevate(raw.tone, raw.date, query.today);
+      if (!raised.ok) {
+        return raised;
+      }
+      item = raised.value === raw.tone ? raw : { ...raw, tone: raised.value };
+    }
     const existing = cells[item.date];
     if (!existing) {
       cells[item.date] = { tone: item.tone, items: [item] };
