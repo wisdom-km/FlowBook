@@ -68,13 +68,13 @@ flowchart TD
 D:\FlowBook
 ├─ packages/
 │  └─ core/
-│     ├─ src/domain/         # 复式分录、整数金额、币种锁汇、税额校核、公私联动、退款、校准、周期订阅、月历、PDF 选页
+│     ├─ src/domain/         # 复式分录、整数金额、币种锁汇、税额校核、公私联动、退款、校准、周期订阅、月历、PDF 选页、银行卡预设
 │     ├─ src/application/    # ports/、use-cases/、digest/、assistant/（LedgerDigest、日历导出、ChatQuickReply、流式解析、排版）
 │     ├─ src/logging/        # AppLogger 接口、LogLine、LogSanitizer
 │     └─ tests/              # 单测 + architecture.test.ts 机器门禁
 ├─ apps/
 │  ├─ mobile/
-│  │  ├─ src/adapters/       # SQLite、SecureStore、AI 流式与多模态、PDF 渲染、导入导出、汇率、日志、生物识别
+│  │  ├─ src/adapters/sqlite/ # SqlExecutor、expo-sqlite、WAL 前向迁移、SqliteLedgerStore（Phase 2A）
 │  │  ├─ src/state/          # zustand 跨页状态（按 workspace_id 隔离草稿与筛选）
 │  │  ├─ src/ui/             # tokens/、components/、screens/（按 D:\flowbook-ui-stitch 18 屏翻译）
 │  │  └─ src/composition/    # AppGraph 唯一装配根
@@ -92,7 +92,7 @@ D:\FlowBook
 | --- | --- | --- | --- |
 | F-01 | `packages/core` 引用 React / RN / Expo / SQLite / 网络 | 保证核心规则在无真机环境秒测 | `architecture.test.ts`（Phase 0 已接入） |
 | F-02 | `ui/` 直接打开 SQLite、读写文件或发起 HTTP 请求 | 防止业务规则和 IO 缠进界面 | `architecture.test.ts`（Phase 0 已接入） |
-| F-03 | 空 `onUpgrade` 删表或破坏性迁移无备份 | 红线 R-2：真实财务数据绝不能清掉 | `review` + 迁移单测（Phase 2，未落地） |
+| F-03 | 空 `onUpgrade` 删表或破坏性迁移无备份 | 红线 R-2：真实财务数据绝不能清掉 | `apps/mobile/tests/sqliteMigration.test.ts`（Phase 2A 已接入）：禁止空升级、禁止 `DROP TABLE` 清库；文件库实测 `journal_mode=wal` 且 `foreign_keys=1`；重复迁移幂等；V1 写入的行在 V2 之后仍在 |
 | F-04 | 日志写入密钥、金额明细、账户余额、商户/客户名、卡号、票据原图、提示词正文或思维链 | 红线 R-1 与隐私保护 | `logSanitizer.test.ts` + `scripts/scan-secrets.mjs` + `review` |
 | F-05 | 新建 `utils/`、`helpers/` | 职责模糊导致垃圾堆积 | `architecture.test.ts`（Phase 0 已接入） |
 | F-06 | 单源文件物理行数 > 400 行 | 控制复杂度，便于 AI 精准读写 | `architecture.test.ts`（Phase 0 已接入） |
@@ -101,7 +101,7 @@ D:\FlowBook
 
 ## 8. 端口与引擎抽象
 
-- `LedgerStore`：账本读写与事务（测试用 `MemoryLedgerStore`，手机用 `SqliteLedgerStore`）。
+- `LedgerStore`：账本读写与事务。核心单测用 `MemoryLedgerStore`。手机适配器是 `apps/mobile/src/adapters/sqlite/sqliteLedgerStore.ts` 的 `SqliteLedgerStore`，经 `authorizeWorkspace` 读写，事务使用 SQLite `BEGIN` / `COMMIT` / `ROLLBACK`。
 - `AiGatewayPort`：解耦对话推理模型与视觉识图模型（初期 OpenAI 兼容直连适配器，V2 换后端代理网关）。
 - `FxRatePort`：每日公开汇率缓存 + 内置静态兜底汇率。
 - `PdfPagePort`：PDF 页数读取与单页转 JPEG（供超 5 页选页识图；原 PDF 字节不动）。
@@ -118,16 +118,23 @@ D:\FlowBook
 - **税率**：`tax_rate_bps: integer`（万分比整数，如 6% = `600`，13% = `1300`）。
 - **汇率**：`exchange_rate_e6: integer`（10^6 倍定点整数，如 `7.250000` = `7250000`），入账瞬间锁死在 `journal_lines`。
 
-### 9.2 核心表（V1 一次建齐，为 V2 预留字段）
+### 9.2 核心表（V1 一次建齐；V2 只加索引和审计锁，不改已有行）
+
+打开连接时先执行 `PRAGMA journal_mode = WAL` 与 `PRAGMA foreign_keys = ON`。版本记在 `PRAGMA user_version`。V1 建表，V2 增加 `journal_lines(entry_id, direction)` 索引，以及 `audit_logs` 的 `BEFORE UPDATE` / `BEFORE DELETE` 触发器（追加写入，拒绝改删）。没有 `DROP TABLE`，没有空的 `onUpgrade`。
+
 1. `workspaces`：`id, type('personal'|'company'), name, base_currency, theme_key, default_account_id, created_at, archived_at`
-2. `accounts`：`id, workspace_id, group_kind('liquid'|'valuation'|'receivable'|'liability'), subtype, bank_preset_code, name, card_last4, currency, include_in_net_worth, opening_balance_minor, credit_limit_minor, billing_day, due_day, archived_at`
+2. `accounts`：`id, workspace_id, group_kind('liquid'|'valuation'|'receivable'|'liability'), subtype, bank_preset_code, name, card_last4, currency, include_in_net_worth, opening_balance_minor, opening_rate_e6, credit_limit_minor, billing_day, due_day, archived_at`。`card_last4` 只允许 4 位数字或空，不存完整卡号。
 3. `categories`：`id, workspace_id, kind('expense'|'income'), name, icon_key, archived_at`
-4. `journal_entries`：`id, workspace_id, entry_kind('standard'|'transfer'|'refund'|'reconcile'|'lending'|'borrowing'|'reimbursement_link'|'void'), tx_date, accrual_period, description, category_id, counterparty_id, project_id, source, import_fingerprint, linked_entry_id, parent_entry_id, approval_status('draft'|'pending'|'approved'|'rejected'|'posted'|'voided'), created_by, approved_by, locked_at, created_at, updated_at`
-5. `journal_lines`：`id, entry_id, account_id, direction('debit'|'credit'), amount_minor, currency, exchange_rate_e6, base_amount_minor, tax_rate_bps, tax_amount_minor`（强制同 `entry_id` 借方 `base_amount_minor` 和 === 贷方和）
+4. `journal_entries`：`id, workspace_id, entry_kind('standard'|'transfer'|'refund'|'reconcile'|'lending'|'borrowing'|'reimbursement_link'|'void'), tx_date, accrual_period, description, category_id, category_kind('expense'|'income'|空), counterparty_id, project_id, source, import_fingerprint, linked_entry_id, parent_entry_id, approval_status('draft'|'pending'|'approved'|'rejected'|'posted'|'voided'), created_by, approved_by, locked_at, created_at, updated_at`。`import_fingerprint` 在非空时按 `(workspace_id, import_fingerprint)` 唯一。`linked_entry_id` 与 `parent_entry_id` 延迟到事务提交时检查外键。
+5. `journal_lines`：`id, entry_id, account_id, direction('debit'|'credit'), amount_minor, currency, exchange_rate_e6, base_amount_minor, tax_rate_bps, tax_amount_minor`，并有 `entry_id`、`account_id` 索引（同 `entry_id` 的借方 `base_amount_minor` 和必须等于贷方和，由核心在写入前校验）。
 6. `attachments`：`id, entry_id, workspace_id, rel_path, thumb_rel_path, doc_type('receipt'|'vat_special'|'vat_normal'|'bank_slip'|'contract'|'other'), page_count, invoice_no, invoice_date, seller_name, buyer_name, net_minor, tax_minor, gross_minor, verified`
-7. `counterparties` / `projects` / `tags` / `entry_tags` / `settlement_links`：往来方、公司项目、个人多选标签、应收应付/借贷/垫付多笔勾选核销关联。
-8. `recurring_rules`：`id, workspace_id, rule_kind('subscription'|'bill'|'salary'), mode('auto_post'|'floating_draft'), name, account_id, currency, amount_minor, billing_cycle, next_run_date, auto_renew, trial_end_date, to_cancel, remind_days_before, active`
-9. `tax_templates` / `fx_rates_cache` / `merchant_category_overrides` / `audit_logs`：税率模板、每日缓存汇率、商户手动分类记忆、不可篡改审计日志。
+7. `counterparties`：`id, workspace_id, name, archived_at`。`projects`：`id, workspace_id, name, archived_at`。`tags`：`id, workspace_id, name`。`entry_tags`：主键 `(entry_id, tag_id)`。`settlement_links`：`id, workspace_id, from_entry_id, to_entry_id, amount_minor`
+8. `period_locks`：主键 `(workspace_id, accrual_period)`，另有 `locked_at`
+9. `recurring_rules`：`id, workspace_id, rule_kind('subscription'|'bill'|'salary'), mode('auto_post'|'floating_draft'), name, account_id, currency, amount_minor, billing_cycle, interval_days, next_run_date, auto_renew, trial_end_date, to_cancel, remind_days_before, active, status('active'|'paused'|'cancelled'), last_actual_amount_minor`
+10. `tax_templates`：`id, workspace_id, name, rate_bps, archived_at`
+11. `fx_rates_cache`：主键 `(workspace_id, base_currency, quote_currency, rate_date)`，另有 `rate_e6, source`
+12. `merchant_category_overrides`：`id, workspace_id, merchant_key, category_id, updated_at`，`(workspace_id, merchant_key)` 唯一
+13. `audit_logs`：`id, workspace_id, request_id, event, reason_code, created_at`。只插入，V2 起数据库触发器拒绝更新和删除。适配器不把金额、卡号或商户名写进这张表。
 
 ### 9.3 旁路文件与备份安全
 - **旁路 JSON（不进 SQLite，原子 `.tmp` 替换，损坏移 `.bad`，互斥锁）**：
@@ -177,12 +184,12 @@ D:\FlowBook
 
 ## 12. 测试策略与 CI 门禁
 
-- **测试层级**：① `packages/core` 单测与 `architecture.test.ts`（Vitest，毫秒级免真机）；② 适配器契约测试（Phase 2/3）；③ 真机手测与截图核对（Phase 4，未测写「未核实」）。
+- **测试层级**：① `packages/core` 单测与 `architecture.test.ts`（Vitest，毫秒级免真机）；② `apps/mobile/tests` 适配器契约（Phase 2A 已接入，用 Node 内置 `node:sqlite` 打开真实文件库；真机 Expo 驱动不在这组测试里跑）；③ 真机手测与截图核对（Phase 4，未测写「未核实」）。
 - **门禁状态**：
 
 | 编号 | 工具 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1） |
+| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite 契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包 |
 | C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **已通过**于 `f962c81`（run `51333518114`）和 `014bb79`（run `51337975066`，9 tests，0 skip）。其后的文档提交以它自己的 PR `check` 为准 |
 | C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **已落地**（2026-12-23 `PUT repos/wisdom-km/FlowBook/branches/main/protection` 退出码 0：必须经 PR，必需检查 `check`（GitHub Actions app_id 15368，strict），禁止 force push，禁止删除分支，管理员不可绕过。核准人数为 0） |
 
