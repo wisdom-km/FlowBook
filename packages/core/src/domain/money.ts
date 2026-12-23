@@ -2,6 +2,9 @@ const SCALE_BY_CURRENCY = {
   CNY: 2,
   HKD: 2,
   USD: 2,
+  EUR: 2,
+  GBP: 2,
+  SGD: 2,
   JPY: 0,
 } as const;
 
@@ -56,13 +59,23 @@ function formatAbs(amountMinor: number, scale: 0 | 2): string {
   return `${negative ? "-" : ""}${body}`;
 }
 
-export function formatMinor(amountMinor: number, currency: CurrencyCode): string {
-  assertSafeIntegerMinor(amountMinor, "amountMinor");
+export function minorScale(currency: CurrencyCode): 0 | 2 {
   const scale = SCALE_BY_CURRENCY[currency];
   if (scale !== 0 && scale !== 2) {
-    throw new MoneyInputError(
-      `不支持的货币小数位。见 ARCHITECTURE.md 第 9.1 节。`,
-    );
+    throw new MoneyInputError("不支持的货币小数位。见 ARCHITECTURE.md 第 9.1 节。");
   }
-  return `${currency} ${formatAbs(amountMinor, scale)}`;
+  return scale;
+}
+
+export function sumMinor(values: readonly number[]): number {
+  let total = 0;
+  for (const value of values) {
+    total = addMinor(total, value);
+  }
+  return total;
+}
+
+export function formatMinor(amountMinor: number, currency: CurrencyCode): string {
+  assertSafeIntegerMinor(amountMinor, "amountMinor");
+  return `${currency} ${formatAbs(amountMinor, minorScale(currency))}`;
 }

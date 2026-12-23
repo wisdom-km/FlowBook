@@ -39,9 +39,9 @@ AI 原生离线优先的个人与公司复式记账工作台。Android 首发（
 | 命令 | 作用 | 上次实测（日期 / 退出码） |
 | --- | --- | --- |
 | `pnpm install --frozen-lockfile` | 按锁文件安装依赖 | 2026-12-23 / 退出码 0（Windows，Node v24.13.0，pnpm 10.33.2） |
-| `pnpm test` | 跑 `packages/core` 单测与 `architecture.test.ts` | 2026-12-23 / 退出码 0（9 tests，0 skip） |
-| `pnpm typecheck` | 全仓 TypeScript 严格类型检查 | 2026-12-23 / 退出码 0 |
-| `.\scripts\check.ps1` | 一条命令跑全量门禁（类型+架构+单测+空catch/密钥扫描） | 2026-12-23 / 干净跑退出码 0（9 tests，0 skip）。同日 `apps/mobile/src/adapters/tmpUiImport.ts` 引用 ui 被拒，退出码 1（已删除）。同日 `packages/core/src/utils/tmp.ts` 故意违规退出码 1（已删除） |
+| `pnpm test` | 跑 `packages/core` 单测与 `architecture.test.ts` | 2026-12-23 / 退出码 0（17 test files，43 tests，0 skip） |
+| `pnpm typecheck` | 全仓 TypeScript 严格类型检查 | 2026-12-23 / 退出码 0（含在同日 `check.ps1` 里） |
+| `.\scripts\check.ps1` | 一条命令跑全量门禁（类型+架构+单测+空catch/密钥扫描） | 2026-12-23 / 退出码 0（17 test files，43 tests，0 skip）。同日 Phase 0 的 `apps/mobile/src/adapters/tmpUiImport.ts` 引用 ui 被拒，退出码 1（已删除）。同日 `packages/core/src/utils/tmp.ts` 故意违规退出码 1（已删除） |
 | Android Studio 打开 `apps/mobile/android` | 真机 Debug APK 构建与调试（JDK `D:\Andiord\jbr`，SDK `D:\DevAndroidSdk`） | 2026-12-23 / `.\gradlew.bat tasks` 退出码 0。Android Studio 界面与真机 APK 未核实 |
 | `files/logs/flowbook-YYYY-MM-DD.log` | 手机端脱敏日志（留存 2 天，按 `request_id` 搜索） | 待 Phase 2 落地 |
 
