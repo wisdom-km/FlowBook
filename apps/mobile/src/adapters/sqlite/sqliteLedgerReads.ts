@@ -8,7 +8,6 @@ import {
   type ActorContext,
   type ApprovalStatus,
   type CategoryKind,
-  type CurrencyCode,
   type Direction,
   type DomainError,
   type EntryKind,
@@ -21,22 +20,8 @@ import {
   type WorkspaceType,
 } from "@flowbook/core";
 import type { SqlExecutor } from "./sqlDriver";
+import { currencyOf, oneOf } from "./sqlEnums";
 import { flag, integer, integerOrNull, rowObject, text, textOrNull, type SqlRow } from "./sqlRows";
-
-const CURRENCIES = ["CNY", "HKD", "USD", "EUR", "GBP", "SGD", "JPY"] as const;
-
-function oneOf<T extends string>(value: string, allowed: readonly T[], label: string): T {
-  for (const item of allowed) {
-    if (item === value) {
-      return item;
-    }
-  }
-  throw new Error(`${label} 无效。`);
-}
-
-function currencyOf(value: string): CurrencyCode {
-  return oneOf(value, CURRENCIES, "币种");
-}
 
 export function mapWorkspace(row: SqlRow): Workspace {
   return {

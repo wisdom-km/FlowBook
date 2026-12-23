@@ -100,6 +100,47 @@ export function many(db: SqlExecutor, source: string, ...params: SqlValue[]): Sq
   return db.getAllSync(source, ...params).map((item) => rowObject(item));
 }
 
+const ID_WORKSPACE_SQL = {
+  accounts: "SELECT workspace_id FROM accounts WHERE id = ?",
+  categories: "SELECT workspace_id FROM categories WHERE id = ?",
+  counterparties: "SELECT workspace_id FROM counterparties WHERE id = ?",
+  projects: "SELECT workspace_id FROM projects WHERE id = ?",
+  tags: "SELECT workspace_id FROM tags WHERE id = ?",
+  recurring_rules: "SELECT workspace_id FROM recurring_rules WHERE id = ?",
+} as const;
+
+type IdTable = keyof typeof ID_WORKSPACE_SQL;
+
+export function guardSameWorkspace(
+  db: SqlExecutor,
+  table: IdTable,
+  id: string,
+  workspaceId: string,
+): Result<void, DomainError> {
+  const row = one(db, ID_WORKSPACE_SQL[table], id);
+  if (!row || text(row, "workspace_id") === workspaceId) {
+    return ok(undefined);
+  }
+  return err(domainError(REASON.workspaceForbidden, "这条记录属于其他工作区，不能覆盖。"));
+}
+
+export function guardOwnedReference(
+  db: SqlExecutor,
+  table: "accounts" | "categories",
+  id: string,
+  workspaceId: string,
+  missing: string,
+): Result<void, DomainError> {
+  const row = one(db, ID_WORKSPACE_SQL[table], id);
+  if (!row) {
+    return err(domainError(REASON.notFound, missing));
+  }
+  if (text(row, "workspace_id") !== workspaceId) {
+    return err(domainError(REASON.workspaceForbidden, "引用的记录属于其他工作区。"));
+  }
+  return ok(undefined);
+}
+
 function guard(actor: ActorContext, id: string, type: WorkspaceType | null): Result<void, DomainError> {
   if (!actor.authorizedWorkspaceIds.includes(id)) {
     return err(domainError(REASON.workspaceForbidden, "当前身份无权写入该工作区。见 ARCHITECTURE.md 第 8 节。"));
@@ -218,9 +259,18 @@ export function saveCategory(db: SqlExecutor, depth: number, actor: ActorContext
   if (!allowed.ok) {
     return allowed;
   }
+  const owned = guardSameWorkspace(db, "categories", input.id, input.workspaceId);
+  if (!owned.ok) {
+    return owned;
+  }
   inTx(db, depth, () => {
     db.runSync(
-      `INSERT INTO categories (id, workspace_id, kind, name, icon_key, archived_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO categories (id, workspace_id, kind, name, icon_key, archived_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         kind = excluded.kind,
+         name = excluded.name,
+         icon_key = excluded.icon_key,
+         archived_at = excluded.archived_at`,
       input.id,
       input.workspaceId,
       input.kind,

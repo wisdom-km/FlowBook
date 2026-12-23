@@ -9,7 +9,8 @@ function requireWrite(depth: number): void {
 }
 
 function exists(db: SqlExecutor, source: string, id: string): boolean {
-  return db.getFirstSync(source, id) !== null && db.getFirstSync(source, id) !== undefined;
+  const row = db.getFirstSync(source, id);
+  return row !== null && row !== undefined;
 }
 
 export function insertEntry(db: SqlExecutor, depth: number, entry: JournalEntry): void {
@@ -85,7 +86,7 @@ export function updateEntry(db: SqlExecutor, depth: number, entry: JournalEntry)
     workspace_id = ?, entry_kind = ?, tx_date = ?, accrual_period = ?, description = ?, category_id = ?, category_kind = ?,
     source = ?, import_fingerprint = ?, linked_entry_id = ?, parent_entry_id = ?, approval_status = ?, created_by = ?,
     approved_by = ?, locked_at = ?, updated_at = ?
-    WHERE id = ?`, [
+    WHERE id = ? AND workspace_id = ?`, [
     entry.workspaceId,
     entry.entryKind,
     entry.txDate,
@@ -103,6 +104,7 @@ export function updateEntry(db: SqlExecutor, depth: number, entry: JournalEntry)
     entry.lockedAt,
     entry.lockedAt ?? `${entry.txDate}T00:00:00.000Z`,
     entry.id,
+    entry.workspaceId,
   ]);
   if (result.changes === 0) {
     throw new Error("要更新的分录不存在。");
@@ -114,7 +116,7 @@ export function updateAccount(db: SqlExecutor, depth: number, account: Account):
   const result = run(db, `UPDATE accounts SET
     workspace_id = ?, group_kind = ?, name = ?, currency = ?, include_in_net_worth = ?, opening_balance_minor = ?,
     opening_rate_e6 = ?, billing_day = ?, due_day = ?, archived_at = ?
-    WHERE id = ?`, [
+    WHERE id = ? AND workspace_id = ?`, [
     account.workspaceId,
     account.groupKind,
     account.name,
@@ -126,6 +128,7 @@ export function updateAccount(db: SqlExecutor, depth: number, account: Account):
     account.dueDay,
     account.archivedAt,
     account.id,
+    account.workspaceId,
   ]);
   if (result.changes === 0) {
     throw new Error("要更新的账户不存在。");

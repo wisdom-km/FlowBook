@@ -62,7 +62,7 @@ export const BANK_PRESETS: readonly BankPreset[] = [
   preset("capital-one", "第一资本", ["Capital One", "CapOne"], US, "USD", LIQUID, BANK),
   preset("citi-us", "花旗美国", ["Citibank", "Citibank US", "Citi"], US, "USD", LIQUID, BANK),
   preset("mercury", "Mercury", ["Mercury Bank"], US, "USD", LIQUID, BANK),
-  preset("wise", "万里汇", ["Wise", "TransferWise"], GLOBAL, "USD", LIQUID, BANK),
+  preset("wise", "Wise", ["TransferWise", "Wise Account"], GLOBAL, "USD", LIQUID, BANK),
   preset("wechat-balance", "微信零钱", ["微信", "微信支付", "WeChat Pay", "零钱"], CN, "CNY", LIQUID, "wallet"),
   preset("wechat-lqt", "微信零钱通", ["零钱通"], CN, "CNY", "valuation", "money_fund"),
   preset("alipay", "支付宝", ["Alipay"], CN, "CNY", LIQUID, "wallet"),

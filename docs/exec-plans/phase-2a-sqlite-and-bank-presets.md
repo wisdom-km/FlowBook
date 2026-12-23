@@ -25,8 +25,9 @@ SQLite 只出现在 `apps/mobile/src/adapters/sqlite/`。`packages/core` 不引�
 ## 实测
 
 - 环境：Windows，Node v24.13.0，pnpm 10.33.2，Vitest 5.1.2。未跑真机，未跑 `expo prebuild`。
-- `apps/mobile` 单独：`pnpm --filter FlowBook exec vitest run` 退出码 0（4 files，11 tests，0 skip）。文件库 `PRAGMA journal_mode` 为 `wal`，`foreign_keys` 为 1。
-- `pnpm install --frozen-lockfile` 退出码 0。`.\scripts\check.ps1` 退出码 0：typecheck、`packages/core` 21 files / 65 tests、`apps/mobile` 4 files / 11 tests，合计 25 files / 76 tests，0 skip，密钥扫描通过。
+- `apps/mobile` 单独：`pnpm --filter FlowBook exec vitest run` 退出码 0（5 files，13 tests，0 skip）。文件库 `PRAGMA journal_mode` 为 `wal`，`foreign_keys` 为 1。Vitest 配置为 `vitest.config.mts`，这次输出没有 CJS/ESM configLoader 警告。
+- `pnpm install --frozen-lockfile` 退出码 0。`.\scripts\check.ps1` 退出码 0：typecheck、`packages/core` 21 files / 65 tests、`apps/mobile` 5 files / 13 tests，合计 26 files / 78 tests，0 skip，密钥扫描通过。
+- 审查修复：同账本目录与订阅规则改为 `ON CONFLICT(id) DO UPDATE`，不改 `workspace_id`。跨账本 id、跨账本账户和跨账本分类在写入前拒绝。`updateEntry` / `updateAccount` 的条件包含 `workspace_id`。Wise 预设名称是 `Wise`，别名是 `TransferWise` 与 `Wise Account`。
 - 适配器不新记日志事件。入账、冲销、封账和设置仍由核心用例记 `entry_saved`、`entry_voided`、`period_locked`、`settings_saved`。适配器没有 `request_id`，也不记录金额、卡号或商户名。
 
 ## 不做

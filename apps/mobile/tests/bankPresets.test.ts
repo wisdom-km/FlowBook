@@ -46,6 +46,9 @@ describe("bank presets", () => {
     expect(searchBankPresets("花旗", "HK").map((item) => item.code)).toEqual(["citi-hk"]);
     expect(searchBankPresets("零钱通").map((item) => item.code)).toEqual(["wechat-lqt"]);
     expect(searchBankPresets("Cash").map((item) => item.code)).toEqual(["cash"]);
+    expect(findBankPreset("wise")?.name).toBe("Wise");
+    expect(searchBankPresets("TransferWise").map((item) => item.code)).toEqual(["wise"]);
+    expect(searchBankPresets("万里汇")).toEqual([]);
     expect(findBankPreset("ICBC")?.name).toBe("工商银行");
     expect(findBankPreset("missing")).toBeNull();
     expect(searchBankPresets("", "US")).toHaveLength(US_NAMES.length);

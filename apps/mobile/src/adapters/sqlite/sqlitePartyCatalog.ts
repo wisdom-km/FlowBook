@@ -5,7 +5,6 @@ import {
   ok,
   type ActorContext,
   type BillingCycle,
-  type CurrencyCode,
   type DomainError,
   type RecurringMode,
   type RecurringRule,
@@ -14,8 +13,20 @@ import {
   type RuleStatus,
 } from "@flowbook/core";
 import type { SqlExecutor } from "./sqlDriver";
+import { currencyOf, oneOf } from "./sqlEnums";
 import { allowWorkspace } from "./sqliteLedgerReads";
-import { inTx, many, one, type AuditLogRecord, type FxRateRecord, type MerchantOverride, type NamedRecord, type TagRecord } from "./sqliteCatalog";
+import {
+  guardOwnedReference,
+  guardSameWorkspace,
+  inTx,
+  many,
+  one,
+  type AuditLogRecord,
+  type FxRateRecord,
+  type MerchantOverride,
+  type NamedRecord,
+  type TagRecord,
+} from "./sqliteCatalog";
 import { bit, flag, integer, integerOrNull, text, textOrNull, type SqlRow } from "./sqlRows";
 
 function saveNamed(
@@ -29,9 +40,14 @@ function saveNamed(
   if (!allowed.ok) {
     return allowed;
   }
+  const owned = guardSameWorkspace(db, table, input.id, input.workspaceId);
+  if (!owned.ok) {
+    return owned;
+  }
   inTx(db, depth, () => {
     db.runSync(
-      `INSERT INTO ${table} (id, workspace_id, name, archived_at) VALUES (?, ?, ?, ?)`,
+      `INSERT INTO ${table} (id, workspace_id, name, archived_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, archived_at = excluded.archived_at`,
       input.id,
       input.workspaceId,
       input.name,
@@ -82,8 +98,18 @@ export function saveTag(db: SqlExecutor, depth: number, actor: ActorContext, inp
   if (!allowed.ok) {
     return allowed;
   }
+  const owned = guardSameWorkspace(db, "tags", input.id, input.workspaceId);
+  if (!owned.ok) {
+    return owned;
+  }
   inTx(db, depth, () => {
-    db.runSync(`INSERT INTO tags (id, workspace_id, name) VALUES (?, ?, ?)`, input.id, input.workspaceId, input.name);
+    db.runSync(
+      `INSERT INTO tags (id, workspace_id, name) VALUES (?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name`,
+      input.id,
+      input.workspaceId,
+      input.name,
+    );
   });
   return ok(input);
 }
@@ -107,33 +133,24 @@ const KINDS = ["subscription", "bill", "salary"] as const;
 const MODES = ["auto_post", "floating_draft"] as const;
 const STATUSES = ["active", "paused", "cancelled"] as const;
 
-function pick<T extends string>(value: string, allowed: readonly T[], label: string): T {
-  for (const item of allowed) {
-    if (item === value) {
-      return item;
-    }
-  }
-  throw new Error(`${label} 无效。`);
-}
-
 function mapRule(row: SqlRow): RecurringRule {
   return {
     id: text(row, "id"),
     workspaceId: text(row, "workspace_id"),
     name: text(row, "name"),
-    ruleKind: pick<RuleKind>(text(row, "rule_kind"), KINDS, "周期类型"),
-    mode: pick<RecurringMode>(text(row, "mode"), MODES, "周期模式"),
-    billingCycle: pick<BillingCycle>(text(row, "billing_cycle"), CYCLES, "账单周期"),
+    ruleKind: oneOf<RuleKind>(text(row, "rule_kind"), KINDS, "周期类型"),
+    mode: oneOf<RecurringMode>(text(row, "mode"), MODES, "周期模式"),
+    billingCycle: oneOf<BillingCycle>(text(row, "billing_cycle"), CYCLES, "账单周期"),
     intervalDays: integerOrNull(row, "interval_days"),
     accountId: text(row, "account_id"),
-    currency: pick<CurrencyCode>(text(row, "currency"), ["CNY", "HKD", "USD", "EUR", "GBP", "SGD", "JPY"], "币种"),
+    currency: currencyOf(text(row, "currency")),
     amountMinor: integer(row, "amount_minor"),
     nextRunDate: text(row, "next_run_date"),
     autoRenew: flag(row, "auto_renew"),
     trialEndDate: textOrNull(row, "trial_end_date"),
     toCancel: flag(row, "to_cancel"),
     remindDaysBefore: integer(row, "remind_days_before"),
-    status: pick<RuleStatus>(text(row, "status"), STATUSES, "周期状态"),
+    status: oneOf<RuleStatus>(text(row, "status"), STATUSES, "周期状态"),
     lastActualAmountMinor: integerOrNull(row, "last_actual_amount_minor"),
   };
 }
@@ -143,12 +160,37 @@ export function saveRecurringRule(db: SqlExecutor, depth: number, actor: ActorCo
   if (!allowed.ok) {
     return allowed;
   }
+  const account = guardOwnedReference(db, "accounts", rule.accountId, rule.workspaceId, "账户不存在。");
+  if (!account.ok) {
+    return account;
+  }
+  const owned = guardSameWorkspace(db, "recurring_rules", rule.id, rule.workspaceId);
+  if (!owned.ok) {
+    return owned;
+  }
   inTx(db, depth, () => {
     db.runSync(
       `INSERT INTO recurring_rules (
         id, workspace_id, rule_kind, mode, name, account_id, currency, amount_minor, billing_cycle, interval_days,
         next_run_date, auto_renew, trial_end_date, to_cancel, remind_days_before, active, status, last_actual_amount_minor
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        rule_kind = excluded.rule_kind,
+        mode = excluded.mode,
+        name = excluded.name,
+        account_id = excluded.account_id,
+        currency = excluded.currency,
+        amount_minor = excluded.amount_minor,
+        billing_cycle = excluded.billing_cycle,
+        interval_days = excluded.interval_days,
+        next_run_date = excluded.next_run_date,
+        auto_renew = excluded.auto_renew,
+        trial_end_date = excluded.trial_end_date,
+        to_cancel = excluded.to_cancel,
+        remind_days_before = excluded.remind_days_before,
+        active = excluded.active,
+        status = excluded.status,
+        last_actual_amount_minor = excluded.last_actual_amount_minor`,
       rule.id,
       rule.workspaceId,
       rule.ruleKind,
@@ -244,6 +286,10 @@ export function saveMerchantOverride(
   const allowed = allowWorkspace(db, actor, input.workspaceId);
   if (!allowed.ok) {
     return allowed;
+  }
+  const category = guardOwnedReference(db, "categories", input.categoryId, input.workspaceId, "分类不存在。");
+  if (!category.ok) {
+    return category;
   }
   inTx(db, depth, () => {
     db.runSync(
