@@ -23,7 +23,7 @@ flowchart TD
 - **阶段**：Phase 0 已合入 `main`（`e9d0d7ea6080d16f7c8d8e67d17b2b6dc1252cfb`，PR #1）。Phase 1A 复式核心与四处会计边界修复在 `feat/phase-1a-core-ledger`。PR #2 的合入状态以 GitHub 上该 PR 的 `mergedAt` 为准。
 - **视觉合同**：`D:\flowbook-ui-stitch\` 全套 18 屏 Stitch 原型图与 [`DESIGN.md`](file:///D:/flowbook-ui-stitch/DESIGN.md) 已确认。
 - **字体方案**：默认「系统原生中文字体 + 开源 `Inter` 金融数字」，支持切换开源 `思源黑体 Noto Sans SC`（全部 SIL OFL 1.1，严禁打包苹果字体）。
-- **业务代码**：`packages/core` 有整数金额、复式入账、税额校核、公私联动、借贷、退款、校准和 4 层资产计算，外加日志脱敏、渲染错误边界和架构门禁。没有 SQLite 建表、AI 请求或 18 屏界面。
+- **业务代码**：`packages/core` 有整数金额、复式入账、税额校核、公私联动、借贷、退款、校准、4 层资产计算和银行卡预设，外加日志脱敏、渲染错误边界和架构门禁。SQLite 建表在 `apps/mobile/src/adapters/sqlite`。没有 AI 网络请求或 18 屏界面。
 
 ## 开源协议与仓库
 

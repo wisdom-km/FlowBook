@@ -6,16 +6,19 @@
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
   },
   "dependencies": {
     "@flowbook/core": "workspace:*",
     "expo": "~58.1.5",
+    "expo-sqlite": "~58.0.20",
     "react": "19.3.0",
     "react-native": "0.88.2"
   },
   "devDependencies": {
     "@types/react": "19.3.4",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
   }
 }

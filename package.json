@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "pnpm -r --if-present typecheck",
-    "test": "pnpm --filter @flowbook/core test",
+    "test": "pnpm --filter @flowbook/core test && pnpm --filter FlowBook test",
     "check": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1"
   }
 }
