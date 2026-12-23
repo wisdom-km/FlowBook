@@ -1,6 +1,14 @@
 import { LogLine, type AppLogger, type LogFields, type LogLevel } from "@flowbook/core";
-import { decodeText, encodeText } from "../backup/zipArchive";
 import type { FileSystemPort } from "../storage/fileSystemPort";
+import { joinPath } from "../storage/pathJoin";
+
+function encodeText(value: string): Uint8Array {
+  return new TextEncoder().encode(value);
+}
+
+function decodeText(bytes: Uint8Array): string {
+  return new TextDecoder().decode(bytes);
+}
 
 const MODULE = "mobile.logs";
 const DAY_BYTES = 524288;
@@ -14,7 +22,7 @@ export interface RollingFileLoggerOptions {
 }
 
 function utf8Size(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
+  return encodeText(value).byteLength;
 }
 
 function keepTail(text: string, maxBytes: number): string {
@@ -61,11 +69,14 @@ export class RollingFileLogger implements AppLogger {
   }
 
   flush(): Promise<void> {
-    return this.chain.then(() => {
-      if (this.failure) {
-        throw this.failure;
+    const finish = (): void => {
+      const error = this.failure;
+      this.failure = null;
+      if (error) {
+        throw error;
       }
-    });
+    };
+    return this.chain.then(finish, finish);
   }
 
   async exportMergedLogs(requestId: string): Promise<string> {
@@ -74,8 +85,8 @@ export class RollingFileLogger implements AppLogger {
     }
     this.info("log_export_done", requestId, MODULE);
     await this.flush();
-    this.prune();
     const today = this.dayStamp();
+    this.prune(today);
     const yesterday = this.shift(today, -1);
     const older = this.readDay(yesterday);
     const current = this.readDay(today);
@@ -100,18 +111,16 @@ export class RollingFileLogger implements AppLogger {
   }
 
   private fileFor(stamp: string): string {
-    const slash = this.options.logsDir.includes("\\") ? "\\" : "/";
-    return `${this.options.logsDir}${slash}flowbook-${stamp}.log`;
+    return joinPath(this.options.logsDir, `flowbook-${stamp}.log`);
   }
 
-  private prune(): void {
-    const cutoff = this.shift(this.dayStamp(), -1);
+  private prune(today = this.dayStamp()): void {
+    const cutoff = this.shift(today, -1);
     for (const name of this.options.fs.list(this.options.logsDir)) {
       const found = FILE_NAME.exec(name);
       const stamp = found?.[1];
       if (stamp && stamp < cutoff) {
-        const slash = this.options.logsDir.includes("\\") ? "\\" : "/";
-        this.options.fs.remove(`${this.options.logsDir}${slash}${name}`);
+        this.options.fs.remove(joinPath(this.options.logsDir, name));
       }
     }
   }
@@ -131,11 +140,13 @@ export class RollingFileLogger implements AppLogger {
   }
 
   private writeLine(level: LogLevel, event: string, requestId: string, module: string, fields?: LogFields): void {
-    this.prune();
-    const file = this.fileFor(this.dayStamp());
-    const prior = this.readDay(this.dayStamp());
+    const now = this.options.now();
+    const stamp = now.toISOString().slice(0, 10);
+    this.prune(stamp);
+    const file = this.fileFor(stamp);
+    const prior = this.readDay(stamp);
     const line = LogLine.format({
-      timestamp: this.options.now().toISOString(),
+      timestamp: now.toISOString(),
       level,
       event,
       requestId,

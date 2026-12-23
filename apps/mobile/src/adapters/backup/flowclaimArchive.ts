@@ -135,6 +135,21 @@ function importBody(input: FlowclaimImportInput): Result<number, DomainError> {
       }
     }
   }
+  const workspace = input.store.getWorkspace(input.ctx.actor, input.workspaceId);
+  if (!workspace.ok) {
+    backupFailed(input.ctx.logger, input.ctx.requestId, "flowclaim", workspace.error.reasonCode);
+    return workspace;
+  }
+  if (workspace.value.type !== "company") {
+    backupFailed(input.ctx.logger, input.ctx.requestId, "flowclaim", "workspace_not_company");
+    return err(domainError(REASON.archiveRejected, "报销只能导入公司账本，个人账本没有写入。"));
+  }
+  for (const rel of manifest.value.referencedAttachments) {
+    if (!unpacked.value[rel]) {
+      backupFailed(input.ctx.logger, input.ctx.requestId, "flowclaim", "missing_attachment");
+      return err(domainError(REASON.archiveRejected, "报销附件不在包内，没有入账。"));
+    }
+  }
   const written = input.store.runInTransaction((tx) => {
     for (const bill of bills.value) {
       const posted = postJournalEntry(tx, input.ctx, {

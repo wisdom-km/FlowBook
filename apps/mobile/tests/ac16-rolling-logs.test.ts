@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { decodeText } from "../src/adapters/backup/zipArchive";
 import { RollingFileLogger } from "../src/adapters/logging/rollingFileLogger";
+import type { FileSystemPort } from "../src/adapters/storage/fileSystemPort";
 import { nodeFileSystem } from "./nodeFileSystem";
 
 const dirs: string[] = [];
@@ -108,5 +109,56 @@ describe("AC-16 rolling file logs", () => {
     expect(stored).toContain("可见备注");
     expect(exported).toContain("req-log-export-16");
     expect(exported).toContain("log_export_done");
+  });
+
+  it("keeps writing after flush reports one disk error", async () => {
+    const dir = logsDir();
+    const fs = nodeFileSystem();
+    let failOnce = true;
+    const flaky: FileSystemPort = {
+      ...fs,
+      writeBytes(file, bytes) {
+        if (failOnce) {
+          failOnce = false;
+          throw new Error("disk");
+        }
+        fs.writeBytes(file, bytes);
+      },
+    };
+    const logger = new RollingFileLogger({
+      fs: flaky,
+      logsDir: dir,
+      now: () => new Date("2026-12-24T08:00:00.000Z"),
+    });
+    logger.info("boom", "req-boom", "mobile.logs");
+    await expect(logger.flush()).rejects.toThrow("disk");
+    logger.info("ok", "req-ok", "mobile.logs", { note: "恢复" });
+    await logger.flush();
+    const exported = await logger.exportMergedLogs("req-recover");
+    expect(exported).toContain("req-ok");
+    expect(exported).toContain("恢复");
+    expect(exported).toContain("log_export_done");
+  });
+
+  it("uses one clock reading for the log file and the line", async () => {
+    const dir = logsDir();
+    const fs = nodeFileSystem();
+    let calls = 0;
+    const logger = new RollingFileLogger({
+      fs,
+      logsDir: dir,
+      now() {
+        calls += 1;
+        return calls === 1
+          ? new Date("2026-12-24T23:59:59.000Z")
+          : new Date("2026-12-25T00:00:01.000Z");
+      },
+    });
+    logger.info("midnight", "req-midnight", "mobile.logs");
+    await logger.flush();
+    const file = path.join(dir, "flowbook-2026-12-24.log");
+    const text = decodeText(fs.readBytes(file) ?? new Uint8Array());
+    expect(text.startsWith("2026-12-24T23:59:59.000Z")).toBe(true);
+    expect(fs.exists(path.join(dir, "flowbook-2026-12-25.log"))).toBe(false);
   });
 });

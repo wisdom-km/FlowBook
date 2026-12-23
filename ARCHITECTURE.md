@@ -148,8 +148,8 @@ D:\FlowBook
 - **备份与报销包（`.flowbook` / `.flowclaim`）**：
   - 标准 ZIP 封装，识别只看前 4 字节魔数（`PK\x03\x04` / `PK\x05\x06`），不信任文件后缀。
   - 仅打包被引用的原票据文件。单张图片 > 512 KB 时，适配器**不解码图片**，只把压缩包内的副本交给注入的 `ImageCompressor`；本机原图字节不动。长边 1600px / JPEG 82 是压缩器约定，不是本适配器内置编码器。PDF 原件完整保留，字节一致。
-  - 恢复前在互斥锁内自动生成 `before-restore-YYYYMMDD-HHmmss-SSS.db` 安全快照（留最近 5 份），替换失败则从该快照回滚。包内引用的票据按相对路径写回目标 `files/`。
-  - `.flowclaim` 导入只进公司账本待审队列（`approval_status = pending`），不静默 `posted`。当前入账只接受已锁定汇率的 CNY。
+  - 恢复前在互斥锁内自动生成 `before-restore-YYYYMMDD-HHmmss-SSS.db` 安全快照（留最近 5 份）。读取现有账本前可调用 `onBeforeSnapshot`。若旁边已有 `-wal` / `-shm`，先读入内存；替换失败时连同数据库一起回写。临时库的 `-wal` / `-shm` 不留在快照目录。包内引用的票据按相对路径写回目标 `files/`。
+  - `.flowclaim` 导入前确认目标工作区是 `company`，且清单里的附件都在包内。个人账本记 `backup_failed`，`cause` 为 `workspace_not_company`，不写分录。通过后只进待审队列（`approval_status = pending`），不静默 `posted`。当前入账只接受已锁定汇率的 CNY。
 - **旁路损坏**：读到非法 JSON 时把原文件改名为 `.bad`，返回安全默认值，并记 `sidecar_json_unreadable`（WARN，`cause=invalid_json`，带 `request_id`，不记录文件正文）。
 
 ## 10. AI 原生底座（AI Harness）
@@ -197,7 +197,7 @@ D:\FlowBook
 
 | 编号 | 工具 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，89 tests，0 skip） |
+| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip） |
 | C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **已通过**于 `f962c81`（run `51333518114`）和 `014bb79`（run `51337975066`，9 tests，0 skip）。其后的文档提交以它自己的 PR `check` 为准 |
 | C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **已落地**（2026-12-23 `PUT repos/wisdom-km/FlowBook/branches/main/protection` 退出码 0：必须经 PR，必需检查 `check`（GitHub Actions app_id 15368，strict），禁止 force push，禁止删除分支，管理员不可绕过。核准人数为 0） |
 

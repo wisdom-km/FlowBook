@@ -39,9 +39,9 @@ AI 原生离线优先的个人与公司复式记账工作台。Android 首发（
 | 命令 | 作用 | 上次实测（日期 / 退出码） |
 | --- | --- | --- |
 | `pnpm install --frozen-lockfile` | 按锁文件安装依赖 | 2026-12-24 / 退出码 0（Windows，Node v24.13.0，pnpm 10.33.2；锁文件含 `fflate@0.8.4`） |
-| `pnpm test` | 跑 `packages/core` 单测、`architecture.test.ts` 与 `apps/mobile` 契约（SQLite、导入、备份、日志） | 2026-12-24 / 退出码 0（30 test files，89 tests，0 skip） |
+| `pnpm test` | 跑 `packages/core` 单测、`architecture.test.ts` 与 `apps/mobile` 契约（SQLite、导入、备份、日志） | 2026-12-24 / 退出码 0（30 test files，94 tests，0 skip） |
 | `pnpm typecheck` | 全仓 TypeScript 严格类型检查 | 2026-12-24 / 退出码 0（含在同日 `check.ps1` 里） |
-| `.\scripts\check.ps1` | 一条命令跑全量门禁（类型+架构+core 单测+手机契约+空catch/密钥扫描） | 2026-12-24 / 退出码 0（30 test files，89 tests，0 skip）。2026-12-23 Phase 0 的 `apps/mobile/src/adapters/tmpUiImport.ts` 引用 ui 被拒，退出码 1（已删除）。同日 `packages/core/src/utils/tmp.ts` 故意违规退出码 1（已删除） |
+| `.\scripts\check.ps1` | 一条命令跑全量门禁（类型+架构+core 单测+手机契约+空catch/密钥扫描） | 2026-12-24 / 退出码 0（30 test files，94 tests，0 skip）。2026-12-23 Phase 0 的 `apps/mobile/src/adapters/tmpUiImport.ts` 引用 ui 被拒，退出码 1（已删除）。同日 `packages/core/src/utils/tmp.ts` 故意违规退出码 1（已删除） |
 | Android Studio 打开 `apps/mobile/android` | 真机 Debug APK 构建与调试（JDK `D:\Andiord\jbr`，SDK `D:\DevAndroidSdk`） | 2026-12-23 / `.\gradlew.bat tasks` 退出码 0。Android Studio 界面与真机 APK 未核实 |
 | `files/logs/flowbook-YYYY-MM-DD.log` | 手机端脱敏日志（留存 2 天，单日 512 KB 截尾，按 `request_id` 搜索） | 2026-12-24 / `ac16-rolling-logs.test.ts` 通过。设置页和真机导出未核实 |
 

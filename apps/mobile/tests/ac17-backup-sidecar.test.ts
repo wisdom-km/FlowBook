@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -59,6 +59,8 @@ function prepare(temp: string): void {
   } finally {
     exec.closeSync();
   }
+  writeFileSync(`${temp}-wal`, Buffer.from([1]));
+  writeFileSync(`${temp}-shm`, Buffer.from([2]));
 }
 
 function ids(dbPath: string): string[] {
@@ -216,6 +218,8 @@ describe("AC-17 backup and sidecar", () => {
     expect(store2.createAccount(who, draft("marker", "ws-p")).ok).toBe(true);
     store2.close();
     const mutated = fs.readBytes(dbPath);
+    const walBytes = Uint8Array.from([9, 9, 9]);
+    fs.writeBytes(`${dbPath}-wal`, walBytes);
     const rolled = restore(path.join(dir, "pack.dat"), "req-rollback", () => {
       throw new Error("disk");
     });
@@ -224,6 +228,7 @@ describe("AC-17 backup and sidecar", () => {
       expect(rolled.error.message).toContain("回滚");
     }
     expect(fs.readBytes(dbPath)).toEqual(mutated);
+    expect(fs.readBytes(`${dbPath}-wal`)).toEqual(walBytes);
     expect(ids(dbPath)).toContain("marker");
     let tick = Date.parse("2026-12-24T03:00:00.000Z");
     for (let index = 0; index < 6; index += 1) {
@@ -235,6 +240,8 @@ describe("AC-17 backup and sidecar", () => {
     expect(snaps).toHaveLength(5);
     expect(ids(dbPath)).not.toContain("marker");
     expect(ids(dbPath)).toContain("wallet");
+    const leftover = fs.list(snapshotDir).filter((name) => name.startsWith("restore-tmp"));
+    expect(leftover).toEqual([]);
   });
 
   it("imports a flowclaim into the company pending queue", () => {
@@ -284,6 +291,60 @@ describe("AC-17 backup and sidecar", () => {
     expect(text).toContain("backup_restored");
     expect(text).not.toContain("出租车哨兵");
     expect(text).not.toContain("1800");
+  });
+
+  it("rejects a personal book and a manifest attachment that is not in the zip", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "flowbook-claim-guard-"));
+    dirs.push(dir);
+    const dbPath = path.join(dir, "ledger.db");
+    const fs = nodeFileSystem();
+    const store = openSqliteLedgerStore(openNodeSqlExecutor(dbPath));
+    opened.push(store);
+    const who = actor();
+    const log = logger();
+    const ctx: CommandContext = { actor: who, requestId: "req-personal", logger: log.app, nowIso: NOW };
+    const blank = {
+      themeKey: null, defaultAccountId: null, createdAt: NOW, archivedAt: null, baseCurrency: "CNY" as const,
+    };
+    expect(store.createWorkspace(who, { id: "ws-p", type: "personal", name: "个人", ...blank }).ok).toBe(true);
+    expect(store.createWorkspace(who, { id: "ws-c", type: "company", name: "公司", ...blank }).ok).toBe(true);
+    expect(store.createAccount(who, draft("spend", "ws-p")).ok).toBe(true);
+    expect(store.createAccount(who, draft("cash", "ws-p")).ok).toBe(true);
+    expect(store.createAccount(who, draft("co-spend", "ws-c")).ok).toBe(true);
+    expect(store.createAccount(who, draft("co-cash", "ws-c")).ok).toBe(true);
+    const bill = (id: string, debit: string, credit: string): FlowclaimBill => ({
+      id, txDate: "2026-12-24", description: "note", amountMinor: 100, currency: "CNY",
+      debitAccountId: debit, creditAccountId: credit, attachmentRelPaths: ["claims/a.jpg"],
+    });
+    const manifest = (paths: readonly string[]) => encodeText(JSON.stringify({
+      kind: "flowclaim", schemaVersion: 1, exportedAt: NOW, entriesCount: 1, referencedAttachments: paths,
+    }));
+    const personal = importFlowclaim({
+      store, ctx, fs, filesRoot: path.join(dir, "personal"), workspaceId: "ws-p",
+      packageBytes: packZip({
+        "claims.json": encodeText(JSON.stringify({ bills: [bill("claim-p", "spend", "cash")] })),
+        "manifest.json": manifest(["claims/a.jpg"]),
+        "claims/a.jpg": encodeText("a"),
+      }),
+    });
+    expect(personal.ok).toBe(false);
+    if (!personal.ok) {
+      expect(personal.error.message).toContain("公司账本");
+    }
+    expect(log.lines.join("\n")).toContain("workspace_not_company");
+    const personalRows = store.listEntries(who, "ws-p");
+    expect(personalRows.ok && personalRows.value).toHaveLength(0);
+    const gap = importFlowclaim({
+      store, ctx: { ...ctx, requestId: "req-gap" }, fs, filesRoot: path.join(dir, "gap"), workspaceId: "ws-c",
+      packageBytes: packZip({
+        "claims.json": encodeText(JSON.stringify({ bills: [bill("claim-c", "co-spend", "co-cash")] })),
+        "manifest.json": manifest(["claims/a.jpg", "claims/missing.jpg"]),
+        "claims/a.jpg": encodeText("a"),
+      }),
+    });
+    expect(gap.ok).toBe(false);
+    const companyRows = store.listEntries(who, "ws-c");
+    expect(companyRows.ok && companyRows.value).toHaveLength(0);
   });
 
   it("writes sidecar json atomically, quarantines corrupt files, and trims sessions", async () => {

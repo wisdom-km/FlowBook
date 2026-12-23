@@ -188,4 +188,54 @@ describe("AC-13 bill import", () => {
     expect(rejected.ok).toBe(false);
     expect(must(rolled.store.listEntries(rolled.ctx.actor, rolled.workspaceId))).toHaveLength(0);
   });
+
+  it("reads a wechat slash as an inbound top-up and an alipay 交易分类 column", () => {
+    const topped = parseBillCsv(
+      [
+        "交易时间,交易类型,交易对方,商品,收/支,金额(元),当前状态,交易单号",
+        "2026-12-24 11:10:00,零钱充值,零钱,充值,/,50.00,支付成功,WXSLASH",
+        "2026-12-24 11:30:00,转入零钱通,零钱通,转入零钱通,/,20.00,支付成功,WXMOVE",
+      ].join("\n"),
+    );
+    expect(topped.find((line) => line.fingerprint === "wechat:WXSLASH")).toMatchObject({
+      entryKind: "transfer",
+      direction: "in",
+    });
+    expect(topped.find((line) => line.fingerprint === "wechat:WXMOVE")).toMatchObject({
+      entryKind: "transfer",
+      direction: "in",
+    });
+    const ali = parseBillCsv(
+      [
+        "交易号,付款时间,交易对方,商品名称,金额(元),收/支,交易状态,交易分类",
+        "T1,2026-12-24 09:00:00,某某银行,转到卡,100.00,支出,交易成功,余额宝",
+        "T2,2026-12-24 09:10:00,美团,外卖,12.50,支出,交易成功,餐饮",
+      ].join("\n"),
+      { categories },
+    );
+    expect(ali.find((line) => line.fingerprint === "alipay:T1")).toMatchObject({ entryKind: "transfer" });
+    expect(ali.find((line) => line.fingerprint === "alipay:T2")).toMatchObject({
+      entryKind: "standard",
+      categoryId: "cat-food",
+    });
+  });
+
+  it("rejects an accountant on a personal book before creating a snapshot", () => {
+    const ws = workspace("ws-p", "personal", "CNY");
+    const store = new MemoryLedgerStore();
+    store.seed({ workspaces: [ws] });
+    const captured = capture(actor("accountant", [ws.id]), "req-accountant");
+    let snapshots = 0;
+    const denied = commitBillImport(store, captured.ctx, input(ws.id, "交易时间,金额\n", {
+      createSnapshot() {
+        snapshots += 1;
+        return ok("snap");
+      },
+    }));
+    expect(snapshots).toBe(0);
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) {
+      expect(denied.error.reasonCode).toBe(REASON.accountantPersonalForbidden);
+    }
+  });
 });

@@ -99,15 +99,15 @@ export function commitBillImport(
   if (!request.ok) {
     return request;
   }
-  const snapshot = input.snapshots.createSnapshot("before-import");
-  if (!snapshot.ok) {
-    reportFailure(ctx, "snapshot_failed");
-    return err(domainError(REASON.snapshotFailed, "导入前快照失败，已中止，没有写入分录。"));
-  }
   const known = store.listEntries(ctx.actor, input.accounts.workspaceId);
   if (!known.ok) {
     reportFailure(ctx, known.error.reasonCode);
     return known;
+  }
+  const snapshot = input.snapshots.createSnapshot("before-import");
+  if (!snapshot.ok) {
+    reportFailure(ctx, "snapshot_failed");
+    return err(domainError(REASON.snapshotFailed, "导入前快照失败，已中止，没有写入分录。"));
   }
   const existing = known.value.flatMap((entry) => (entry.importFingerprint ? [entry.importFingerprint] : []));
   const preview = summarizeBills(linesOf(input, existing));

@@ -181,7 +181,8 @@ function transferText(typeName: string, title: string, counterparty: string): bo
 }
 
 function directionOf(raw: string, transfer: boolean, haystack: string): BillDirection {
-  if (raw.includes("不计") || raw.trim().length === 0) {
+  const trimmed = raw.trim();
+  if (raw.includes("不计") || trimmed.length === 0 || trimmed === "/") {
     if (transfer && (haystack.includes("充值") || haystack.includes("转入"))) {
       return "in";
     }
@@ -273,7 +274,7 @@ export function parseBillRows(rows: readonly (readonly string[])[], options: Bil
     return [];
   }
   const timeCol = column(header, ["付款时间", "交易创建时间", "交易时间"]);
-  const typeCol = column(header, ["交易类型", "类型"]);
+  const typeCol = column(header, ["交易类型", "交易分类", "类型"]);
   const partyCol = column(header, ["交易对方"]);
   const titleCol = column(header, ["商品名称", "商品"]);
   const flowCol = column(header, ["收/支"]);

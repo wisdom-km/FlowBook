@@ -24,6 +24,7 @@ export interface FlowbookRestoreInput {
   readonly snapshotDir: string;
   readonly now: () => Date;
   readonly prepareDatabase: (tempDbPath: string) => void;
+  readonly onBeforeSnapshot?: () => void;
   readonly onBeforeReplace?: () => void;
   readonly logger: AppLogger;
   readonly requestId: string;
@@ -49,6 +50,14 @@ function pruneSnapshots(fs: FileSystemPort, dir: string): void {
 function removeSidecars(fs: FileSystemPort, dbPath: string): void {
   fs.remove(`${dbPath}-wal`);
   fs.remove(`${dbPath}-shm`);
+}
+
+function restoreSidecar(fs: FileSystemPort, file: string, bytes: Uint8Array | null): void {
+  if (bytes) {
+    fs.writeBytes(file, bytes);
+    return;
+  }
+  fs.remove(file);
 }
 
 function fail(input: FlowbookRestoreInput, cause: string, message: string): Result<number, DomainError> {
@@ -96,11 +105,15 @@ function restoreBody(input: FlowbookRestoreInput): Result<number, DomainError> {
     return fail(input, "corrupt_zip", `解出的账本无法打开（${name}），现有账本没有改动。`);
   } finally {
     input.fs.remove(temp);
+    removeSidecars(input.fs, temp);
   }
+  input.onBeforeSnapshot?.();
   const live = input.fs.readBytes(input.dbPath);
   if (!live) {
     return fail(input, "archive_rejected", "现有账本不存在，已中止恢复。");
   }
+  const liveWal = input.fs.readBytes(`${input.dbPath}-wal`);
+  const liveShm = input.fs.readBytes(`${input.dbPath}-shm`);
   input.fs.writeBytes(joinPath(input.snapshotDir, `before-restore-${restoreStamp(input.now())}.db`), live);
   pruneSnapshots(input.fs, input.snapshotDir);
   try {
@@ -120,7 +133,8 @@ function restoreBody(input: FlowbookRestoreInput): Result<number, DomainError> {
     }
   } catch (error) {
     input.fs.writeBytes(input.dbPath, live);
-    removeSidecars(input.fs, input.dbPath);
+    restoreSidecar(input.fs, `${input.dbPath}-wal`, liveWal);
+    restoreSidecar(input.fs, `${input.dbPath}-shm`, liveShm);
     const name = error instanceof Error ? error.name : "Error";
     backupFailed(input.logger, input.requestId, "flowbook", "replace_failed");
     return err(domainError(REASON.archiveRejected, `替换账本失败，已从安全快照回滚（${name}）。`));

@@ -1,7 +1,14 @@
 import type { AppLogger } from "@flowbook/core";
-import { decodeText, encodeText } from "../backup/zipArchive";
 import type { FileSystemPort } from "./fileSystemPort";
 import { parentPath } from "./pathJoin";
+
+function encodeText(value: string): Uint8Array {
+  return new TextEncoder().encode(value);
+}
+
+function decodeText(bytes: Uint8Array): string {
+  return new TextDecoder().decode(bytes);
+}
 
 export interface ChatTurn {
   readonly role: string;
@@ -135,12 +142,8 @@ function readParsed<T>(fs: FileSystemPort, file: string, parse: (json: string) =
       return fallback;
     }
     return parsed;
-  } catch (error) {
+  } catch {
     quarantine(fs, file);
-    if (!(error instanceof Error)) {
-      warnUnreadable(log);
-      return fallback;
-    }
     warnUnreadable(log);
     return fallback;
   }
