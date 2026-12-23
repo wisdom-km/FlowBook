@@ -17,6 +17,8 @@ export const REASON = {
   groupKindRejected: "group_kind_rejected",
   recurringRuleRejected: "recurring_rule_rejected",
   pageSelectionRejected: "page_selection_rejected",
+  snapshotFailed: "snapshot_failed",
+  archiveRejected: "archive_rejected",
 } as const;
 
 export type ReasonCode = (typeof REASON)[keyof typeof REASON];
