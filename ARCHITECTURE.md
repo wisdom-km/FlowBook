@@ -68,8 +68,8 @@ flowchart TD
 D:\FlowBook
 ├─ packages/
 │  └─ core/
-│     ├─ src/domain/         # 复式分录、整数金额、币种锁汇、税额校核、公私联动、退款、校准、周期/订阅
-│     ├─ src/application/    # ports/ 与 use-cases/ 与 digest/（LedgerDigest、ReplyFormat、ChatQuickReply）
+│     ├─ src/domain/         # 复式分录、整数金额、币种锁汇、税额校核、公私联动、退款、校准、周期订阅、月历、PDF 选页
+│     ├─ src/application/    # ports/、use-cases/、digest/、assistant/（LedgerDigest、日历导出、ChatQuickReply、流式解析、排版）
 │     ├─ src/logging/        # AppLogger 接口、LogLine、LogSanitizer
 │     └─ tests/              # 单测 + architecture.test.ts 机器门禁
 ├─ apps/
@@ -148,6 +148,7 @@ D:\FlowBook
 - **提示词与防幻觉**：规则与排版原则放静态 `system`（吃前缀缓存）；动态 `<ledger_digest>`、短编号映射（`E1/A1` 防 UUID 幻觉）、干净历史、用户句放 XML `user`。检测到账目与当前账本冲突时触发**防串账提示条**，绝不静默切账本。
 - **流式、思考档与截断防御**：思考档输出上限 `4096 / 6144 / 8192`（关思考兜底 `3072`）；流式更新 `70ms` 节流；**在空 delta 早退前读取 `finish_reason`**（规避 JSON `null`）；思考烧空正文仅对当次单问关思考重试一次；按 `(endpoint, model)` 缓存 HTTP 400 降级（断网不写永久缓存）；**半截 JSON 仅解出已写正文展示，绝不执行半截写动作**；失败句与未闭合 JSON 永不回传历史。
 - **排版与交互卫生**：原生渲染 6 种块（真粗体 Bold 700、标题、逐行无序列表、有序步骤、暖色提示条、分隔线）；回复卡片超过 4 张默认折叠；统一 `16px` 气泡且思考折叠区嵌在同一气泡内；**草稿按 `workspace_id` 独立存 Zustand**；输入框不画麦克风按钮（复用输入法语音）；发送后收起键盘并滚到底部锚点，严格区分程序滚底与手指拖拽状态。
+- **Phase 1B 纯核心落点**（不发网络，不写 SQLite）：`domain/recurring.ts`、`domain/calendarBoard.ts`、`domain/pdfSelection.ts`、`application/useCases/exportCalendar.ts`、`application/digest/ledgerDigest.ts`、`application/assistant/chatQuickReply.ts`、`application/assistant/streamReplyParser.ts`、`application/assistant/replyFormat.ts`。`exportCalendar` 成功时记 `calendar_export_done`，字段只有 `channel` 与 `item_count`。静态 system 不含本轮余额、日期事件、历史或用户提问。半截 JSON 的 `draftCards` 与 `actions` 恒为空。
 
 ## 11. 运行日志与可观测性
 
