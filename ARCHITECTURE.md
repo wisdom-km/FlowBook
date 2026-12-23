@@ -161,12 +161,13 @@ D:\FlowBook
 | --- | --- | --- |
 | `entry_saved` / `entry_voided` / `entry_rejected` | INFO / ERROR | 入账、红字冲销、规则拒绝（`entry_kind`, `reason_code`） |
 | `reconcile_done` / `settlement_done` | INFO | 余额校准、多笔核销（`count`） |
+| `period_locked` | INFO | 月份封账成功（`count`：被打上 `locked_at` 的分录数）。拒绝仍走 `entry_rejected` |
 | `bill_import_done` / `bill_import_failed` | INFO / ERROR | 账单导入汇总（`added`, `transfer`, `skipped`, `cause`） |
 | `backup_exported` / `backup_restored` / `backup_failed` | INFO / ERROR | `.flowbook`/`.flowclaim`（`kind`, `entries`, `cause`） |
 | `ai_request_done` / `ai_request_retry` / `ai_request_empty` / `ai_request_failed` | INFO / WARN / ERROR | AI 调用（`mode`, `model`, `duration_ms`, `in_chars`, `out_chars`, `reasoning_chars`, `finish_reason`, `http_status`, `drop`, `truncated`, `gear`） |
 | `pdf_render_done` / `pdf_render_failed` | INFO / ERROR | PDF 渲染（`total_pages`, `selected_count`, `cause`） |
 | `calendar_export_done` | INFO | 日历导出（`channel`: `ics`\|`gemini_prompt`, `item_count`） |
-| `settings_saved` / `log_export_done` | INFO | 设置变更（仅布尔/枚举名） |
+| `settings_saved` / `log_export_done` | INFO | 设置变更（仅布尔/枚举名）。Phase 1A 的 `include_in_net_worth` 走 `settings_saved` |
 | `ui_render_failed` | ERROR | 界面渲染未捕获异常。只记 `reason_code`（异常类名）。不记堆栈，不记异常消息正文 |
 
 - **界面兜底（M-05，Phase 0 已落地）**：`apps/mobile/App.tsx` 外层是 `AppErrorBoundary`。未捕获的渲染异常只向用户显示人话「应用发生意外错误，请重试或导出诊断日志」和 `request_id`（`err_` + 毫秒时间戳）。堆栈不进界面。日志走注入的 `AppLogger`，界面不写文件、不发网络。文件日志仍是 Phase 2。

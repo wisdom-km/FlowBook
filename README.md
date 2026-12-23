@@ -20,10 +20,10 @@ flowchart TD
 
 ## 当前状态
 
-- **阶段**：Phase 0 骨架在分支 `feat/phase-0-scaffold`（Monorepo、`packages/core` 冒烟、应用级渲染错误边界、`scripts/check.ps1`、Android Gradle 工程）。合入状态以 PR #1 为准。
+- **阶段**：Phase 0 已合入 `main`（`e9d0d7ea6080d16f7c8d8e67d17b2b6dc1252cfb`，PR #1）。Phase 1A 复式核心在 `feat/phase-1a-core-ledger`，合入状态以该分支的 PR 为准，未合并。
 - **视觉合同**：`D:\flowbook-ui-stitch\` 全套 18 屏 Stitch 原型图与 [`DESIGN.md`](file:///D:/flowbook-ui-stitch/DESIGN.md) 已确认。
 - **字体方案**：默认「系统原生中文字体 + 开源 `Inter` 金融数字」，支持切换开源 `思源黑体 Noto Sans SC`（全部 SIL OFL 1.1，严禁打包苹果字体）。
-- **业务代码**：Phase 0 有整数金额、日志脱敏、应用级渲染错误边界和架构门禁。没有 SQLite 建表、AI 请求或 18 屏界面。
+- **业务代码**：`packages/core` 有整数金额、复式入账、税额校核、公私联动、借贷、退款、校准和 4 层资产计算，外加日志脱敏、渲染错误边界和架构门禁。没有 SQLite 建表、AI 请求或 18 屏界面。
 
 ## 开源协议与仓库
 
@@ -73,3 +73,4 @@ Android Studio 打开 `apps/mobile/android` 前，确认本机 `apps/mobile/andr
 - 架构决定记录：[`docs/adr/`](docs/adr/)
 - 起手与产品防漏清单：[`docs/new-project-checklist.md`](docs/new-project-checklist.md)
 - Phase 0 执行计划：[`docs/exec-plans/phase-0-scaffold-and-guardrails.md`](docs/exec-plans/phase-0-scaffold-and-guardrails.md)
+- Phase 1A 执行计划：[`docs/exec-plans/phase-1a-core-ledger.md`](docs/exec-plans/phase-1a-core-ledger.md)

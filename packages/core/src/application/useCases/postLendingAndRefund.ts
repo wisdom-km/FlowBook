@@ -1,0 +1,283 @@
+import { LEDGER_MODULE, type CommandContext } from "../commandContext";
+import { loadEntry, openPrincipal, postBalancedPair } from "../postJournalEntry";
+import type { LedgerStore, LedgerTx } from "../ports/ledgerStore";
+import { runCommand } from "../runCommand";
+import { lockToBase, type LockedAmount } from "../../domain/fxLock";
+import type { EntryKind, JournalEntry } from "../../domain/ledgerTypes";
+import { addMinor } from "../../domain/money";
+import { REASON, domainError, err, ok, type DomainError, type Result } from "../../domain/result";
+
+interface CashPrincipalInput {
+  readonly entryId: string;
+  readonly workspaceId: string;
+  readonly txDate: string;
+  readonly accrualPeriod: string;
+  readonly description: string;
+  readonly cashAccountId: string;
+  readonly principalAccountId: string;
+  readonly amountMinor: number;
+}
+
+export interface PostLendingInput extends CashPrincipalInput {
+  readonly kind: "lending" | "borrowing";
+}
+
+export interface PostRepaymentInput extends CashPrincipalInput {
+  readonly originalEntryId: string;
+  readonly linkId: string;
+}
+
+export interface PostBadDebtInput {
+  readonly entryId: string;
+  readonly workspaceId: string;
+  readonly txDate: string;
+  readonly accrualPeriod: string;
+  readonly description: string;
+  readonly receivableAccountId: string;
+  readonly sinkAccountId: string;
+  readonly originalEntryId: string;
+  readonly linkId: string;
+  readonly amountMinor: number;
+}
+
+export interface PostRefundInput extends CashPrincipalInput {
+  readonly originalEntryId: string;
+}
+
+function saved(ctx: CommandContext, entry: JournalEntry): void {
+  ctx.logger.info("entry_saved", ctx.requestId, LEDGER_MODULE, { entry_kind: entry.entryKind });
+}
+
+function lockedBase(
+  tx: LedgerTx,
+  ctx: CommandContext,
+  input: CashPrincipalInput,
+): Result<LockedAmount, DomainError> {
+  const workspace = tx.getWorkspace(ctx.actor, input.workspaceId);
+  const cash = tx.getAccount(ctx.actor, input.cashAccountId);
+  if (!workspace.ok) {
+    return workspace;
+  }
+  if (!cash.ok) {
+    return cash;
+  }
+  return lockToBase(input.amountMinor, cash.value.currency, workspace.value.baseCurrency, null);
+}
+
+export function postLending(
+  store: LedgerStore,
+  ctx: CommandContext,
+  input: PostLendingInput,
+): Result<JournalEntry, DomainError> {
+  return runCommand(store, ctx, input.kind, (tx) => {
+    const principal = tx.getAccount(ctx.actor, input.principalAccountId);
+    if (!principal.ok) {
+      return principal;
+    }
+    const expect = input.kind === "lending" ? "receivable" : "liability";
+    if (principal.value.groupKind !== expect) {
+      return err(domainError(REASON.groupKindRejected, "借出必须记入应收，借入必须记入负债。见 PRD.md AC-07。"));
+    }
+    const locked = lockedBase(tx, ctx, input);
+    if (!locked.ok) {
+      return locked;
+    }
+    const debitAccountId = input.kind === "lending" ? input.principalAccountId : input.cashAccountId;
+    const creditAccountId = input.kind === "lending" ? input.cashAccountId : input.principalAccountId;
+    return postBalancedPair(tx, ctx, {
+      entryId: input.entryId,
+      workspaceId: input.workspaceId,
+      entryKind: input.kind,
+      txDate: input.txDate,
+      accrualPeriod: input.accrualPeriod,
+      description: input.description,
+      categoryId: null,
+      categoryKind: null,
+      source: null,
+      linkedEntryId: null,
+      parentEntryId: null,
+      debit: { lineId: `${input.entryId}:dr`, accountId: debitAccountId, locked: locked.value },
+      credit: { lineId: `${input.entryId}:cr`, accountId: creditAccountId, locked: locked.value },
+    });
+  }, (entry) => saved(ctx, entry));
+}
+
+export function postRepayment(
+  store: LedgerStore,
+  ctx: CommandContext,
+  input: PostRepaymentInput,
+): Result<JournalEntry, DomainError> {
+  return runCommand(store, ctx, "lending", (tx) => {
+    const original = loadEntry(tx, ctx, input.workspaceId, input.originalEntryId);
+    if (!original.ok) {
+      return original;
+    }
+    if (original.value.entryKind !== "lending" && original.value.entryKind !== "borrowing") {
+      return err(domainError(REASON.groupKindRejected, "还款只能核销借出或借入。见 PRD.md AC-07。"));
+    }
+    const open = openPrincipal(tx, ctx, input.workspaceId, input.originalEntryId, input.principalAccountId);
+    if (!open.ok) {
+      return open;
+    }
+    if (input.amountMinor > open.value) {
+      return err(domainError(REASON.openAmountExceeded, "还款金额超过未结余额。见 PRD.md AC-07。"));
+    }
+    const locked = lockedBase(tx, ctx, input);
+    if (!locked.ok) {
+      return locked;
+    }
+    const kind: EntryKind = original.value.entryKind;
+    const debitAccountId = kind === "lending" ? input.cashAccountId : input.principalAccountId;
+    const creditAccountId = kind === "lending" ? input.principalAccountId : input.cashAccountId;
+    const posted = postBalancedPair(tx, ctx, {
+      entryId: input.entryId,
+      workspaceId: input.workspaceId,
+      entryKind: kind,
+      txDate: input.txDate,
+      accrualPeriod: input.accrualPeriod,
+      description: input.description,
+      categoryId: null,
+      categoryKind: null,
+      source: null,
+      linkedEntryId: null,
+      parentEntryId: input.originalEntryId,
+      debit: { lineId: `${input.entryId}:dr`, accountId: debitAccountId, locked: locked.value },
+      credit: { lineId: `${input.entryId}:cr`, accountId: creditAccountId, locked: locked.value },
+    });
+    if (!posted.ok) {
+      return posted;
+    }
+    tx.insertSettlement({
+      id: input.linkId,
+      workspaceId: input.workspaceId,
+      fromEntryId: input.entryId,
+      toEntryId: input.originalEntryId,
+      amountMinor: input.amountMinor,
+    });
+    return posted;
+  }, (entry) => saved(ctx, entry));
+}
+
+export function postBadDebt(
+  store: LedgerStore,
+  ctx: CommandContext,
+  input: PostBadDebtInput,
+): Result<JournalEntry, DomainError> {
+  return runCommand(store, ctx, "lending", (tx) => {
+    const receivable = tx.getAccount(ctx.actor, input.receivableAccountId);
+    const sink = tx.getAccount(ctx.actor, input.sinkAccountId);
+    if (!receivable.ok) {
+      return receivable;
+    }
+    if (!sink.ok) {
+      return sink;
+    }
+    if (receivable.value.groupKind !== "receivable" || sink.value.includeInNetWorth) {
+      return err(domainError(REASON.groupKindRejected, "坏账只能从应收转到不计入净资产的账户。见 PRD.md AC-07。"));
+    }
+    const open = openPrincipal(tx, ctx, input.workspaceId, input.originalEntryId, input.receivableAccountId);
+    if (!open.ok) {
+      return open;
+    }
+    if (input.amountMinor > open.value) {
+      return err(domainError(REASON.openAmountExceeded, "坏账金额超过未结应收。见 PRD.md AC-07。"));
+    }
+    const workspace = tx.getWorkspace(ctx.actor, input.workspaceId);
+    if (!workspace.ok) {
+      return workspace;
+    }
+    const locked = lockToBase(input.amountMinor, receivable.value.currency, workspace.value.baseCurrency, null);
+    if (!locked.ok) {
+      return locked;
+    }
+    const posted = postBalancedPair(tx, ctx, {
+      entryId: input.entryId,
+      workspaceId: input.workspaceId,
+      entryKind: "lending",
+      txDate: input.txDate,
+      accrualPeriod: input.accrualPeriod,
+      description: input.description,
+      categoryId: null,
+      categoryKind: null,
+      source: "bad_debt",
+      linkedEntryId: null,
+      parentEntryId: input.originalEntryId,
+      debit: { lineId: `${input.entryId}:dr`, accountId: input.sinkAccountId, locked: locked.value },
+      credit: { lineId: `${input.entryId}:cr`, accountId: input.receivableAccountId, locked: locked.value },
+    });
+    if (!posted.ok) {
+      return posted;
+    }
+    tx.insertSettlement({
+      id: input.linkId,
+      workspaceId: input.workspaceId,
+      fromEntryId: input.entryId,
+      toEntryId: input.originalEntryId,
+      amountMinor: input.amountMinor,
+    });
+    return posted;
+  }, (entry) => saved(ctx, entry));
+}
+
+export function postRefund(
+  store: LedgerStore,
+  ctx: CommandContext,
+  input: PostRefundInput,
+): Result<JournalEntry, DomainError> {
+  return runCommand(store, ctx, "refund", (tx) => {
+    const original = loadEntry(tx, ctx, input.workspaceId, input.originalEntryId);
+    if (!original.ok) {
+      return original;
+    }
+    if (original.value.categoryKind !== "expense") {
+      return err(domainError(REASON.groupKindRejected, "退款必须挂接原支出。见 PRD.md AC-09。"));
+    }
+    const entries = tx.listEntries(ctx.actor, input.workspaceId);
+    if (!entries.ok) {
+      return entries;
+    }
+    let already = 0;
+    for (const entry of entries.value) {
+      if (entry.entryKind === "refund" && entry.parentEntryId === input.originalEntryId && entry.approvalStatus !== "voided") {
+        const lines = tx.listEntryLines(ctx.actor, entry.id);
+        if (!lines.ok) {
+          return lines;
+        }
+        const first = lines.value[0];
+        if (first) {
+          already = addMinor(already, first.amountMinor);
+        }
+      }
+    }
+    const originalLines = tx.listEntryLines(ctx.actor, original.value.id);
+    if (!originalLines.ok) {
+      return originalLines;
+    }
+    const originalAmount = originalLines.value[0]?.amountMinor;
+    if (originalAmount === undefined) {
+      return err(domainError(REASON.notFound, "原支出没有金额行。"));
+    }
+    if (addMinor(already, input.amountMinor) > originalAmount) {
+      return err(domainError(REASON.openAmountExceeded, "退款合计不能超过原支出。见 PRD.md AC-09。"));
+    }
+    const locked = lockedBase(tx, ctx, input);
+    if (!locked.ok) {
+      return locked;
+    }
+    return postBalancedPair(tx, ctx, {
+      entryId: input.entryId,
+      workspaceId: input.workspaceId,
+      entryKind: "refund",
+      txDate: input.txDate,
+      accrualPeriod: input.accrualPeriod,
+      description: input.description,
+      categoryId: original.value.categoryId,
+      categoryKind: null,
+      source: null,
+      linkedEntryId: null,
+      parentEntryId: input.originalEntryId,
+      debit: { lineId: `${input.entryId}:dr`, accountId: input.cashAccountId, locked: locked.value },
+      credit: { lineId: `${input.entryId}:cr`, accountId: input.principalAccountId, locked: locked.value },
+    });
+  }, (entry) => saved(ctx, entry));
+}
