@@ -15,6 +15,8 @@ export const REASON = {
   openAmountExceeded: "open_amount_exceeded",
   rateNotPositive: "rate_not_positive",
   groupKindRejected: "group_kind_rejected",
+  recurringRuleRejected: "recurring_rule_rejected",
+  pageSelectionRejected: "page_selection_rejected",
 } as const;
 
 export type ReasonCode = (typeof REASON)[keyof typeof REASON];

@@ -88,3 +88,74 @@ export type {
   Workspace,
   WorkspaceType,
 } from "./domain/ledgerTypes";
+export {
+  advanceNextRunDate,
+  annualProjectedMinor,
+  daysInMonth,
+  evaluateDueRules,
+  monthlyEquivalentMinor,
+  parseIsoDate,
+  projectRecurring,
+  subscriptionsByAccount,
+} from "./domain/recurring";
+export type {
+  BillingCycle,
+  DueAction,
+  DueEvaluation,
+  RecurringMode,
+  RecurringProjection,
+  RecurringRule,
+  RuleAlert,
+  RuleKind,
+  RuleStatus,
+} from "./domain/recurring";
+export { buildMonthBoard, dayCell } from "./domain/calendarBoard";
+export type {
+  AgreedDate,
+  CalendarFamily,
+  CalendarItem,
+  CalendarQuery,
+  CalendarTone,
+  CardDue,
+  CompanyCalendarFilter,
+  DayCell,
+  MonthBoard,
+  PersonalCalendarFilter,
+} from "./domain/calendarBoard";
+export { planPdfPageSelection } from "./domain/pdfSelection";
+export type { PdfPagePlan } from "./domain/pdfSelection";
+export { exportCalendar, renderGeminiPrompt, renderIcs } from "./application/useCases/exportCalendar";
+export type { CalendarChannel, CalendarExportContext } from "./application/useCases/exportCalendar";
+export {
+  ASSISTANT_SYSTEM,
+  buildAssistantMessages,
+  buildLedgerDigest,
+  buildShortCodeMap,
+  sanitizeHistory,
+} from "./application/digest/ledgerDigest";
+export type {
+  AssistantMessage,
+  DigestInput,
+  DigestPacket,
+  HistoryTurn,
+  LedgerDigestFacts,
+  ShortCodeMap,
+} from "./application/digest/ledgerDigest";
+export { chatQuickReply } from "./application/assistant/chatQuickReply";
+export {
+  THINKING_OUTPUT_BUDGET,
+  decideThinkingRetry,
+  readFinishReason,
+  readStreamTail,
+  unpackAssistantReply,
+} from "./application/assistant/streamReplyParser";
+export type {
+  DraftCard,
+  ReplyAction,
+  StreamFrame,
+  StreamTail,
+  ThinkingRetry,
+  UnpackedReply,
+} from "./application/assistant/streamReplyParser";
+export { foldDraftCards, parseReplyBlocks } from "./application/assistant/replyFormat";
+export type { FoldedCards, FormatBlock } from "./application/assistant/replyFormat";
