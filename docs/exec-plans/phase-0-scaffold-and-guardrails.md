@@ -23,14 +23,15 @@
 - **严禁**把密钥写入任何文件、测试或日志。
 - **严禁**提交 `apk/`、`node_modules/`、`.env`、`*.db`。
 - **严禁**跳过或放宽 `architecture.test.ts`；单 `.ts/.tsx` 文件 ≤ 400 行。
-- **先不要推送到远端**（保持本地提交或功能分支，等人工审查确认后再决定）。
+- **先不要自行合并 PR**：推到 GitHub 并开 PR 触发 CI 后停下，等人工审查通过后再合并。
 
 ## 具体交付物
 
 1. **Workspace 与锁文件**：
    - `package.json`（scripts：`test`, `typecheck`, `check`）、`pnpm-workspace.yaml`、`tsconfig.base.json`（`strict: true`）、`pnpm-lock.yaml`（必须提交！）。
    - `packages/core/package.json`、`packages/core/tsconfig.json`（纯 TypeScript，不引 React/Expo）。
-   - `apps/mobile/package.json`（最小 Expo / React Native TS 配置骨架，预留 `src/adapters`、`src/state`、`src/ui`、`src/composition` 占位说明文件，可先不执行 `expo prebuild` 以控制本阶段耗时与体积）。
+   - `apps/mobile/package.json`：初始化最小 Expo / React Native TypeScript 工程（`name: "FlowBook"`、`android.package: "io.github.wisdomkm.flowbook"`），并预留 `src/adapters`、`src/state`、`src/ui`、`src/composition` 占位说明文件。
+   - **Android Studio 原生工程就绪**：在 `apps/mobile` 执行 `npx expo prebuild --platform android` 生成 `D:\FlowBook\apps\mobile\android` Gradle 工程；写入本机不进 Git 的 `apps/mobile/android/local.properties`（`sdk.dir=D\:\\DevAndroidSdk`）；在 PowerShell 设置 `$env:JAVA_HOME = "D:\Andiord\jbr"` 后运行 `.\gradlew.bat tasks` 验证 Gradle 工程可被 Android Studio 正常打开（若受网络/环境阻断须按红线 R-3 如实报告，不得编造 PASS）。
    - `apps/web/README.md`（一行说明 V2 PC Web 对账端预留）。
 2. **最小核心冒烟模块（`packages/core/src/`）**：
    - `domain/money.ts`：整数最小货币单位 `addMinor` / `subtractMinor` / `formatMinor`（`CNY`/`HKD`/`USD` scale=2，`JPY` scale=0），拒绝非整数或 `NaN`/`Infinity`。
@@ -51,7 +52,13 @@
    - `.github/workflows/ci.yml`：PR / push 时在干净环境用 `pnpm install --frozen-lockfile`、`pnpm typecheck`、`pnpm test`。
 5. **故意违规验证（用完即恢复，不留在提交里！）**：
    - 临时在 `packages/core/src/domain/` 放一个超过边界的违规样例（如 `import 'react'` 或新建 `utils/tmp.ts`），跑 `.\scripts\check.ps1` 确认返回**非 0 退出码**并贴出真实失败输出片段，然后立即删除违规文件并重跑一次干净的 `.\scripts\check.ps1` 退出码 `0`。
-6. **同步文档**：
+6. **GitHub 公开开源（MIT）与 PR CI**：
+   - 先再次核对 `git ls-files` 确保零 `.env`、零 `local.properties`、零密钥、零 `*.db`、零 `*.apk`、零 `node_modules/`，且根目录 `LICENSE`（MIT）已在库中。
+   - 执行 `gh auth status` 检查本机 GitHub CLI 登录态（未登录则立即停下请用户手动登录，不要猜 token）。
+   - 执行 `gh repo create wisdom-km/FlowBook --public --source=. --remote=origin --description "AI-native local-first personal & company double-entry ledger (Android / iOS / Web)"` 创建开源公共仓库（若已存在则仅关联 `origin`）。
+   - 先推送 `main` 基线，再推送功能分支 `feat/phase-0-scaffold`，通过 `gh pr create` 创建 PR 触发 `.github/workflows/ci.yml` 真实跑通；**严禁自行合并 PR**。
+   - 在交付报告中核查并提醒用户开启 `main` 分支保护（要求 PR + CI 必过）及 GitHub Secret Scanning / Push Protection。
+7. **同步文档**：
    - 更新 `AGENTS.md` 命令表里的「上次实测」列（填写真实日期、命令与退出码）。
    - 更新 `SKILL_MAP.md` 中 `architecture-guardrails` / `vibe-coding-loop` 状态与证据。
 
@@ -60,5 +67,7 @@
 1. `pnpm install --frozen-lockfile` 退出码 `0`，且 `pnpm-lock.yaml` 在 `git ls-files` 中。
 2. `.\scripts\check.ps1` 干净执行退出码 `0`（含 `typecheck` + `money.test` + `logSanitizer.test` + `architecture.test` + 基础密钥扫描，0 skip）。
 3. 至少贴出 1 次故意违规触发 `.\scripts\check.ps1` 返回非 `0` 退出码的真实输出证据（违规文件已清理）。
-4. `git ls-files` 中无 `.env`、`*.db`、`*.apk`、`node_modules/`。
-5. 输出完整 `git rev-parse HEAD`、环境版本、以及严格按 `RULES.md` 第 8 节编写的 **G1 门禁表**。
+4. `D:\FlowBook\apps\mobile\android` 已生成、`local.properties` 仅存在本机且被忽略；`$env:JAVA_HOME = "D:\Andiord\jbr"; .\gradlew.bat tasks` 验证结果已如实贴出（成功贴退出码 0，被阻断按红线 R-3 写 FAIL）。
+5. `git ls-files` 中无 `.env`、`local.properties`、`*.db`、`*.apk`、`node_modules/`，含 `LICENSE`。
+6. GitHub 公开仓库 `wisdom-km/FlowBook` 已创建并推送 `main` 与 `feat/phase-0-scaffold`，PR 已创建且未自行合并，真实 CI 状态已贴出。
+7. 输出完整 `git rev-parse HEAD`、环境版本、以及严格按 `RULES.md` 第 8 节编写的 **G1/G2 门禁表**与三个检查员一句结论。
