@@ -1,0 +1,14 @@
+{
+  "name": "flowbook",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.33.2",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm --filter @flowbook/core test",
+    "check": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1"
+  }
+}

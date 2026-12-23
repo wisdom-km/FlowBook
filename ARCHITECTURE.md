@@ -47,6 +47,8 @@ flowchart TD
 | `apps/mobile/src/composition` | 以上各层具体实现（唯一 `AppGraph` 装配根） | 任何业务 `if/else` 分支 |
 | `apps/web`（V2 预留） | `packages/core`、Web UI | `apps/mobile/*` |
 
+机器检查：`packages/core/tests/architecture.test.ts` 拒绝 `apps/mobile/src/adapters` 对 `apps/mobile/src/ui` 的 import/require（含相对路径解析到该目录）。
+
 ## 4. 调研依据
 
 - **Clean Architecture**（Robert C. Martin, 2012）：依赖严格指向内圈，`packages/core` 在无手机/无模拟器环境下秒级跑单测。
@@ -77,8 +79,8 @@ D:\FlowBook
 │  │  ├─ src/ui/             # tokens/、components/、screens/（按 D:\flowbook-ui-stitch 18 屏翻译）
 │  │  └─ src/composition/    # AppGraph 唯一装配根
 │  └─ web/                   # V2 预留目录（V1 不初始化业务代码）
-├─ scripts/check.ps1         # 一条命令本地全量门禁（待 Phase 0 落地）
-├─ .github/workflows/ci.yml  # PR 自动检查（待 Phase 0 落地）
+├─ scripts/check.ps1         # 一条命令本地全量门禁（Phase 0 已落地）
+├─ .github/workflows/ci.yml  # PR 自动检查（Phase 0 已落地）
 └─ docs/                     # adr/、exec-plans/、evidence/、WAIVERS.md、new-project-checklist.md
 ```
 
@@ -88,14 +90,14 @@ D:\FlowBook
 
 | 编号 | 禁止事项 | 原因 | 怎么拦 |
 | --- | --- | --- | --- |
-| F-01 | `packages/core` 引用 React / RN / Expo / SQLite / 网络 | 保证核心规则在无真机环境秒测 | `architecture.test.ts`（待 Phase 0 接入） |
-| F-02 | `ui/` 直接打开 SQLite、读写文件或发起 HTTP 请求 | 防止业务规则和 IO 缠进界面 | `architecture.test.ts`（待 Phase 0 接入） |
-| F-03 | 空 `onUpgrade` 删表或破坏性迁移无备份 | 红线 R-2：真实财务数据绝不能清掉 | `review` + 迁移单测 |
-| F-04 | 日志写入密钥、金额明细、账户余额、商户/客户名、卡号、票据原图、提示词正文或思维链 | 红线 R-1 与隐私保护 | `LogSanitizer` 单测 + `scripts/check.ps1` + `review` |
-| F-05 | 新建 `utils/`、`helpers/` | 职责模糊导致垃圾堆积 | `architecture.test.ts`（待 Phase 0 接入） |
-| F-06 | 单源文件物理行数 > 400 行 | 控制复杂度，便于 AI 精准读写 | `architecture.test.ts`（待 Phase 0 接入） |
-| F-07 | 运行时使用 WebView 加载 HTML、或请求外网 Tailwind/字体/图标 CDN | 离线可用、安全与原生性能 | `architecture.test.ts` + `review` |
-| F-08 | 用 JS 浮点数做金额加减乘除 | 杜绝 `0.1 + 0.2 !== 0.3` 财务误差 | `core` 整数类型约定 + 单测 + `review` |
+| F-01 | `packages/core` 引用 React / RN / Expo / SQLite / 网络 | 保证核心规则在无真机环境秒测 | `architecture.test.ts`（Phase 0 已接入） |
+| F-02 | `ui/` 直接打开 SQLite、读写文件或发起 HTTP 请求 | 防止业务规则和 IO 缠进界面 | `architecture.test.ts`（Phase 0 已接入） |
+| F-03 | 空 `onUpgrade` 删表或破坏性迁移无备份 | 红线 R-2：真实财务数据绝不能清掉 | `review` + 迁移单测（Phase 2，未落地） |
+| F-04 | 日志写入密钥、金额明细、账户余额、商户/客户名、卡号、票据原图、提示词正文或思维链 | 红线 R-1 与隐私保护 | `logSanitizer.test.ts` + `scripts/scan-secrets.mjs` + `review` |
+| F-05 | 新建 `utils/`、`helpers/` | 职责模糊导致垃圾堆积 | `architecture.test.ts`（Phase 0 已接入） |
+| F-06 | 单源文件物理行数 > 400 行 | 控制复杂度，便于 AI 精准读写 | `architecture.test.ts`（Phase 0 已接入） |
+| F-07 | 运行时使用 WebView 加载 HTML、或请求外网 Tailwind/字体/图标 CDN | 离线可用、安全与原生性能 | `architecture.test.ts`（Phase 0 已扫 WebView 与 CDN 字面量）+ `review` |
+| F-08 | 用 JS 浮点数做金额加减乘除 | 杜绝 `0.1 + 0.2 !== 0.3` 财务误差 | `money.test.ts`（Phase 0 已接入）+ `review` |
 
 ## 8. 端口与引擎抽象
 
@@ -165,8 +167,10 @@ D:\FlowBook
 | `pdf_render_done` / `pdf_render_failed` | INFO / ERROR | PDF 渲染（`total_pages`, `selected_count`, `cause`） |
 | `calendar_export_done` | INFO | 日历导出（`channel`: `ics`\|`gemini_prompt`, `item_count`） |
 | `settings_saved` / `log_export_done` | INFO | 设置变更（仅布尔/枚举名） |
+| `ui_render_failed` | ERROR | 界面渲染未捕获异常。只记 `reason_code`（异常类名）。不记堆栈，不记异常消息正文 |
 
-- **绝对禁止写入日志**：`apiKey`、`api_key`、`authorization`、`token`、`password`、`secret`、具体金额、账户余额、卡号、商户/客户/联系人姓名、票据原图、用户提示词正文、AI 回复正文、AI 思维链。
+- **界面兜底（M-05，Phase 0 已落地）**：`apps/mobile/App.tsx` 外层是 `AppErrorBoundary`。未捕获的渲染异常只向用户显示人话「应用发生意外错误，请重试或导出诊断日志」和 `request_id`（`err_` + 毫秒时间戳）。堆栈不进界面。日志走注入的 `AppLogger`，界面不写文件、不发网络。文件日志仍是 Phase 2。
+- **绝对禁止写入日志**：`apiKey`、`api_key`、`authorization`、`token`、`password`、`secret`、具体金额、账户余额、卡号、商户/客户/联系人姓名、票据原图、用户提示词正文、AI 回复正文、AI 思维链。`LogSanitizer` 按拆词丢掉含 `amount`、`balance`、`card`、`merchant`、`counterparty`、`prompt`、`content`、`reasoning`、`thought`、`image` 的键。最后一个词是 `chars` 或 `count` 的计数键保留，例如 `in_chars`、`out_chars`、`reasoning_chars`、`selected_count`、`item_count`。`reason_code` 保留。
 - **指标与链路**：未落地（V1 纯本地离线）。
 
 ## 12. 测试策略与 CI 门禁
@@ -176,9 +180,9 @@ D:\FlowBook
 
 | 编号 | 工具 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + 空 catch/密钥基础扫描 | **未落地（Phase 0 接入）** |
-| C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **未落地（Phase 0 接入）** |
-| C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **未落地（建远端后配置）** |
+| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1） |
+| C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **已通过**于 `f962c81`（run `51333518114`）和 `014bb79`（run `51337975066`，9 tests，0 skip）。其后的文档提交以它自己的 PR `check` 为准 |
+| C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **已落地**（2026-12-23 `PUT repos/wisdom-km/FlowBook/branches/main/protection` 退出码 0：必须经 PR，必需检查 `check`（GitHub Actions app_id 15368，strict），禁止 force push，禁止删除分支，管理员不可绕过。核准人数为 0） |
 
 ## 13. 开发环境与构建说明
 
