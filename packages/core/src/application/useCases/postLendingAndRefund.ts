@@ -1,9 +1,9 @@
 import { LEDGER_MODULE, type CommandContext } from "../commandContext";
-import { loadEntry, openPrincipal, postBalancedPair } from "../postJournalEntry";
+import { openPrincipal, postBalancedPair, requireOpenOriginal } from "../postJournalEntry";
 import type { LedgerStore, LedgerTx } from "../ports/ledgerStore";
 import { runCommand } from "../runCommand";
 import { lockToBase, type LockedAmount } from "../../domain/fxLock";
-import type { EntryKind, JournalEntry } from "../../domain/ledgerTypes";
+import type { EntryKind, JournalEntry, JournalLine } from "../../domain/ledgerTypes";
 import { addMinor } from "../../domain/money";
 import { REASON, domainError, err, ok, type DomainError, type Result } from "../../domain/result";
 
@@ -46,6 +46,40 @@ export interface PostRefundInput extends CashPrincipalInput {
 
 function saved(ctx: CommandContext, entry: JournalEntry): void {
   ctx.logger.info("entry_saved", ctx.requestId, LEDGER_MODULE, { entry_kind: entry.entryKind });
+}
+
+function debitBaseTotal(lines: readonly JournalLine[]): number {
+  let total = 0;
+  for (const line of lines) {
+    if (line.direction === "debit") {
+      total = addMinor(total, line.baseAmountMinor);
+    }
+  }
+  return total;
+}
+
+function refundedBase(
+  tx: LedgerTx,
+  ctx: CommandContext,
+  workspaceId: string,
+  originalEntryId: string,
+): Result<number, DomainError> {
+  const entries = tx.listEntries(ctx.actor, workspaceId);
+  if (!entries.ok) {
+    return entries;
+  }
+  let already = 0;
+  for (const entry of entries.value) {
+    if (entry.entryKind !== "refund" || entry.parentEntryId !== originalEntryId || entry.approvalStatus === "voided") {
+      continue;
+    }
+    const lines = tx.listEntryLines(ctx.actor, entry.id);
+    if (!lines.ok) {
+      return lines;
+    }
+    already = addMinor(already, debitBaseTotal(lines.value));
+  }
+  return ok(already);
 }
 
 function lockedBase(
@@ -108,7 +142,7 @@ export function postRepayment(
   input: PostRepaymentInput,
 ): Result<JournalEntry, DomainError> {
   return runCommand(store, ctx, "lending", (tx) => {
-    const original = loadEntry(tx, ctx, input.workspaceId, input.originalEntryId);
+    const original = requireOpenOriginal(tx, ctx, input.workspaceId, input.originalEntryId);
     if (!original.ok) {
       return original;
     }
@@ -175,6 +209,10 @@ export function postBadDebt(
     if (receivable.value.groupKind !== "receivable" || sink.value.includeInNetWorth) {
       return err(domainError(REASON.groupKindRejected, "坏账只能从应收转到不计入净资产的账户。见 PRD.md AC-07。"));
     }
+    const original = requireOpenOriginal(tx, ctx, input.workspaceId, input.originalEntryId);
+    if (!original.ok) {
+      return original;
+    }
     const open = openPrincipal(tx, ctx, input.workspaceId, input.originalEntryId, input.receivableAccountId);
     if (!open.ok) {
       return open;
@@ -225,44 +263,31 @@ export function postRefund(
   input: PostRefundInput,
 ): Result<JournalEntry, DomainError> {
   return runCommand(store, ctx, "refund", (tx) => {
-    const original = loadEntry(tx, ctx, input.workspaceId, input.originalEntryId);
+    const original = requireOpenOriginal(tx, ctx, input.workspaceId, input.originalEntryId);
     if (!original.ok) {
       return original;
     }
     if (original.value.categoryKind !== "expense") {
       return err(domainError(REASON.groupKindRejected, "退款必须挂接原支出。见 PRD.md AC-09。"));
     }
-    const entries = tx.listEntries(ctx.actor, input.workspaceId);
-    if (!entries.ok) {
-      return entries;
-    }
-    let already = 0;
-    for (const entry of entries.value) {
-      if (entry.entryKind === "refund" && entry.parentEntryId === input.originalEntryId && entry.approvalStatus !== "voided") {
-        const lines = tx.listEntryLines(ctx.actor, entry.id);
-        if (!lines.ok) {
-          return lines;
-        }
-        const first = lines.value[0];
-        if (first) {
-          already = addMinor(already, first.amountMinor);
-        }
-      }
-    }
     const originalLines = tx.listEntryLines(ctx.actor, original.value.id);
     if (!originalLines.ok) {
       return originalLines;
     }
-    const originalAmount = originalLines.value[0]?.amountMinor;
-    if (originalAmount === undefined) {
-      return err(domainError(REASON.notFound, "原支出没有金额行。"));
+    const originalBase = debitBaseTotal(originalLines.value);
+    if (originalBase <= 0) {
+      return err(domainError(REASON.notFound, "原支出没有借方本位币金额。"));
     }
-    if (addMinor(already, input.amountMinor) > originalAmount) {
-      return err(domainError(REASON.openAmountExceeded, "退款合计不能超过原支出。见 PRD.md AC-09。"));
+    const already = refundedBase(tx, ctx, input.workspaceId, input.originalEntryId);
+    if (!already.ok) {
+      return already;
     }
     const locked = lockedBase(tx, ctx, input);
     if (!locked.ok) {
       return locked;
+    }
+    if (addMinor(already.value, locked.value.baseAmountMinor) > originalBase) {
+      return err(domainError(REASON.openAmountExceeded, "退款合计不能超过原支出。见 PRD.md AC-09。"));
     }
     return postBalancedPair(tx, ctx, {
       entryId: input.entryId,

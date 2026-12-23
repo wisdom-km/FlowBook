@@ -143,6 +143,22 @@ export function loadEntry(
   return ok(found);
 }
 
+export function requireOpenOriginal(
+  tx: LedgerTx,
+  ctx: CommandContext,
+  workspaceId: string,
+  entryId: string,
+): Result<JournalEntry, DomainError> {
+  const loaded = loadEntry(tx, ctx, workspaceId, entryId);
+  if (!loaded.ok) {
+    return loaded;
+  }
+  if (loaded.value.approvalStatus === "voided") {
+    return err(domainError(REASON.alreadyVoided, "已冲销的原单不能再核销或退款。"));
+  }
+  return loaded;
+}
+
 export function openPrincipal(
   tx: LedgerTx,
   ctx: CommandContext,
@@ -150,6 +166,10 @@ export function openPrincipal(
   entryId: string,
   accountId: string,
 ): Result<number, DomainError> {
+  const original = requireOpenOriginal(tx, ctx, workspaceId, entryId);
+  if (!original.ok) {
+    return original;
+  }
   const lines = tx.listEntryLines(ctx.actor, entryId);
   if (!lines.ok) {
     return lines;

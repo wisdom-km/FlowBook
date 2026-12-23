@@ -23,6 +23,13 @@ export interface TaxBreakdown {
   readonly taxRateBps: number;
 }
 
+export interface InvoiceTotals {
+  readonly netMinor: number;
+  readonly taxMinor: number;
+  readonly grossMinor: number;
+  readonly taxRateBps?: number;
+}
+
 function requireMinor(value: number, label: string): Result<number, DomainError> {
   if (!Number.isSafeInteger(value)) {
     return err(domainError(REASON.moneyNotInteger, `${label} 必须是安全整数。见 ARCHITECTURE.md 第 9.1 节。`));
@@ -59,7 +66,8 @@ export function verifyInvoiceTotals(
   netMinor: number,
   taxMinor: number,
   grossMinor: number,
-): Result<TaxBreakdown, DomainError> {
+  taxRateBps?: number,
+): Result<InvoiceTotals, DomainError> {
   const net = requireMinor(netMinor, "netMinor");
   const tax = requireMinor(taxMinor, "taxMinor");
   const gross = requireMinor(grossMinor, "grossMinor");
@@ -72,6 +80,9 @@ export function verifyInvoiceTotals(
   if (!gross.ok) {
     return gross;
   }
+  if (taxRateBps !== undefined && (!Number.isSafeInteger(taxRateBps) || taxRateBps < 0 || taxRateBps > 10_000)) {
+    return err(domainError(REASON.rateNotPositive, "税率必须是 0 到 10000 的万分比整数。见 ARCHITECTURE.md 第 9.1 节。"));
+  }
   if (addMinor(netMinor, taxMinor) !== grossMinor) {
     return err(
       domainError(
@@ -80,5 +91,8 @@ export function verifyInvoiceTotals(
       ),
     );
   }
-  return ok({ netMinor, taxMinor, grossMinor, taxRateBps: 0 });
+  if (taxRateBps === undefined) {
+    return ok({ netMinor, taxMinor, grossMinor });
+  }
+  return ok({ netMinor, taxMinor, grossMinor, taxRateBps });
 }

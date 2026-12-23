@@ -17,6 +17,7 @@ export interface ReconcileBalanceInput {
   readonly accrualPeriod: string;
   readonly description: string;
   readonly actualBalanceMinor: number;
+  readonly exchangeRateE6?: number;
 }
 
 export interface CorrectOpeningInput {
@@ -72,7 +73,7 @@ export function reconcileBalance(
     if (!workspace.ok) {
       return workspace;
     }
-    const locked = lockToBase(amount, account.value.currency, workspace.value.baseCurrency, account.value.openingRateE6);
+    const locked = lockToBase(amount, account.value.currency, workspace.value.baseCurrency, input.exchangeRateE6 ?? null);
     if (!locked.ok) {
       return locked;
     }

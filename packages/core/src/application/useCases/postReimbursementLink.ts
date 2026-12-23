@@ -1,5 +1,5 @@
 import { LEDGER_MODULE, type CommandContext } from "../commandContext";
-import { openPrincipal, postBalancedPair } from "../postJournalEntry";
+import { openPrincipal, postBalancedPair, requireOpenOriginal } from "../postJournalEntry";
 import type { LedgerStore, LedgerTx } from "../ports/ledgerStore";
 import { runCommand } from "../runCommand";
 import { lockToBase, type LockedAmount } from "../../domain/fxLock";
@@ -203,6 +203,20 @@ export function postShareholderLoan(
 }
 
 function settleOne(tx: LedgerTx, ctx: CommandContext, input: SettleLinksInput, item: SettleItemInput): Result<void, DomainError> {
+  const personalAdvance = requireOpenOriginal(tx, ctx, input.personalWorkspaceId, item.personalAdvanceEntryId);
+  if (!personalAdvance.ok) {
+    return personalAdvance;
+  }
+  const companyAdvance = requireOpenOriginal(tx, ctx, input.companyWorkspaceId, item.companyAdvanceEntryId);
+  if (!companyAdvance.ok) {
+    return companyAdvance;
+  }
+  const mutual =
+    personalAdvance.value.linkedEntryId === companyAdvance.value.id &&
+    companyAdvance.value.linkedEntryId === personalAdvance.value.id;
+  if (!mutual) {
+    return err(domainError(REASON.notFound, "公司垫付分录与个人垫付没有互指。见 PRD.md AC-06。"));
+  }
   const personalOpen = openPrincipal(
     tx,
     ctx,
@@ -215,6 +229,19 @@ function settleOne(tx: LedgerTx, ctx: CommandContext, input: SettleLinksInput, i
   }
   if (item.amountMinor > personalOpen.value) {
     return err(domainError(REASON.openAmountExceeded, "核销金额超过未结垫付。见 PRD.md AC-06。"));
+  }
+  const companyOpen = openPrincipal(
+    tx,
+    ctx,
+    input.companyWorkspaceId,
+    item.companyAdvanceEntryId,
+    item.companyPayableAccountId,
+  );
+  if (!companyOpen.ok) {
+    return companyOpen;
+  }
+  if (item.amountMinor > companyOpen.value) {
+    return err(domainError(REASON.openAmountExceeded, "核销金额超过公司侧未结垫付。见 PRD.md AC-06。"));
   }
   const locked = baseAmount(tx, ctx, input.personalWorkspaceId, item.personalCashAccountId, item.amountMinor);
   if (!locked.ok) {

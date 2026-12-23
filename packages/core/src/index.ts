@@ -12,7 +12,7 @@ export type { DomainError, ReasonCode, Result } from "./domain/result";
 export { FALLBACK_CNY_PER_UNIT_E6, convertMinor, crossRateE6, inferExchangeRateE6 } from "./domain/currency";
 export type { CnyPerUnitE6 } from "./domain/currency";
 export { TAX_TEMPLATES, calculateTaxBreakdown, verifyInvoiceTotals } from "./domain/tax";
-export type { TaxBreakdown, TaxTemplate } from "./domain/tax";
+export type { InvoiceTotals, TaxBreakdown, TaxTemplate } from "./domain/tax";
 export { assertBalanced, assertSplitSum } from "./domain/doubleEntry";
 export { historicalBase, nativeBalance, valuationBase } from "./domain/accountBalance";
 export { authorizeWorkspace } from "./application/ports/ledgerStore";
