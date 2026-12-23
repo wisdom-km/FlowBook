@@ -77,8 +77,8 @@ D:\FlowBook
 │  │  ├─ src/ui/             # tokens/、components/、screens/（按 D:\flowbook-ui-stitch 18 屏翻译）
 │  │  └─ src/composition/    # AppGraph 唯一装配根
 │  └─ web/                   # V2 预留目录（V1 不初始化业务代码）
-├─ scripts/check.ps1         # 一条命令本地全量门禁（待 Phase 0 落地）
-├─ .github/workflows/ci.yml  # PR 自动检查（待 Phase 0 落地）
+├─ scripts/check.ps1         # 一条命令本地全量门禁（Phase 0 已落地）
+├─ .github/workflows/ci.yml  # PR 自动检查（Phase 0 已落地）
 └─ docs/                     # adr/、exec-plans/、evidence/、WAIVERS.md、new-project-checklist.md
 ```
 
@@ -88,14 +88,14 @@ D:\FlowBook
 
 | 编号 | 禁止事项 | 原因 | 怎么拦 |
 | --- | --- | --- | --- |
-| F-01 | `packages/core` 引用 React / RN / Expo / SQLite / 网络 | 保证核心规则在无真机环境秒测 | `architecture.test.ts`（待 Phase 0 接入） |
-| F-02 | `ui/` 直接打开 SQLite、读写文件或发起 HTTP 请求 | 防止业务规则和 IO 缠进界面 | `architecture.test.ts`（待 Phase 0 接入） |
-| F-03 | 空 `onUpgrade` 删表或破坏性迁移无备份 | 红线 R-2：真实财务数据绝不能清掉 | `review` + 迁移单测 |
-| F-04 | 日志写入密钥、金额明细、账户余额、商户/客户名、卡号、票据原图、提示词正文或思维链 | 红线 R-1 与隐私保护 | `LogSanitizer` 单测 + `scripts/check.ps1` + `review` |
-| F-05 | 新建 `utils/`、`helpers/` | 职责模糊导致垃圾堆积 | `architecture.test.ts`（待 Phase 0 接入） |
-| F-06 | 单源文件物理行数 > 400 行 | 控制复杂度，便于 AI 精准读写 | `architecture.test.ts`（待 Phase 0 接入） |
-| F-07 | 运行时使用 WebView 加载 HTML、或请求外网 Tailwind/字体/图标 CDN | 离线可用、安全与原生性能 | `architecture.test.ts` + `review` |
-| F-08 | 用 JS 浮点数做金额加减乘除 | 杜绝 `0.1 + 0.2 !== 0.3` 财务误差 | `core` 整数类型约定 + 单测 + `review` |
+| F-01 | `packages/core` 引用 React / RN / Expo / SQLite / 网络 | 保证核心规则在无真机环境秒测 | `architecture.test.ts`（Phase 0 已接入） |
+| F-02 | `ui/` 直接打开 SQLite、读写文件或发起 HTTP 请求 | 防止业务规则和 IO 缠进界面 | `architecture.test.ts`（Phase 0 已接入） |
+| F-03 | 空 `onUpgrade` 删表或破坏性迁移无备份 | 红线 R-2：真实财务数据绝不能清掉 | `review` + 迁移单测（Phase 2，未落地） |
+| F-04 | 日志写入密钥、金额明细、账户余额、商户/客户名、卡号、票据原图、提示词正文或思维链 | 红线 R-1 与隐私保护 | `logSanitizer.test.ts` + `scripts/scan-secrets.mjs` + `review` |
+| F-05 | 新建 `utils/`、`helpers/` | 职责模糊导致垃圾堆积 | `architecture.test.ts`（Phase 0 已接入） |
+| F-06 | 单源文件物理行数 > 400 行 | 控制复杂度，便于 AI 精准读写 | `architecture.test.ts`（Phase 0 已接入） |
+| F-07 | 运行时使用 WebView 加载 HTML、或请求外网 Tailwind/字体/图标 CDN | 离线可用、安全与原生性能 | `architecture.test.ts`（Phase 0 已扫 WebView 与 CDN 字面量）+ `review` |
+| F-08 | 用 JS 浮点数做金额加减乘除 | 杜绝 `0.1 + 0.2 !== 0.3` 财务误差 | `money.test.ts`（Phase 0 已接入）+ `review` |
 
 ## 8. 端口与引擎抽象
 
@@ -176,9 +176,9 @@ D:\FlowBook
 
 | 编号 | 工具 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + 空 catch/密钥基础扫描 | **未落地（Phase 0 接入）** |
-| C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **未落地（Phase 0 接入）** |
-| C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **未落地（建远端后配置）** |
+| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1） |
+| C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **工作流已入库**。远端第一次运行结果以 PR 的 `check` 为准，合入前不得写成已通过 |
+| C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **未落地**（公开仓库创建后由管理员开启；job 名是 `check`） |
 
 ## 13. 开发环境与构建说明
 

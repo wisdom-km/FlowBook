@@ -20,10 +20,10 @@ flowchart TD
 
 ## 当前状态
 
-- **阶段**：立项与设计已完成，准备启动 **Phase 0（Monorepo 骨架 + 自动化架构门禁 + CI）**。
+- **阶段**：Phase 0 骨架已在分支 `feat/phase-0-scaffold`（Monorepo、`packages/core` 冒烟、`scripts/check.ps1`、Android Gradle 工程）。尚未合入 `main`。
 - **视觉合同**：`D:\flowbook-ui-stitch\` 全套 18 屏 Stitch 原型图与 [`DESIGN.md`](file:///D:/flowbook-ui-stitch/DESIGN.md) 已确认。
 - **字体方案**：默认「系统原生中文字体 + 开源 `Inter` 金融数字」，支持切换开源 `思源黑体 Noto Sans SC`（全部 SIL OFL 1.1，严禁打包苹果字体）。
-- **业务代码**：尚未开工（等待 Grok CLI 按 Phase 0 执行计划施工）。
+- **业务代码**：Phase 0 只有整数金额、日志脱敏和架构门禁。没有 SQLite 建表、AI 请求或 18 屏界面。
 
 ## 开源协议与仓库
 
@@ -43,12 +43,26 @@ Phase 0 完成 `npx expo prebuild --platform android` 后：
 2. 确认 Gradle JDK 指向 `D:\Andiord\jbr`，本地 `local.properties` 包含 `sdk.dir=D\:\\DevAndroidSdk`（该文件已在 `.gitignore` 中忽略）；
 3. 后续编码分工：**Grok CLI** 在 `D:\FlowBook` 终端写 TypeScript / Expo 代码与单测，**Android Studio** 负责原生 Gradle 工程编译、模拟器/真机调试与装机。
 
-## 常用命令（Phase 0 搭建后启用）
+## 常用命令
 
 ```powershell
 pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm test
 .\scripts\check.ps1
 ```
+
+Android Studio 打开 `apps/mobile/android` 前，确认本机 `apps/mobile/android/local.properties` 含 `sdk.dir=D\:\\DevAndroidSdk`（该文件不进 Git），Gradle JDK 指向 `D:\Andiord\jbr`。
+
+## Phase 0 依赖
+
+| 包 | 用途 | 许可证 | 说明 |
+| --- | --- | --- | --- |
+| `expo` ~58.1.5 | Android 壳与 prebuild | MIT | ADR 0002 已选定。不另引第二套 UI 运行时 |
+| `react` 19.3.0 / `react-native` 0.88.2 | Expo SDK 58 绑定的界面运行时 | MIT | 版本跟 SDK，不单独升级 |
+| `typescript` 5.9.3 | `strict` 类型检查 | Apache-2.0 | 停在 5.9，不跳到与 SDK 58 未对齐的 TypeScript 7 |
+| `vitest` 5.1.2 | core 单测与 `architecture.test.ts` | MIT | 只测纯 TypeScript，不引入 Jest |
+| `@types/react` 19.3.4 | `App.tsx` 类型 | MIT | 仅开发依赖 |
 
 ## 文档入口
 
