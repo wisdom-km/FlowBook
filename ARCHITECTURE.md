@@ -1,0 +1,198 @@
+# ARCHITECTURE — FlowBook
+
+状态：v0.1.0 立项基线（2026-12-23）。本文是分层、数据、AI Harness 与日志的唯一真相源。
+
+## 1. 设计目标（按优先级）
+
+1. **财务精确与可追溯**：底层严谨复式记账 + 整数最小货币单位，历史汇率入账即锁，绝不出现借贷不平或静默篡改。
+2. **公私绝对隔离**：以 `workspace_id` 为硬边界隔离个人账本与公司账本；V2 会计账号在数据层与接口层对老板个人账本绝对不可见。
+3. **AI 只是工具，核心才是真相**：确定性统计、汇总、校核全在 `packages/core` 完成，AI 解析必进确认卡，半截输出绝不执行写动作。
+4. **跨端复用与离线优先**：`packages/core` 为纯 TypeScript，Android 首发，后续零重写支撑 iOS 与 V2 PC Web 大屏对账。
+5. **可诊断、可回滚**：任何跨边界失败带唯一 `request_id` 落盘脱敏日志；危险/批量操作前自动生成安全快照。
+
+## 2. 部署与进程拓扑
+
+- **V1（当前）**：单个 React Native（Expo Prebuild / Dev Client）移动进程，无自有服务器。本地持久化在 SQLite、`files/receipts/`、`files/thumbs/`、`files/chats/sessions.json`、`files/preferences.json`、`files/logs/` 与系统安全区 `expo-secure-store`。
+- **V2（预留）**：新增 `apps/web`（PC Web 财务大屏）与轻量云端代理网关（AI 代理 + 同步服务 + 多角色鉴权），通过替换 `SyncPort` / `AuthPort` / `AiGatewayPort` 适配器接入，业务核心零改动。
+
+## 3. 分层与依赖规则
+
+```mermaid
+flowchart TD
+  user[用户 / 老板 / V2会计]
+  mobile[apps/mobile/src/ui]
+  web[apps/web - V2预留]
+  comp[apps/mobile/src/composition]
+  core[packages/core: 纯TS复式核心]
+  ports[packages/core/src/application/ports]
+  ada[apps/mobile/src/adapters]
+
+  user --> mobile
+  user --> web
+  mobile --> core
+  web --> core
+  core --> ports
+  ada --> ports
+  comp --> mobile
+  comp --> ada
+```
+
+### 依赖允许矩阵
+
+| 模块 | 允许依赖 | 严禁依赖 |
+| --- | --- | --- |
+| `packages/core` | 纯 TypeScript 标准库 | `react`、`react-native`、`expo-*`、`zustand`、`fetch`/`axios`、SQLite、`apps/*` |
+| `apps/mobile/src/adapters` | `packages/core`、Expo / RN SDK、平台 IO | `apps/mobile/src/ui` |
+| `apps/mobile/src/ui` | `packages/core`（仅普通 DTO / 用例接口）、RN UI、`zustand`、`lucide-react-native` | `expo-sqlite`、`expo-file-system`、`expo-secure-store`、原生 `fetch`、原始 SQL、`adapters/*` |
+| `apps/mobile/src/composition` | 以上各层具体实现（唯一 `AppGraph` 装配根） | 任何业务 `if/else` 分支 |
+| `apps/web`（V2 预留） | `packages/core`、Web UI | `apps/mobile/*` |
+
+## 4. 调研依据
+
+- **Clean Architecture**（Robert C. Martin, 2012）：依赖严格指向内圈，`packages/core` 在无手机/无模拟器环境下秒级跑单测。
+- **Local-First（Actual Budget 思路）**：本地 SQLite 保证毫秒响应与离线可用，操作留痕支持 V2 增量同步。
+- **Double-Entry & Multi-Currency（Firefly III / Beancount 思路）**：交易锁汇、原币种为主本位币折算为辅、校准与退款显式建模。
+- **AI Harness 实战（`loaf-ledger` v0.2.33–v0.2.57）**：L0 快通道、SSOT 预计算、静态 `system` + XML `user`、思考烧空单次重试、半截 JSON 防护、`.loaf` 魔数瘦身备份。
+
+## 5. 跨边界数据（Seam）规则
+
+- 用例输入输出均为普通数据对象（Plain DTO），失败通过 `Result<T, DomainError>` 返回错误码与人话映射键，不向 UI 抛业务异常。
+- 票据附件在领域对象中只传 `rel_path`（如 `receipts/<uuid>.jpg`），严禁把整张图片字节塞进领域对象或状态树。
+- 一次用户操作对应一次用例调用（如公私垫付联动在同一事务用例内完成双边分录）。
+
+## 6. 目录结构
+
+```text
+D:\FlowBook
+├─ packages/
+│  └─ core/
+│     ├─ src/domain/         # 复式分录、整数金额、币种锁汇、税额校核、公私联动、退款、校准、周期/订阅
+│     ├─ src/application/    # ports/ 与 use-cases/ 与 digest/（LedgerDigest、ReplyFormat、ChatQuickReply）
+│     ├─ src/logging/        # AppLogger 接口、LogLine、LogSanitizer
+│     └─ tests/              # 单测 + architecture.test.ts 机器门禁
+├─ apps/
+│  ├─ mobile/
+│  │  ├─ src/adapters/       # SQLite、SecureStore、AI 流式与多模态、PDF 渲染、导入导出、汇率、日志、生物识别
+│  │  ├─ src/state/          # zustand 跨页状态（按 workspace_id 隔离草稿与筛选）
+│  │  ├─ src/ui/             # tokens/、components/、screens/（按 D:\flowbook-ui-stitch 18 屏翻译）
+│  │  └─ src/composition/    # AppGraph 唯一装配根
+│  └─ web/                   # V2 预留目录（V1 不初始化业务代码）
+├─ scripts/check.ps1         # 一条命令本地全量门禁（待 Phase 0 落地）
+├─ .github/workflows/ci.yml  # PR 自动检查（待 Phase 0 落地）
+└─ docs/                     # adr/、exec-plans/、evidence/、WAIVERS.md、new-project-checklist.md
+```
+
+严禁新建 `utils/`、`helpers/` 垃圾桶目录或文件。
+
+## 7. 禁止事项表
+
+| 编号 | 禁止事项 | 原因 | 怎么拦 |
+| --- | --- | --- | --- |
+| F-01 | `packages/core` 引用 React / RN / Expo / SQLite / 网络 | 保证核心规则在无真机环境秒测 | `architecture.test.ts`（待 Phase 0 接入） |
+| F-02 | `ui/` 直接打开 SQLite、读写文件或发起 HTTP 请求 | 防止业务规则和 IO 缠进界面 | `architecture.test.ts`（待 Phase 0 接入） |
+| F-03 | 空 `onUpgrade` 删表或破坏性迁移无备份 | 红线 R-2：真实财务数据绝不能清掉 | `review` + 迁移单测 |
+| F-04 | 日志写入密钥、金额明细、账户余额、商户/客户名、卡号、票据原图、提示词正文或思维链 | 红线 R-1 与隐私保护 | `LogSanitizer` 单测 + `scripts/check.ps1` + `review` |
+| F-05 | 新建 `utils/`、`helpers/` | 职责模糊导致垃圾堆积 | `architecture.test.ts`（待 Phase 0 接入） |
+| F-06 | 单源文件物理行数 > 400 行 | 控制复杂度，便于 AI 精准读写 | `architecture.test.ts`（待 Phase 0 接入） |
+| F-07 | 运行时使用 WebView 加载 HTML、或请求外网 Tailwind/字体/图标 CDN | 离线可用、安全与原生性能 | `architecture.test.ts` + `review` |
+| F-08 | 用 JS 浮点数做金额加减乘除 | 杜绝 `0.1 + 0.2 !== 0.3` 财务误差 | `core` 整数类型约定 + 单测 + `review` |
+
+## 8. 端口与引擎抽象
+
+- `LedgerStore`：账本读写与事务（测试用 `MemoryLedgerStore`，手机用 `SqliteLedgerStore`）。
+- `AiGatewayPort`：解耦对话推理模型与视觉识图模型（初期 OpenAI 兼容直连适配器，V2 换后端代理网关）。
+- `FxRatePort`：每日公开汇率缓存 + 内置静态兜底汇率。
+- `PdfPagePort`：PDF 页数读取与单页转 JPEG（供超 5 页选页识图；原 PDF 字节不动）。
+- `BackupPort`：`.flowbook` / `.flowclaim` ZIP 魔数识别、瘦身导出、预览、安全快照与互斥恢复。
+- `ReminderPort`：本地轻量通知调度（订阅续费、试用截止、信用卡还款、应收应付到期；不做全屏闹钟）。
+- `SecretStorePort`：密钥与生物识别配置隔离（`expo-secure-store`）。
+- `AppLogger`：结构化脱敏日志。
+- `SyncPort` / `AuthPort`（**V2 预留接口**）：V1 不建远程适配器；V2 接入时强制在查询层校验 `workspace_id` 授权集合，`role = accountant` 严禁读取 `type = 'personal'` 的工作区。
+
+## 9. 数据模型与存储（SQLite WAL）
+
+### 9.1 精度铁律
+- **金额**：`amount_minor: integer`（最小货币单位整数，如 CNY/HKD/USD 1 元 = `100`；JPY 1 日元 = `1`）。
+- **税率**：`tax_rate_bps: integer`（万分比整数，如 6% = `600`，13% = `1300`）。
+- **汇率**：`exchange_rate_e6: integer`（10^6 倍定点整数，如 `7.250000` = `7250000`），入账瞬间锁死在 `journal_lines`。
+
+### 9.2 核心表（V1 一次建齐，为 V2 预留字段）
+1. `workspaces`：`id, type('personal'|'company'), name, base_currency, theme_key, default_account_id, created_at, archived_at`
+2. `accounts`：`id, workspace_id, group_kind('liquid'|'valuation'|'receivable'|'liability'), subtype, bank_preset_code, name, card_last4, currency, include_in_net_worth, opening_balance_minor, credit_limit_minor, billing_day, due_day, archived_at`
+3. `categories`：`id, workspace_id, kind('expense'|'income'), name, icon_key, archived_at`
+4. `journal_entries`：`id, workspace_id, entry_kind('standard'|'transfer'|'refund'|'reconcile'|'lending'|'borrowing'|'reimbursement_link'|'void'), tx_date, accrual_period, description, category_id, counterparty_id, project_id, source, import_fingerprint, linked_entry_id, parent_entry_id, approval_status('draft'|'pending'|'approved'|'rejected'|'posted'|'voided'), created_by, approved_by, locked_at, created_at, updated_at`
+5. `journal_lines`：`id, entry_id, account_id, direction('debit'|'credit'), amount_minor, currency, exchange_rate_e6, base_amount_minor, tax_rate_bps, tax_amount_minor`（强制同 `entry_id` 借方 `base_amount_minor` 和 === 贷方和）
+6. `attachments`：`id, entry_id, workspace_id, rel_path, thumb_rel_path, doc_type('receipt'|'vat_special'|'vat_normal'|'bank_slip'|'contract'|'other'), page_count, invoice_no, invoice_date, seller_name, buyer_name, net_minor, tax_minor, gross_minor, verified`
+7. `counterparties` / `projects` / `tags` / `entry_tags` / `settlement_links`：往来方、公司项目、个人多选标签、应收应付/借贷/垫付多笔勾选核销关联。
+8. `recurring_rules`：`id, workspace_id, rule_kind('subscription'|'bill'|'salary'), mode('auto_post'|'floating_draft'), name, account_id, currency, amount_minor, billing_cycle, next_run_date, auto_renew, trial_end_date, to_cancel, remind_days_before, active`
+9. `tax_templates` / `fx_rates_cache` / `merchant_category_overrides` / `audit_logs`：税率模板、每日缓存汇率、商户手动分类记忆、不可篡改审计日志。
+
+### 9.3 旁路文件与备份安全
+- **旁路 JSON（不进 SQLite，原子 `.tmp` 替换，损坏移 `.bad`，互斥锁）**：
+  - `files/chats/sessions.json`：AI 对话历史（上限 30 会话 × 60 轮），**不进 `.flowbook` 备份**。
+  - `files/preferences.json`：字体选择、默认隐藏金额、返回按钮开关等轻量偏好。
+- **密钥隔离**：AI BaseURL / Model / API Key 仅存 `expo-secure-store`，不进 Git、不进日志、不进备份包。
+- **备份与报销包（`.flowbook` / `.flowclaim`）**：
+  - 标准 ZIP 封装，识别只看前 4 字节魔数（`PK\x03\x04` / `PK\x05\x06`），不信任文件后缀。
+  - 仅打包被引用的原票据文件；单张图片 > 512 KB 时**仅在压缩包内**按长边 1600px / JPEG 82 重压，本机原件不动；PDF 原件完整保留不压缩丢字。
+  - 恢复前在互斥锁内自动生成 `before-restore-*.db` 安全快照（留最近 5 份），失败则回滚；换机仅需把相对路径挂到本机 `files/`。
+
+## 10. AI 原生底座（AI Harness）
+
+- **三层路由（Workflows before Agents）**：
+  - **L0 本地快通道（0ms，不发网络）**：全句严格匹配「好 / 收到 / 谢谢 / 嗯 / 知道了」等确认词走 `ChatQuickReply`。
+  - **L1 核心预计算 + AI 表达**：净资产、订阅月均、分类汇总、项目毛利、应收应付全由 `packages/core` 的 `LedgerDigest` 计算，装入动态 `<ledger_digest>` XML。
+  - **L2 多模态识图与复杂推理**：最多 5 张图并行请求；PDF > 5 页先弹页码选择器（默认预选首页 + 末页或前 5 页，≤ 5 页）；个人提取精简 5 字段，公司提取完整税票字段并强制反算校核 `net + tax === gross`。
+- **提示词与防幻觉**：规则与排版原则放静态 `system`（吃前缀缓存）；动态 `<ledger_digest>`、短编号映射（`E1/A1` 防 UUID 幻觉）、干净历史、用户句放 XML `user`。检测到账目与当前账本冲突时触发**防串账提示条**，绝不静默切账本。
+- **流式、思考档与截断防御**：思考档输出上限 `4096 / 6144 / 8192`（关思考兜底 `3072`）；流式更新 `70ms` 节流；**在空 delta 早退前读取 `finish_reason`**（规避 JSON `null`）；思考烧空正文仅对当次单问关思考重试一次；按 `(endpoint, model)` 缓存 HTTP 400 降级（断网不写永久缓存）；**半截 JSON 仅解出已写正文展示，绝不执行半截写动作**；失败句与未闭合 JSON 永不回传历史。
+- **排版与交互卫生**：原生渲染 6 种块（真粗体 Bold 700、标题、逐行无序列表、有序步骤、暖色提示条、分隔线）；回复卡片超过 4 张默认折叠；统一 `16px` 气泡且思考折叠区嵌在同一气泡内；**草稿按 `workspace_id` 独立存 Zustand**；输入框不画麦克风按钮（复用输入法语音）；发送后收起键盘并滚到底部锚点，严格区分程序滚底与手指拖拽状态。
+
+## 11. 运行日志与可观测性
+
+- **目标**：任意一次失败拿着界面或诊断页里的 `request_id`，就能定位停在 UI、核心规则、SQLite、导入导出、还是 AI 网关哪一层。
+- **单行格式**：`ISO时间 | LEVEL | event | request_id | module | key=value ...`（换行转空格）。
+- **级别**：`ERROR`（本次失败）、`WARN`（重试/降级/异常配置）、`INFO`（核心写入与完成节点）。
+- **去向与保留**：`files/logs/flowbook-YYYY-MM-DD.log` 异步单队列落盘；**保留 2 天（今天 + 昨天）**；单日超 **512 KB** 截尾保留最近 **256 KB** 完整行；设置页提供查看与合并导出。
+- **核心事件表**：
+
+| 事件 | 级别 | 触发时机与允许字段 |
+| --- | --- | --- |
+| `entry_saved` / `entry_voided` / `entry_rejected` | INFO / ERROR | 入账、红字冲销、规则拒绝（`entry_kind`, `reason_code`） |
+| `reconcile_done` / `settlement_done` | INFO | 余额校准、多笔核销（`count`） |
+| `bill_import_done` / `bill_import_failed` | INFO / ERROR | 账单导入汇总（`added`, `transfer`, `skipped`, `cause`） |
+| `backup_exported` / `backup_restored` / `backup_failed` | INFO / ERROR | `.flowbook`/`.flowclaim`（`kind`, `entries`, `cause`） |
+| `ai_request_done` / `ai_request_retry` / `ai_request_empty` / `ai_request_failed` | INFO / WARN / ERROR | AI 调用（`mode`, `model`, `duration_ms`, `in_chars`, `out_chars`, `reasoning_chars`, `finish_reason`, `http_status`, `drop`, `truncated`, `gear`） |
+| `pdf_render_done` / `pdf_render_failed` | INFO / ERROR | PDF 渲染（`total_pages`, `selected_count`, `cause`） |
+| `calendar_export_done` | INFO | 日历导出（`channel`: `ics`\|`gemini_prompt`, `item_count`） |
+| `settings_saved` / `log_export_done` | INFO | 设置变更（仅布尔/枚举名） |
+
+- **绝对禁止写入日志**：`apiKey`、`api_key`、`authorization`、`token`、`password`、`secret`、具体金额、账户余额、卡号、商户/客户/联系人姓名、票据原图、用户提示词正文、AI 回复正文、AI 思维链。
+- **指标与链路**：未落地（V1 纯本地离线）。
+
+## 12. 测试策略与 CI 门禁
+
+- **测试层级**：① `packages/core` 单测与 `architecture.test.ts`（Vitest，毫秒级免真机）；② 适配器契约测试（Phase 2/3）；③ 真机手测与截图核对（Phase 4，未测写「未核实」）。
+- **门禁状态**：
+
+| 编号 | 工具 | 内容 | 状态 |
+| --- | --- | --- | --- |
+| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + 空 catch/密钥基础扫描 | **未落地（Phase 0 接入）** |
+| C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **未落地（Phase 0 接入）** |
+| C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **未落地（建远端后配置）** |
+
+## 13. 开发环境与构建说明
+
+- **Monorepo 包管理**：`pnpm` workspace（提交 `pnpm-lock.yaml`）。
+- **移动端构建**：Expo Prebuild / Dev Client，本地 Android Studio 打开 `apps/mobile/android` 编译装机；复用本机 JDK `D:\Andiord\jbr` 与 Android SDK `D:\DevAndroidSdk`（写入本地 `local.properties`，不入 Git）。
+- **Android 包名**：`io.github.wisdomkm.flowbook`。
+- **桌面显示名**：`FlowBook`。
+
+## 14. 质量属性场景
+
+- **财务准确性**：任意一笔复杂交易（多币种实扣、拆单、垫付联动、退款），借贷和差额严格为 `0`（整数分）。
+- **可诊断性**：AI 返回空正文或断网失败时，界面给出带 `request_id` 的人话提示，导出脱敏日志可在 1 分钟内定位 `finish_reason` 与出错层级（定位耗时待定标）。
+- **可恢复性**：误导入账单或误删数据前必有本地快照，破坏 `.flowbook` 包后导入失败不损坏现有账本。
+
+## 15. 决策记录
+
+全部关键架构决策见 [`docs/adr/`](docs/adr/)：`0001` 档位与范围、`0002` 技术栈与复式模型、`0003` AI Harness 与多模态、`0004` 日志与备份、`0005` Stitch UI 与开源字体图标。

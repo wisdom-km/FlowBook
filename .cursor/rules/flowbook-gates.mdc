@@ -1,0 +1,5 @@
+---
+description: FlowBook mandatory gates and rules pointer
+alwaysApply: true
+---
+先读 `AGENTS.md` 的「强制项」与「按任务类型读」路由表，并严格遵守 `RULES.md`（含红线 R-1 到 R-3、单文件 ≤ 400 行、禁 `utils`/`helpers`、金额整数最小单位、AI 确认卡与脱敏日志规范）。任一 MUST 未满足，不得宣称完成。
