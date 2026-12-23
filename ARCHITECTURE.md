@@ -47,6 +47,8 @@ flowchart TD
 | `apps/mobile/src/composition` | 以上各层具体实现（唯一 `AppGraph` 装配根） | 任何业务 `if/else` 分支 |
 | `apps/web`（V2 预留） | `packages/core`、Web UI | `apps/mobile/*` |
 
+机器检查：`packages/core/tests/architecture.test.ts` 拒绝 `apps/mobile/src/adapters` 对 `apps/mobile/src/ui` 的 import/require（含相对路径解析到该目录）。
+
 ## 4. 调研依据
 
 - **Clean Architecture**（Robert C. Martin, 2012）：依赖严格指向内圈，`packages/core` 在无手机/无模拟器环境下秒级跑单测。
@@ -165,8 +167,10 @@ D:\FlowBook
 | `pdf_render_done` / `pdf_render_failed` | INFO / ERROR | PDF 渲染（`total_pages`, `selected_count`, `cause`） |
 | `calendar_export_done` | INFO | 日历导出（`channel`: `ics`\|`gemini_prompt`, `item_count`） |
 | `settings_saved` / `log_export_done` | INFO | 设置变更（仅布尔/枚举名） |
+| `ui_render_failed` | ERROR | 界面渲染未捕获异常。只记 `reason_code`（异常类名）。不记堆栈，不记异常消息正文 |
 
-- **绝对禁止写入日志**：`apiKey`、`api_key`、`authorization`、`token`、`password`、`secret`、具体金额、账户余额、卡号、商户/客户/联系人姓名、票据原图、用户提示词正文、AI 回复正文、AI 思维链。
+- **界面兜底（M-05，Phase 0 已落地）**：`apps/mobile/App.tsx` 外层是 `AppErrorBoundary`。未捕获的渲染异常只向用户显示人话「应用发生意外错误，请重试或导出诊断日志」和 `request_id`（`err_` + 毫秒时间戳）。堆栈不进界面。日志走注入的 `AppLogger`，界面不写文件、不发网络。文件日志仍是 Phase 2。
+- **绝对禁止写入日志**：`apiKey`、`api_key`、`authorization`、`token`、`password`、`secret`、具体金额、账户余额、卡号、商户/客户/联系人姓名、票据原图、用户提示词正文、AI 回复正文、AI 思维链。`LogSanitizer` 按拆词丢掉含 `amount`、`balance`、`card`、`merchant`、`counterparty`、`prompt`、`content`、`reasoning`、`thought`、`image` 的键。最后一个词是 `chars` 或 `count` 的计数键保留，例如 `in_chars`、`out_chars`、`reasoning_chars`、`selected_count`、`item_count`。`reason_code` 保留。
 - **指标与链路**：未落地（V1 纯本地离线）。
 
 ## 12. 测试策略与 CI 门禁
@@ -177,8 +181,8 @@ D:\FlowBook
 | 编号 | 工具 | 内容 | 状态 |
 | --- | --- | --- | --- |
 | C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1） |
-| C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **工作流已入库**。远端第一次运行结果以 PR 的 `check` 为准，合入前不得写成已通过 |
-| C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **未落地**（公开仓库创建后由管理员开启；job 名是 `check`） |
+| C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **工作流已入库**。提交 `f962c81` 的 job `check` 已通过（run `51333518114`）。本次收口提交的结果以 PR 上新的 `check` 为准，出结果前不写成已通过 |
+| C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **未落地**（job 名是 `check`。合入前用 `gh api` 设置；未拿到该命令的成功输出前不写成已通过） |
 
 ## 13. 开发环境与构建说明
 

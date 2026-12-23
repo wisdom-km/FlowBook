@@ -131,6 +131,25 @@ function coreBan(file: string, spec: string): string | null {
   return null;
 }
 
+function adapterImportsUi(file: string, spec: string): boolean {
+  const normalized = spec.replaceAll("\\", "/");
+  if (
+    normalized === "ui" ||
+    normalized.startsWith("ui/") ||
+    normalized === "apps/mobile/src/ui" ||
+    normalized.startsWith("apps/mobile/src/ui/") ||
+    normalized.includes("/src/ui/")
+  ) {
+    return true;
+  }
+  if (!spec.startsWith(".")) {
+    return false;
+  }
+  const resolved = path.normalize(path.join(path.dirname(file), spec));
+  const uiRoot = path.normalize(path.join(repoRoot, "apps", "mobile", "src", "ui"));
+  return resolved === uiRoot || resolved.startsWith(uiRoot + path.sep);
+}
+
 function uiBan(file: string, spec: string): string | null {
   if (spec === "expo-sqlite" || spec.startsWith("expo-sqlite/")) {
     return "expo-sqlite";
@@ -267,6 +286,15 @@ function collectProblems(allFiles: string[], sources: SourceFile[]): string[] {
             ].join("\n"),
           );
         }
+      }
+      if (source.rel.startsWith("apps/mobile/src/adapters/") && adapterImportsUi(source.abs, spec)) {
+        problems.push(
+          [
+            `依赖方向违规：${source.rel} 引用了 apps/mobile/src/ui（${spec}）`,
+            "adapters 不能依赖界面。",
+            "修复：删掉这个 import/require。界面组件留在 apps/mobile/src/ui；adapters 只依赖 packages/core 的端口和平台 IO；两者的装配放在 apps/mobile/src/composition。见 ARCHITECTURE.md 第 3 节依赖允许矩阵。",
+          ].join("\n"),
+        );
       }
       if (source.rel.startsWith("apps/mobile/src/ui/")) {
         const ban = uiBan(source.abs, spec);

@@ -4,7 +4,24 @@ export interface LogFields {
   readonly [key: string]: LogFieldValue;
 }
 
-const BANNED_PIECES = new Set(["authorization", "token", "password", "secret"]);
+const COUNTER_SUFFIXES = new Set(["chars", "count"]);
+
+const BANNED_PIECES = new Set([
+  "authorization",
+  "token",
+  "password",
+  "secret",
+  "amount",
+  "balance",
+  "card",
+  "merchant",
+  "counterparty",
+  "prompt",
+  "content",
+  "reasoning",
+  "thought",
+  "image",
+]);
 
 function piecesOf(key: string): string[] {
   return key
@@ -16,6 +33,10 @@ function piecesOf(key: string): string[] {
 
 export function isSensitiveLogKey(key: string): boolean {
   const pieces = piecesOf(key);
+  const last = pieces[pieces.length - 1];
+  if (pieces.length > 1 && last !== undefined && COUNTER_SUFFIXES.has(last)) {
+    return false;
+  }
   if (pieces.includes("api") && pieces.includes("key")) {
     return true;
   }

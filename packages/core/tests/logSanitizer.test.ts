@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AppLogger } from "../src/logging/logger";
 import { LogLine } from "../src/logging/logger";
-import { LogSanitizer } from "../src/logging/logSanitizer";
+import { LogSanitizer, isSensitiveLogKey } from "../src/logging/logSanitizer";
 
 describe("log sanitizer", () => {
   it("strips secret fields and collapses newlines (AC-16)", () => {
@@ -66,5 +66,37 @@ describe("log sanitizer", () => {
         module: "core.logging",
       }),
     ).toThrow(/request_id/);
+  });
+
+  it("strips finance and AI privacy keys but keeps char and count counters", () => {
+    const cleaned = LogSanitizer.redact({
+      amount_minor: 100,
+      balance: 1,
+      merchant: "m",
+      prompt: "p",
+      reasoning: "r",
+      card: "4111",
+      counterparty: "c",
+      content: "body",
+      thought: "t",
+      image: "bytes",
+      reasoning_chars: 12,
+      out_chars: 3,
+      in_chars: 4,
+      selected_count: 2,
+      item_count: 5,
+      reason_code: "empty_body",
+    });
+    expect(cleaned).toEqual({
+      reasoning_chars: "12",
+      out_chars: "3",
+      in_chars: "4",
+      selected_count: "2",
+      item_count: "5",
+      reason_code: "empty_body",
+    });
+    expect(isSensitiveLogKey("amountMinor")).toBe(true);
+    expect(isSensitiveLogKey("reasoningChars")).toBe(false);
+    expect(isSensitiveLogKey("apiKey")).toBe(true);
   });
 });

@@ -20,10 +20,10 @@ flowchart TD
 
 ## 当前状态
 
-- **阶段**：Phase 0 骨架已在分支 `feat/phase-0-scaffold`（Monorepo、`packages/core` 冒烟、`scripts/check.ps1`、Android Gradle 工程）。尚未合入 `main`。
+- **阶段**：Phase 0 骨架在分支 `feat/phase-0-scaffold`（Monorepo、`packages/core` 冒烟、应用级渲染错误边界、`scripts/check.ps1`、Android Gradle 工程）。合入状态以 PR #1 为准。
 - **视觉合同**：`D:\flowbook-ui-stitch\` 全套 18 屏 Stitch 原型图与 [`DESIGN.md`](file:///D:/flowbook-ui-stitch/DESIGN.md) 已确认。
 - **字体方案**：默认「系统原生中文字体 + 开源 `Inter` 金融数字」，支持切换开源 `思源黑体 Noto Sans SC`（全部 SIL OFL 1.1，严禁打包苹果字体）。
-- **业务代码**：Phase 0 只有整数金额、日志脱敏和架构门禁。没有 SQLite 建表、AI 请求或 18 屏界面。
+- **业务代码**：Phase 0 有整数金额、日志脱敏、应用级渲染错误边界和架构门禁。没有 SQLite 建表、AI 请求或 18 屏界面。
 
 ## 开源协议与仓库
 
