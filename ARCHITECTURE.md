@@ -45,10 +45,10 @@ flowchart TD
 | `apps/mobile/src/adapters` | `packages/core`、Expo / RN SDK、平台 IO | `apps/mobile/src/ui` |
 | `apps/mobile/src/ui` | `packages/core`（仅普通 DTO / 用例接口）、RN UI、`zustand`、`lucide-react-native` | `expo-sqlite`、`expo-file-system`、`expo-secure-store`、原生 `fetch`、原始 SQL、`adapters/*` |
 | `apps/mobile/src/state` | `@flowbook/core`、`zustand` | `ui/`、`adapters/`、`expo-*`、sqlite、`fetch` |
-| `apps/mobile/src/composition` | 以上各层具体实现（唯一 `AppGraph` 装配根） | 任何业务 `if/else` 分支 |
+| `apps/mobile/src/composition` | adapters、state、`@flowbook/core`、ui 模型。`appGraph.ts` 只做装配 | UI 屏不得引用 adapters。控制器可以按 DTO 分支，但是全应用唯一同时引用 adapters、state 与 core 的根 |
 | `apps/web`（V2 预留） | `packages/core`、Web UI | `apps/mobile/*` |
 
-机器检查：`packages/core/tests/architecture.test.ts` 拒绝 `apps/mobile/src/adapters` 对 `apps/mobile/src/ui` 的 import/require（含相对路径解析到该目录），并拒绝 `apps/mobile/src/state` 引用 `ui/`、`adapters/`、`expo-*`、sqlite、`fetch` 或直接调用 `fetch`。
+机器检查：`packages/core/tests/architecture.test.ts` 拒绝 `apps/mobile/src/adapters` 对 `apps/mobile/src/ui` 的 import/require（含相对路径解析到该目录），并拒绝 `apps/mobile/src/state` 引用 `ui/`、`adapters/`、`expo-*`、sqlite、`fetch` 或直接调用 `fetch`。同一测试拒绝 `apps/mobile/src/ui/` 下除 `tokens/` 以外的十六进制色值，以及 `fontWeight` 600。
 
 ## 4. 调研依据
 
@@ -84,8 +84,8 @@ D:\FlowBook
 │  │  ├─ src/adapters/secrets/ # expo-secure-store 与双模型配置（Phase 3）
 │  │  ├─ src/adapters/fx/     # 当日 fx_rates_cache，失败回退内置汇率（Phase 3）
 │  │  ├─ src/state/          # zustand 跨页状态（按 workspace_id 隔离草稿、待确认卡、月历筛选与滚动状态机；只依赖 @flowbook/core 与 zustand）
-│  │  ├─ src/ui/             # tokens/、components/、screens/（按 D:\flowbook-ui-stitch 18 屏翻译）
-│  │  └─ src/composition/    # AppGraph 唯一装配根
+│  │  ├─ src/ui/             # tokens/ 语义色与字阶；components/ 10 个共享组件；screens/ 核心 5 屏（01–05）。除 tokens 外禁止散落十六进制和 fontWeight 600。06–18 未做
+│  │  └─ src/composition/    # appGraph 装配 SqliteLedgerStore、RollingFileLogger、网关、汇率和聊天状态。未配置 Key 时网关为 null。控制器与它同目录
 │  └─ web/                   # V2 预留目录（V1 不初始化业务代码）
 ├─ scripts/check.ps1         # 一条命令本地全量门禁（Phase 0 已落地）
 ├─ .github/workflows/ci.yml  # PR 自动检查（Phase 0 已落地）
@@ -106,6 +106,7 @@ D:\FlowBook
 | F-06 | 单源文件物理行数 > 400 行 | 控制复杂度，便于 AI 精准读写 | `architecture.test.ts`（Phase 0 已接入） |
 | F-07 | 运行时使用 WebView 加载 HTML、或请求外网 Tailwind/字体/图标 CDN | 离线可用、安全与原生性能 | `architecture.test.ts`（Phase 0 已扫 WebView 与 CDN 字面量）+ `review` |
 | F-08 | 用 JS 浮点数做金额加减乘除 | 杜绝 `0.1 + 0.2 !== 0.3` 财务误差 | `money.test.ts`（Phase 0 已接入）+ `review` |
+| F-09 | `ui/` 除 `tokens/` 外写十六进制色值或 `fontWeight` 600 | 颜色和中文强调走 DESIGN.md 令牌，强调只用 700 | `architecture.test.ts`（Phase 4A 已接入）。2026-12-24 `apps/mobile/src/ui/tmpStyleBan.tsx` 被拒，退出码 1，文件已删 |
 
 ## 8. 端口与引擎抽象
 
@@ -204,7 +205,7 @@ D:\FlowBook
 
 | 编号 | 工具 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志 / AI 网关 / 汇率 / 状态契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip）。Phase 3 本地 2026-12-24 退出码 0（34 test files，122 tests，0 skip） |
+| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志 / AI 网关 / 汇率 / 状态 / 核心 5 屏契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip）。Phase 3 本地 2026-12-24 退出码 0（34 test files，122 tests，0 skip）。Phase 4A `pnpm test` 与 `.\scripts\check.ps1` 2026-12-24 退出码 0（35 test files，129 tests，0 skip；core 24/85，mobile 11/44） |
 | C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **已通过**于 `f962c81`（run `51333518114`）和 `014bb79`（run `51337975066`，9 tests，0 skip）。其后的文档提交以它自己的 PR `check` 为准 |
 | C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **已落地**（2026-12-23 `PUT repos/wisdom-km/FlowBook/branches/main/protection` 退出码 0：必须经 PR，必需检查 `check`（GitHub Actions app_id 15368，strict），禁止 force push，禁止删除分支，管理员不可绕过。核准人数为 0） |
 

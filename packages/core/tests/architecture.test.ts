@@ -30,6 +30,8 @@ const webViewOrCdn = new RegExp(
     "fonts." + "googleapis.com",
   ].join("|"),
 );
+const hexColor = /#[0-9A-Fa-f]{3,8}\b/;
+const semiBold = /fontWeight:\s*(?:"600"|'600'|600)\b/;
 
 interface SourceFile {
   abs: string;
@@ -217,6 +219,20 @@ function isUtilsPath(rel: string): boolean {
   );
 }
 
+function uiStyleBan(rel: string, text: string): string | null {
+  if (!rel.startsWith("apps/mobile/src/ui/") || rel.startsWith("apps/mobile/src/ui/tokens/")) {
+    return null;
+  }
+  if (!hexColor.test(text) && !semiBold.test(text)) {
+    return null;
+  }
+  return [
+    `UI 令牌违规：${rel}`,
+    "ui 除 tokens 外禁止散落十六进制色值，也禁止 fontWeight 600。",
+    "修复：改用 apps/mobile/src/ui/tokens/tokens.ts 的语义色，中文强调只用 700。见 DESIGN.md 第 2、3 节与 RULES.md 第 4 节。",
+  ].join("\n");
+}
+
 function readSources(files: string[]): SourceFile[] {
   return files
     .filter((abs) => abs.endsWith(".ts") || abs.endsWith(".tsx"))
@@ -314,6 +330,10 @@ function collectProblems(allFiles: string[], sources: SourceFile[]): string[] {
           "修复：删掉 fetch。state 只依赖 @flowbook/core 与 zustand。见 ARCHITECTURE.md 第 3 节与第 6 节。",
         ].join("\n"),
       );
+    }
+    const styleBan = uiStyleBan(source.rel, source.text);
+    if (styleBan) {
+      problems.push(styleBan);
     }
     for (const spec of specifiers(source.text)) {
       if (source.rel.startsWith("packages/core/")) {
