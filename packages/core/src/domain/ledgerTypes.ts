@@ -114,5 +114,7 @@ export interface DraftEntry {
   readonly source: string | null;
   readonly linkedEntryId: string | null;
   readonly parentEntryId: string | null;
+  readonly importFingerprint?: string | null;
+  readonly approvalStatus?: ApprovalStatus;
   readonly lines: readonly DraftLine[];
 }

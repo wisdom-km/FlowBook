@@ -15,6 +15,7 @@ export { TAX_TEMPLATES, calculateTaxBreakdown, verifyInvoiceTotals } from "./dom
 export type { InvoiceTotals, TaxBreakdown, TaxTemplate } from "./domain/tax";
 export { assertBalanced, assertSplitSum } from "./domain/doubleEntry";
 export { historicalBase, nativeBalance, valuationBase } from "./domain/accountBalance";
+export { postJournalEntry } from "./application/postJournalEntry";
 export { authorizeWorkspace } from "./application/ports/ledgerStore";
 export type { LedgerReader, LedgerStore, LedgerTx } from "./application/ports/ledgerStore";
 export {
@@ -161,3 +162,29 @@ export { foldDraftCards, parseReplyBlocks } from "./application/assistant/replyF
 export type { FoldedCards, FormatBlock } from "./application/assistant/replyFormat";
 export { BANK_PRESETS, findBankPreset, searchBankPresets } from "./domain/bankPresets";
 export type { BankPreset, BankRegion } from "./domain/bankPresets";
+export {
+  parseAmountMinor,
+  parseBillCsv,
+  parseBillRows,
+  parseCsv,
+  summarizeBills,
+} from "./domain/billImport";
+export type {
+  BillDirection,
+  BillLine,
+  BillParseOptions,
+  BillPreview,
+  BillSource,
+  MerchantMemory,
+  NamedCategory,
+} from "./domain/billImport";
+export {
+  hasZipMagic,
+  isForbiddenArchivePath,
+  isSafeRelativePath,
+  readFlowclaimBills,
+  readManifest,
+} from "./domain/archiveContract";
+export type { ArchiveManifest, FlowclaimBill } from "./domain/archiveContract";
+export { commitBillImport, previewBillImport } from "./application/useCases/importBills";
+export type { BillImportAccounts, BillImportInput, SnapshotPort } from "./application/useCases/importBills";
