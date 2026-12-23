@@ -44,10 +44,11 @@ flowchart TD
 | `packages/core` | 纯 TypeScript 标准库 | `react`、`react-native`、`expo-*`、`zustand`、`fetch`/`axios`、SQLite、`apps/*` |
 | `apps/mobile/src/adapters` | `packages/core`、Expo / RN SDK、平台 IO | `apps/mobile/src/ui` |
 | `apps/mobile/src/ui` | `packages/core`（仅普通 DTO / 用例接口）、RN UI、`zustand`、`lucide-react-native` | `expo-sqlite`、`expo-file-system`、`expo-secure-store`、原生 `fetch`、原始 SQL、`adapters/*` |
+| `apps/mobile/src/state` | `@flowbook/core`、`zustand` | `ui/`、`adapters/`、`expo-*`、sqlite、`fetch` |
 | `apps/mobile/src/composition` | 以上各层具体实现（唯一 `AppGraph` 装配根） | 任何业务 `if/else` 分支 |
 | `apps/web`（V2 预留） | `packages/core`、Web UI | `apps/mobile/*` |
 
-机器检查：`packages/core/tests/architecture.test.ts` 拒绝 `apps/mobile/src/adapters` 对 `apps/mobile/src/ui` 的 import/require（含相对路径解析到该目录）。
+机器检查：`packages/core/tests/architecture.test.ts` 拒绝 `apps/mobile/src/adapters` 对 `apps/mobile/src/ui` 的 import/require（含相对路径解析到该目录），并拒绝 `apps/mobile/src/state` 引用 `ui/`、`adapters/`、`expo-*`、sqlite、`fetch` 或直接调用 `fetch`。
 
 ## 4. 调研依据
 
@@ -69,7 +70,7 @@ D:\FlowBook
 ├─ packages/
 │  └─ core/
 │     ├─ src/domain/         # 复式分录、整数金额、币种锁汇、税额校核、公私联动、退款、校准、周期订阅、月历、PDF 选页、银行卡预设、账单解析、备份清单契约
-│     ├─ src/application/    # ports/、use-cases/、digest/、assistant/（LedgerDigest、日历导出、ChatQuickReply、流式解析、排版、账单导入）
+│     ├─ src/application/    # ports/、use-cases/、digest/、assistant/（LedgerDigest、日历导出、ChatQuickReply、流式解析、排版、账单导入、runAssistantTurn、extractReceipts）
 │     ├─ src/logging/        # AppLogger 接口、LogLine、LogSanitizer
 │     └─ tests/              # 单测 + architecture.test.ts 机器门禁
 ├─ apps/
@@ -79,7 +80,10 @@ D:\FlowBook
 │  │  ├─ src/adapters/backup/ # .flowbook / .flowclaim 魔数 ZIP、安全快照与恢复
 │  │  ├─ src/adapters/storage/ # preferences.json 与 sessions.json 的原子写
 │  │  ├─ src/adapters/logging/ # 2 天 512 KB 脱敏滚动日志
-│  │  ├─ src/state/          # zustand 跨页状态（按 workspace_id 隔离草稿与筛选）
+│  │  ├─ src/adapters/ai/     # OpenAI 兼容双模型：SSE 流式与识图 JSON（Phase 3）
+│  │  ├─ src/adapters/secrets/ # expo-secure-store 与双模型配置（Phase 3）
+│  │  ├─ src/adapters/fx/     # 当日 fx_rates_cache，失败回退内置汇率（Phase 3）
+│  │  ├─ src/state/          # zustand 跨页状态（按 workspace_id 隔离草稿、待确认卡、月历筛选与滚动状态机；只依赖 @flowbook/core 与 zustand）
 │  │  ├─ src/ui/             # tokens/、components/、screens/（按 D:\flowbook-ui-stitch 18 屏翻译）
 │  │  └─ src/composition/    # AppGraph 唯一装配根
 │  └─ web/                   # V2 预留目录（V1 不初始化业务代码）
@@ -106,12 +110,12 @@ D:\FlowBook
 ## 8. 端口与引擎抽象
 
 - `LedgerStore`：账本读写与事务。核心单测用 `MemoryLedgerStore`。手机适配器是 `apps/mobile/src/adapters/sqlite/sqliteLedgerStore.ts` 的 `SqliteLedgerStore`，经 `authorizeWorkspace` 读写，事务使用 SQLite `BEGIN` / `COMMIT` / `ROLLBACK`。
-- `AiGatewayPort`：解耦对话推理模型与视觉识图模型（初期 OpenAI 兼容直连适配器，V2 换后端代理网关）。
-- `FxRatePort`：每日公开汇率缓存 + 内置静态兜底汇率。
-- `PdfPagePort`：PDF 页数读取与单页转 JPEG（供超 5 页选页识图；原 PDF 字节不动）。
+- `AiGatewayPort`：解耦对话推理模型与视觉识图模型（`streamChat` / `extractVision`）。V1 适配器是 `apps/mobile/src/adapters/ai/openAiGateway.ts`，对话和识图各自一套 `baseUrl` / `model` / `apiKey`。V2 换后端代理时只换适配器。
+- `FxRatePort`：每日公开汇率缓存 + 内置静态兜底汇率。适配器是 `apps/mobile/src/adapters/fx/fxRateService.ts`，读写已有的 `fx_rates_cache`，不新建表。
+- `PdfPagePort`：PDF 页数读取与单页转 JPEG（供超 5 页选页识图；原 PDF 相对路径和字节不动）。Phase 3 只定义端口，原生渲染留在调用方注入。
 - `BackupPort`：`.flowbook` / `.flowclaim` ZIP 魔数识别、瘦身导出、预览、安全快照与互斥恢复。
 - `ReminderPort`：本地轻量通知调度（订阅续费、试用截止、信用卡还款、应收应付到期；不做全屏闹钟）。
-- `SecretStorePort`：密钥与生物识别配置隔离（`expo-secure-store`）。
+- `SecretStorePort`：密钥与生物识别配置隔离。V1 薄封装是 `apps/mobile/src/adapters/secrets/expoSecretStore.ts`。双模型配置经 `aiConfigStore.ts` 写入，`apiKey` 不进日志和备份。生物识别仍未做。
 - `AppLogger`：结构化脱敏日志。
 - `SyncPort` / `AuthPort`（**V2 预留接口**）：V1 不建远程适配器；V2 接入时强制在查询层校验 `workspace_id` 授权集合，`role = accountant` 严禁读取 `type = 'personal'` 的工作区。
 
@@ -162,6 +166,7 @@ D:\FlowBook
 - **流式、思考档与截断防御**：思考档输出上限 `4096 / 6144 / 8192`（关思考兜底 `3072`）；流式更新 `70ms` 节流；**在空 delta 早退前读取 `finish_reason`**（规避 JSON `null`）；思考烧空正文仅对当次单问关思考重试一次；按 `(endpoint, model)` 缓存 HTTP 400 降级（断网不写永久缓存）；**半截 JSON 仅解出已写正文展示，绝不执行半截写动作**；失败句与未闭合 JSON 永不回传历史。
 - **排版与交互卫生**：原生渲染 6 种块（真粗体 Bold 700、标题、逐行无序列表、有序步骤、暖色提示条、分隔线）；回复卡片超过 4 张默认折叠；统一 `16px` 气泡且思考折叠区嵌在同一气泡内；**草稿按 `workspace_id` 独立存 Zustand**；输入框不画麦克风按钮（复用输入法语音）；发送后收起键盘并滚到底部锚点，严格区分程序滚底与手指拖拽状态。
 - **Phase 1B 纯核心落点**（不发网络，不写 SQLite）：`domain/recurring.ts`、`domain/calendarBoard.ts`、`domain/pdfSelection.ts`、`application/useCases/exportCalendar.ts`、`application/digest/ledgerDigest.ts`、`application/assistant/chatQuickReply.ts`、`application/assistant/streamReplyParser.ts`、`application/assistant/replyFormat.ts`。`exportCalendar` 成功时记 `calendar_export_done`，字段只有 `channel` 与 `item_count`。静态 system 不含本轮余额、日期事件、历史或用户提问。半截 JSON 的 `draftCards` 与 `actions` 恒为空。
+- **Phase 3 落点**（不改 `ui/`，不跑 prebuild，单测不发真实外网）：`application/assistant/runAssistantTurn.ts`、`application/assistant/extractReceipts.ts`，以及 `apps/mobile/src/adapters/ai/`、`secrets/`、`fx/` 和 `state/chatWorkspaceStore.ts`。思考档输出上限是 `4096 / 6144 / 8192`，关思考是 `3072`。HTTP 400 的思考参数降级只留在该网关实例内存，键是 `(baseUrl, model)`；断网、超时和 HTTP 5xx 不写入。识图只产出待确认草稿。公司税票不平返回 `totalsMismatch`。另一账本的建议走 `crossWorkspaceAlert`，不改当前工作区。
 
 ## 11. 运行日志与可观测性
 
@@ -178,8 +183,9 @@ D:\FlowBook
 | `period_locked` | INFO | 月份封账成功（`count`：被打上 `locked_at` 的分录数）。拒绝仍走 `entry_rejected` |
 | `bill_import_done` / `bill_import_failed` | INFO / ERROR | 账单导入汇总（`added`, `transfer`, `skipped`, `cause`） |
 | `backup_exported` / `backup_restored` / `backup_failed` | INFO / ERROR | `.flowbook`/`.flowclaim`（`kind`, `entries`, `cause`） |
-| `ai_request_done` / `ai_request_retry` / `ai_request_empty` / `ai_request_failed` | INFO / WARN / ERROR | AI 调用（`mode`, `model`, `duration_ms`, `in_chars`, `out_chars`, `reasoning_chars`, `finish_reason`, `http_status`, `drop`, `truncated`, `gear`） |
-| `pdf_render_done` / `pdf_render_failed` | INFO / ERROR | PDF 渲染（`total_pages`, `selected_count`, `cause`） |
+| `ai_request_done` / `ai_request_retry` / `ai_request_empty` / `ai_request_failed` | INFO / WARN / ERROR | AI 调用（`mode`, `model`, `duration_ms`, `in_chars`, `out_chars`, `reasoning_chars`, `finish_reason`, `http_status`, `drop`, `truncated`, `gear`）。Phase 3 起由网关适配器和 `runAssistantTurn` 发出。不写提示词、回复、思维链或图片字节 |
+| `pdf_render_done` / `pdf_render_failed` | INFO / ERROR | PDF 渲染（`total_pages`, `selected_count`, `cause`）。Phase 3 由 `extractPdfReceipts` 发出 |
+| `fx_rate_fallback` | WARN | 公开汇率不可用，改用内置表（`cause`: `offline`\|`http_status`\|`invalid_body`，`quote_currency`，HTTP 失败另有 `http_status`）。不记响应正文，不记 `rate_e6` |
 | `calendar_export_done` | INFO | 日历导出（`channel`: `ics`\|`gemini_prompt`, `item_count`） |
 | `settings_saved` / `log_export_done` | INFO | 设置变更（仅布尔/枚举名）。Phase 1A 的 `include_in_net_worth` 走 `settings_saved`。合并导出成功走 `log_export_done`，只带 `request_id` |
 | `sidecar_json_unreadable` | WARN | 旁路 JSON 损坏并改名为 `.bad`（`cause`: `invalid_json`）。不记录文件正文 |
@@ -187,17 +193,18 @@ D:\FlowBook
 
 - **界面兜底（M-05，Phase 0 已落地）**：`apps/mobile/App.tsx` 外层是 `AppErrorBoundary`。未捕获的渲染异常只向用户显示人话「应用发生意外错误，请重试或导出诊断日志」和 `request_id`（`err_` + 毫秒时间戳）。堆栈不进界面。日志走注入的 `AppLogger`，界面不写文件、不发网络。Phase 2B 的 `RollingFileLogger` 已按本节格式落盘，并提供 `flush()` 与 `exportMergedLogs(requestId)`。设置页按钮和真机导出未做。
 - **Phase 2B 已记的事件**：`bill_import_done` / `bill_import_failed`（字段只有 `added`、`transfer`、`skipped`、`cause`）、`backup_exported` / `backup_restored` / `backup_failed`（`kind`、`entries`、`cause`）、`log_export_done`、`sidecar_json_unreadable`。导入和备份日志不写金额、商户名或单号。
+- **Phase 3 已记的事件**：上表中的 `ai_request_*`、`pdf_render_*`、`fx_rate_fallback`，以及双模型配置保存时的 `settings_saved`（只有 `chat_configured`、`vision_configured` 两个布尔值）。不记 `apiKey`、完整 URL、提示词、回复、思维链、金额或图片字节。
 - **绝对禁止写入日志**：`apiKey`、`api_key`、`authorization`、`token`、`password`、`secret`、具体金额、账户余额、卡号、商户/客户/联系人姓名、票据原图、用户提示词正文、AI 回复正文、AI 思维链。`LogSanitizer` 按拆词丢掉含 `amount`、`balance`、`card`、`merchant`、`counterparty`、`prompt`、`content`、`reasoning`、`thought`、`image` 的键。最后一个词是 `chars` 或 `count` 的计数键保留，例如 `in_chars`、`out_chars`、`reasoning_chars`、`selected_count`、`item_count`。`reason_code` 保留。
 - **指标与链路**：未落地（V1 纯本地离线）。
 
 ## 12. 测试策略与 CI 门禁
 
-- **测试层级**：① `packages/core` 单测与 `architecture.test.ts`（Vitest，毫秒级免真机）；② `apps/mobile/tests` 适配器契约（Phase 2A 起用 Node 内置 `node:sqlite` 打开真实文件库；Phase 2B 增加 XLSX 导入、`.flowbook`/`.flowclaim`、旁路 JSON 与滚动日志。真机 Expo 驱动不在这组测试里跑）；③ 真机手测与截图核对（Phase 4，未测写「未核实」）。
+- **测试层级**：① `packages/core` 单测与 `architecture.test.ts`（Vitest，毫秒级免真机）；② `apps/mobile/tests` 适配器契约（Phase 2A 起用 Node 内置 `node:sqlite` 打开真实文件库；Phase 2B 增加 XLSX 导入、`.flowbook`/`.flowclaim`、旁路 JSON 与滚动日志；Phase 3 增加注入 `fetchFn` 的 AI 网关、汇率缓存、内存密钥配置和 Zustand 状态。真机 Expo 驱动不在这组测试里跑）；③ 真机手测与截图核对（Phase 4，未测写「未核实」）。
 - **门禁状态**：
 
 | 编号 | 工具 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip） |
+| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志 / AI 网关 / 汇率 / 状态契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip）。Phase 3 本地 2026-12-24 退出码 0（34 test files，116 tests，0 skip） |
 | C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **已通过**于 `f962c81`（run `51333518114`）和 `014bb79`（run `51337975066`，9 tests，0 skip）。其后的文档提交以它自己的 PR `check` 为准 |
 | C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **已落地**（2026-12-23 `PUT repos/wisdom-km/FlowBook/branches/main/protection` 退出码 0：必须经 PR，必需检查 `check`（GitHub Actions app_id 15368，strict），禁止 force push，禁止删除分支，管理员不可绕过。核准人数为 0） |
 

@@ -173,6 +173,38 @@ function uiBan(file: string, spec: string): string | null {
   return null;
 }
 
+function stateBan(file: string, spec: string): string | null {
+  if (spec === "expo" || spec.startsWith("expo-") || spec.startsWith("@expo/")) {
+    return "expo";
+  }
+  if (spec.toLowerCase().includes("sqlite")) {
+    return "sqlite";
+  }
+  if (spec === "fetch" || spec === "node-fetch" || spec.startsWith("node:fetch")) {
+    return "fetch";
+  }
+  const normalized = spec.replaceAll("\\", "/");
+  if (normalized === "ui" || normalized.startsWith("ui/") || normalized.includes("/src/ui/")) {
+    return "ui/";
+  }
+  if (normalized === "adapters" || normalized.startsWith("adapters/") || normalized.includes("/adapters/")) {
+    return "adapters/";
+  }
+  if (!spec.startsWith(".")) {
+    return null;
+  }
+  const resolved = path.normalize(path.join(path.dirname(file), spec));
+  const adaptersRoot = path.join(repoRoot, "apps", "mobile", "src", "adapters");
+  const uiRoot = path.join(repoRoot, "apps", "mobile", "src", "ui");
+  if (resolved === adaptersRoot || resolved.startsWith(adaptersRoot + path.sep)) {
+    return "adapters/";
+  }
+  if (resolved === uiRoot || resolved.startsWith(uiRoot + path.sep)) {
+    return "ui/";
+  }
+  return null;
+}
+
 function isUtilsPath(rel: string): boolean {
   const parts = rel.split("/");
   const base = parts[parts.length - 1] ?? "";
@@ -274,6 +306,15 @@ function collectProblems(allFiles: string[], sources: SourceFile[]): string[] {
         ].join("\n"),
       );
     }
+    if (source.rel.startsWith("apps/mobile/src/state/") && fetchCall.test(source.text)) {
+      problems.push(
+        [
+          `依赖方向违规：${source.rel} 直接调用了 fetch`,
+          "state 不能发起网络请求。",
+          "修复：删掉 fetch。state 只依赖 @flowbook/core 与 zustand。见 ARCHITECTURE.md 第 3 节与第 6 节。",
+        ].join("\n"),
+      );
+    }
     for (const spec of specifiers(source.text)) {
       if (source.rel.startsWith("packages/core/")) {
         const ban = coreBan(source.abs, spec);
@@ -304,6 +345,18 @@ function collectProblems(allFiles: string[], sources: SourceFile[]): string[] {
               `F-02 违规：${source.rel} 引用了 ${ban}（${spec}）`,
               "ui 不能打开数据库、碰密钥存储、直接读文件或依赖 adapters。",
               "修复：把 IO 移到 apps/mobile/src/adapters，由 composition 装配。界面只接收普通 DTO。见 ARCHITECTURE.md 第 3 节与第 7 节 F-02，RULES.md 第 6 节 N-04。",
+            ].join("\n"),
+          );
+        }
+      }
+      if (source.rel.startsWith("apps/mobile/src/state/")) {
+        const ban = stateBan(source.abs, spec);
+        if (ban) {
+          problems.push(
+            [
+              `依赖方向违规：${source.rel} 引用了 ${ban}（${spec}）`,
+              "state 不能依赖 ui、adapters、expo 或 sqlite。",
+              "修复：删掉这个 import/require。state 只依赖 @flowbook/core 与 zustand。见 ARCHITECTURE.md 第 3 节与第 6 节。",
             ].join("\n"),
           );
         }
