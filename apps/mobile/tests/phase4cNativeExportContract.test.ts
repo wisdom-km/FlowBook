@@ -280,6 +280,54 @@ describe("phase 4c native export", () => {
     expect(new TextDecoder().decode(env.shared.at(-1)?.bytes ?? new Uint8Array())).toContain("request_id=");
   });
 
+  it("keeps an enabled biometric lock when font and privacy are saved", async () => {
+    const env = openEnv();
+    mustOk(env.controller.completeColdStart({ personalName: "个人账本", baseCurrency: "CNY", companyName: null, presetCodes: [] }));
+    mustOk(await env.controller.setBiometricEnabled(true));
+    mustOk(await env.controller.savePreferenceStatus({ fontPreference: "noto_sans_sc", privacyHidden: true }));
+    const status = await env.controller.readBiometricStatus();
+    mustOk(status);
+    expect(status.enabled).toBe(true);
+  });
+
+  it("exports a null-source reimbursement link with account and debit-credit columns", () => {
+    const env = openEnv();
+    const started = env.controller.completeColdStart({ personalName: "个人账本", baseCurrency: "CNY", companyName: "光束公司", presetCodes: [] });
+    mustOk(started);
+    if (started.companyId === null) {
+      throw new Error("公司账本没有创建");
+    }
+    mustOk(env.controller.requestSwitch(started.companyId));
+    expect(env.controller.confirmSwitch().ok).toBe(true);
+    const cash = env.controller.createAccountFromPicker({ name: "公司现金", last4: "", currency: "CNY", groupKind: "liquid", openingBalanceText: "0.00", includeInNetWorth: true, presetCode: null });
+    mustOk(cash);
+    env.live.db.runSync(
+      "INSERT INTO journal_entries (id, workspace_id, entry_kind, tx_date, accrual_period, description, source, approval_status, created_by, created_at, updated_at) VALUES ('link-null', ?, 'reimbursement_link', '2026-12-10', '2026-12', '空来源报销', NULL, 'posted', 'owner-1', ?, ?)",
+      started.companyId,
+      NOW,
+      NOW,
+    );
+    env.live.db.runSync(
+      "INSERT INTO journal_lines (id, entry_id, account_id, direction, amount_minor, currency, exchange_rate_e6, base_amount_minor) VALUES ('line-d', 'link-null', ?, 'debit', 100, 'CNY', 1000000, 100)",
+      cash.accountId,
+    );
+    env.live.db.runSync(
+      "INSERT INTO journal_lines (id, entry_id, account_id, direction, amount_minor, currency, exchange_rate_e6, base_amount_minor) VALUES ('line-c', 'link-null', ?, 'credit', 100, 'CNY', 1000000, 100)",
+      cash.accountId,
+    );
+    const packed = env.controller.exportAccountantPack();
+    mustOk(packed);
+    const unpacked = unpackZip(packed.bytes);
+    mustOk(unpacked);
+    const sheet = textOf(unpacked.value["ledger-2026-12.xlsx"] ?? new Uint8Array());
+    expect(sheet).toContain("流水明细");
+    expect(sheet).toContain(">账户<");
+    expect(sheet).toContain(">借/贷<");
+    expect(sheet).toContain(">借<");
+    expect(sheet).toContain(">贷<");
+    expect(sheet).toContain("公司现金");
+  });
+
   it("names only the open Inter faces", () => {
     const source = readFileSync(path.join(import.meta.dirname, "../src/ui/tokens/tokens.ts"), "utf8");
     expect(fontFamilyFor("system_inter")).toBe("Inter");

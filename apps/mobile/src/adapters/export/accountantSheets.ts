@@ -15,7 +15,7 @@ import {
   type Result,
 } from "@flowbook/core";
 import type { SqlExecutor } from "../sqlite/sqlDriver";
-import { integer, integerOrNull, rowObject, text, type SqlRow } from "../sqlite/sqlRows";
+import { integer, integerOrNull, rowObject, text, textOrNull, type SqlRow } from "../sqlite/sqlRows";
 import type { SheetSpec } from "./xlsxWriter";
 
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -54,6 +54,16 @@ function label(table: Record<string, string>, key: string): string {
   return table[key] ?? key;
 }
 
+function sideLabel(direction: string): string | null {
+  if (direction === "debit") {
+    return "借";
+  }
+  if (direction === "credit") {
+    return "贷";
+  }
+  return null;
+}
+
 function rateText(rate: number): string {
   const sign = rate < 0 ? "-" : "";
   const abs = rate < 0 ? -rate : rate;
@@ -67,20 +77,23 @@ function rowsOf(db: SqlExecutor, source: string, ...params: string[]): SqlRow[] 
 }
 
 function journalSheet(db: SqlExecutor, workspaceId: string, period: string, base: CurrencyCode): Result<SheetSpec, DomainError> {
-  const rows: string[][] = [["日期", "账期", "类型", "描述", "金额", "币种", "锁定汇率", "本位币金额", "审批状态"]];
-  const source = `SELECT e.tx_date, e.accrual_period, e.entry_kind, e.description, e.approval_status, l.amount_minor, l.currency, l.exchange_rate_e6, l.base_amount_minor
-    FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id
+  const rows: string[][] = [["日期", "账期", "类型", "描述", "账户", "借/贷", "金额", "币种", "锁定汇率", "本位币金额", "审批状态"]];
+  const source = `SELECT e.tx_date, e.accrual_period, e.entry_kind, e.description, e.approval_status, a.name AS account_name, l.direction, l.amount_minor, l.currency, l.exchange_rate_e6, l.base_amount_minor
+    FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id JOIN accounts a ON a.id = l.account_id
     WHERE e.workspace_id = ? AND e.accrual_period = ? ORDER BY e.tx_date, e.id, l.id`;
   for (const row of rowsOf(db, source, workspaceId, period)) {
     const currency = currencyOf(text(row, "currency"));
-    if (currency === null) {
-      return err(domainError("archive_rejected", "流水里有不支持的币种。"));
+    const side = sideLabel(text(row, "direction"));
+    if (currency === null || side === null) {
+      return err(domainError("archive_rejected", currency === null ? "流水里有不支持的币种。" : "流水里有无法识别的借贷方向。"));
     }
     rows.push([
       text(row, "tx_date"),
       text(row, "accrual_period"),
       label(KIND_LABEL, text(row, "entry_kind")),
       text(row, "description"),
+      text(row, "account_name"),
+      side,
       formatMinor(integer(row, "amount_minor"), currency),
       currency,
       rateText(integer(row, "exchange_rate_e6")),
@@ -195,7 +208,7 @@ function claimSheet(db: SqlExecutor, workspaceId: string, period: string): Resul
     if (currency === null) {
       return err(domainError("archive_rejected", "报销清单里有不支持的币种。"));
     }
-    const origin = text(row, "source");
+    const origin = textOrNull(row, "source") ?? "";
     const kind = text(row, "entry_kind");
     const from = origin === "personal_advance" ? "公私垫付" : origin === "flowclaim" ? "员工报销" : kind === "reimbursement_link" ? "报销关联" : origin;
     rows.push([from, text(row, "description"), formatMinor(integer(row, "amount_minor"), currency), label(APPROVAL_LABEL, text(row, "approval_status"))]);

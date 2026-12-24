@@ -41,7 +41,7 @@ flowchart TD
 Phase 4C 已重新生成 `apps/mobile/android`（`CI=1 npx expo prebuild --platform android`）。
 1. 打开 Android Studio → **Open** → 选择 **`D:\FlowBook\apps\mobile\android`**；
 2. 确认 Gradle JDK 指向 `D:\Andiord\jbr`，本地 `local.properties` 包含 `sdk.dir=D\:\\DevAndroidSdk`（该文件已在 `.gitignore` 中忽略）；
-3. 命令行编译 Debug APK：在该目录设置 `JAVA_HOME=D:\Andiord\jbr` 后执行 `.\gradlew.bat assembleDebug`。产物是 `app/build/outputs/apk/debug/app-debug.apk`，可用 Android Studio 或 `adb install` 装到真机。`*.apk`、`local.properties`、`cxx-staging/` 不进 Git。pnpm 的路径会超过 260 字符，SDK 自带 Ninja 1.10.2 编不过。本机已把 `D:\DevAndroidSdk\cmake\3.22.1\bin\ninja.exe` 换成官方 1.13.1，旧文件留在同目录 `ninja-1.10.2.exe`；
+3. 命令行编译 Debug APK：在该目录设置 `JAVA_HOME=D:\Andiord\jbr` 后执行 `.\gradlew.bat assembleDebug`。产物是 `app/build/outputs/apk/debug/app-debug.apk`。本地留存的安装包统一复制到 `D:\FlowBook\apk\FlowBook-debug.apk`（只留在本机，不入 Git）。根 `.gitignore` 同时忽略 `*.apk` 与 `/apk/`。`local.properties`、`cxx-staging/` 也不进 Git。pnpm 的路径会超过 260 字符，SDK 自带 Ninja 1.10.2 编不过。本机已把 `D:\DevAndroidSdk\cmake\3.22.1\bin\ninja.exe` 换成官方 1.13.1，旧文件留在同目录 `ninja-1.10.2.exe`；
 4. 后续编码分工：**Grok CLI** 在 `D:\FlowBook` 终端写 TypeScript / Expo 代码与单测，**Android Studio** 负责原生 Gradle 工程编译、模拟器/真机调试与装机。
 
 ## 常用命令
