@@ -4,6 +4,8 @@ import { createFxRateService } from "../adapters/fx/fxRateService";
 import { RollingFileLogger } from "../adapters/logging/rollingFileLogger";
 import { loadAiConfig } from "../adapters/secrets/aiConfigStore";
 import { createExpoSecretStore } from "../adapters/secrets/expoSecretStore";
+import { createExpoBiometric } from "../adapters/security/biometricLock";
+import { createExpoShareAndPick } from "../adapters/sharing/deviceShare";
 import { openExpoSqlExecutor } from "../adapters/sqlite/expoSqlDriver";
 import { openSqliteLedgerStore } from "../adapters/sqlite/sqliteLedgerStore";
 import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
@@ -99,6 +101,8 @@ export async function createAppGraph(): Promise<AppGraph> {
         filesRoot,
         secrets,
         openGateway: (config) => createOpenAiGateway({ chat: config.chat, vision: config.vision, logger }),
+        biometric: createExpoBiometric(),
+        share: createExpoShareAndPick(),
         openAt: (targetPath) => {
           const next = openExpoSqlExecutor(targetPath);
           try {

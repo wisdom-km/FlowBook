@@ -48,13 +48,22 @@ export const HIDDEN_AMOUNT = "****";
 export type FontPreference = "system_inter" | "noto_sans_sc";
 export const DEFAULT_FONT_PREFERENCE: FontPreference = "system_inter";
 
+export const OPEN_FONT = {
+  inter: "Inter",
+  interBold: "Inter-Bold",
+} as const;
+
 const FONT_FAMILY: Record<FontPreference, string | undefined> = {
-  system_inter: undefined,
+  system_inter: OPEN_FONT.inter,
   noto_sans_sc: undefined,
 };
 
 export function fontFamilyFor(preference: FontPreference): string | undefined {
   return FONT_FAMILY[preference];
+}
+
+export function moneyFontFamily(): string {
+  return OPEN_FONT.interBold;
 }
 
 export type WorkspaceKind = "personal" | "company";

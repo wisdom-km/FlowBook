@@ -38,11 +38,11 @@ AI 原生离线优先的个人与公司复式记账工作台。Android 首发（
 
 | 命令 | 作用 | 上次实测（日期 / 退出码） |
 | --- | --- | --- |
-| `pnpm install --frozen-lockfile` | 按锁文件安装依赖 | 2026-12-24 / 退出码 0（Windows，Node v24.13.0，pnpm 10.33.2；锁文件含 `fflate@0.8.4`、`expo-secure-store@58.0.4`、`zustand@5.1.1`、`lucide-react-native@1.96.0`、`react-native-svg@15.16.0`、`react-native-safe-area-context@5.11.1`、`expo-file-system@58.0.18`） |
-| `pnpm test` | 跑 `packages/core` 单测、`architecture.test.ts` 与 `apps/mobile` 契约（SQLite、导入、备份、日志、AI 网关、汇率、状态、核心 5 屏、日常 7 屏、工具与冷启动 6 屏） | 2026-12-24 / 退出码 0（38 test files，147 tests，0 skip；core 24/85，mobile 14/62）。Phase 4B-2 审查修复前曾为 37 files / 143 tests（mobile 13/58）。Phase 4B-1 审查修复后曾为 36 files / 137 tests（mobile 12/52）。Phase 4B-1 首交曾为 136 tests（mobile 12/51）。Phase 4A 审查修复后曾为 35 files / 131 tests（mobile 11/46）。Phase 4A 首交曾为 129 tests。Phase 3 曾为 34 files / 122 tests |
+| `pnpm install --frozen-lockfile` | 按锁文件安装依赖 | 2026-12-24 / 退出码 0（Already up to date）。锁文件新增 `expo-local-authentication@58.0.3`、`expo-sharing@58.0.25`、`expo-document-picker@58.0.5`、`expo-font@58.0.12`（均为 MIT） |
+| `pnpm test` | 跑 `packages/core` 单测、`architecture.test.ts` 与 `apps/mobile` 契约（SQLite、导入、备份、日志、AI 网关、汇率、状态、核心 5 屏、日常 7 屏、工具与冷启动 6 屏、会计包与生物识别） | 2026-12-24 / 退出码 0（39 test files，151 tests，0 skip；core 24/85，mobile 15/66）。Phase 4B-2 审查修复后曾为 38 files / 147 tests（mobile 14/62） |
 | `pnpm typecheck` | 全仓 TypeScript 严格类型检查 | 2026-12-24 / 退出码 0（含在同日 `check.ps1` 里） |
-| `.\scripts\check.ps1` | 一条命令跑全量门禁（类型+架构+core 单测+手机契约+空catch/密钥扫描） | 2026-12-24 / 退出码 0（38 test files，147 tests，0 skip；core 24/85，mobile 14/62）。Phase 4B-2 审查修复前曾为 37 files / 143 tests（mobile 13/58）。Phase 4B-1 审查修复后曾为 36 files / 137 tests（mobile 12/52）。Phase 4B-1 首交曾为 136 tests（mobile 12/51）。Phase 4A 审查修复后曾为 35 files / 131 tests。Phase 4A 首交曾为 129 tests。Phase 3 曾为 34 files / 122 tests，首提交曾为 116 tests。Phase 2B 同日曾为 30 files / 94 tests。同日 `apps/mobile/src/ui/tmpStyleBan.tsx` 色值门禁退出码 1（已删除）。2026-12-23 Phase 0 的 `apps/mobile/src/adapters/tmpUiImport.ts` 引用 ui 被拒，退出码 1（已删除）。同日 `packages/core/src/utils/tmp.ts` 故意违规退出码 1（已删除） |
-| Android Studio 打开 `apps/mobile/android` | 真机 Debug APK 构建与调试（JDK `D:\Andiord\jbr`，SDK `D:\DevAndroidSdk`） | 2026-12-23 / `.\gradlew.bat tasks` 退出码 0。Android Studio 界面与真机 APK 未核实 |
+| `.\scripts\check.ps1` | 一条命令跑全量门禁（类型+架构+core 单测+手机契约+空catch/密钥扫描） | 2026-12-24 / 退出码 0（39 test files，151 tests，0 skip；core 24/85，mobile 15/66）。Phase 4B-2 审查修复后曾为 38 files / 147 tests（mobile 14/62）。同日 `apps/mobile/src/ui/tmpStyleBan.tsx` 色值门禁退出码 1（已删除）。2026-12-23 Phase 0 的 `apps/mobile/src/adapters/tmpUiImport.ts` 引用 ui 被拒，退出码 1（已删除）。同日 `packages/core/src/utils/tmp.ts` 故意违规退出码 1（已删除） |
+| Android Studio 打开 `apps/mobile/android` | 真机 Debug APK 构建与调试（JDK `D:\Andiord\jbr`，SDK `D:\DevAndroidSdk`，Ninja 1.13.1） | 2026-12-24 / `.\gradlew.bat assembleDebug` 退出码 0。APK：`apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk`，170092056 字节。未装真机 |
 | `files/logs/flowbook-YYYY-MM-DD.log` | 手机端脱敏日志（留存 2 天，单日 512 KB 截尾，按 `request_id` 搜索） | 2026-12-24 / `ac16-rolling-logs.test.ts` 与设置页导出契约通过。真机导出未核实 |
 
 关键流程验收证据统一存放在 `docs/evidence/`。

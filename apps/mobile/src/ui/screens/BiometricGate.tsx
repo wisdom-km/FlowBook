@@ -1,0 +1,94 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
+import type { AppController } from "../../composition/appController";
+import { PrimaryButton } from "../components/FlowButtons";
+import { ScreenNotice } from "../components/ScreenNotice";
+import { color, typeRole } from "../tokens/tokens";
+
+interface BiometricGateProps {
+  readonly controller: AppController;
+  readonly children: ReactNode;
+}
+
+type Phase = "checking" | "open" | "locked" | "notice";
+
+export function BiometricGate(props: BiometricGateProps) {
+  const [phase, setPhase] = useState<Phase>("checking");
+  const [detail, setDetail] = useState("请验证指纹或面容后再查看账本。");
+  const [requestId, setRequestId] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    const refresh = () => {
+      void props.controller.readBiometricStatus().then((status) => {
+        if (!live) {
+          return;
+        }
+        if (!status.ok) {
+          setPhase("open");
+          return;
+        }
+        if (status.locked) {
+          setPhase("locked");
+          setDetail("请验证指纹或面容后再查看账本。");
+          return;
+        }
+        if (status.enabled && !status.available) {
+          setPhase("notice");
+          setDetail("这台设备没有可用的生物识别，账本没有锁死。");
+          return;
+        }
+        setPhase("open");
+      });
+    };
+    refresh();
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") {
+        props.controller.relockBiometric();
+        refresh();
+      }
+    });
+    return () => {
+      live = false;
+      sub.remove();
+    };
+  }, [props.controller]);
+  if (phase === "checking") {
+    return <View style={styles.fill}><ActivityIndicator color={color.ink} /></View>;
+  }
+  if (phase === "locked") {
+    return (
+      <View style={styles.fill}>
+        <Text style={styles.title}>账本已锁定</Text>
+        <Text style={styles.muted}>{detail}</Text>
+        <PrimaryButton
+          kind="personal"
+          label="验证并打开"
+          onPress={() => {
+            void props.controller.unlockBiometric().then((result) => {
+              if (!result.ok) {
+                setRequestId(result.requestId);
+                setDetail(result.message);
+                return;
+              }
+              setRequestId(undefined);
+              setPhase("open");
+            });
+          }}
+        />
+        {requestId !== undefined ? <ScreenNotice title="还没有解锁" detail={detail} requestId={requestId} /> : null}
+      </View>
+    );
+  }
+  return (
+    <View style={styles.fill}>
+      {phase === "notice" ? <ScreenNotice title="生物识别不可用" detail={detail} /> : null}
+      {props.children}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { backgroundColor: color.canvas, flex: 1, justifyContent: "center", padding: 16 },
+  title: { color: color.ink, fontSize: 22, fontWeight: typeRole.emphasis, textAlign: "center" },
+  muted: { color: color.inkMuted, marginVertical: 12, textAlign: "center" },
+});

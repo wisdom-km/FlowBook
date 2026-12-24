@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import * as Font from "expo-font";
 import { createAppGraph, type AppGraph } from "./src/composition/appGraph";
 import { AppErrorBoundary } from "./src/ui/AppErrorBoundary";
 import { FlowShell } from "./src/ui/screens/FlowShell";
@@ -23,23 +24,34 @@ function bootText(error: unknown): string {
   return "启动没有完成。";
 }
 
+function loadOpenFonts(): Promise<void> {
+  return Font.loadAsync({
+    Inter: require("./assets/fonts/Inter-Regular.ttf"),
+    "Inter-Bold": require("./assets/fonts/Inter-Bold.ttf"),
+  });
+}
+
 function Boot() {
   const [graph, setGraph] = useState<AppGraph | null>(null);
   const [bootId, setBootId] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    void createAppGraph().then(
-      (value) => {
-        if (live) {
-          setGraph(value);
-        }
-      },
-      (error: unknown) => {
-        if (live) {
-          setBootId(bootText(error));
-        }
-      },
-    );
+    void Promise.allSettled([loadOpenFonts(), createAppGraph()]).then((settled) => {
+      if (!live) {
+        return;
+      }
+      const fonts = settled[0];
+      const booted = settled[1];
+      if (booted === undefined || booted.status === "rejected") {
+        setBootId(bootText(booted?.status === "rejected" ? booted.reason : "启动没有完成。"));
+        return;
+      }
+      if (fonts?.status === "rejected") {
+        const name = fonts.reason instanceof Error ? fonts.reason.name : "Error";
+        booted.value.logger.warn("font_load_failed", `font_${Date.now()}`, "mobile.ui", { reason_code: name });
+      }
+      setGraph(booted.value);
+    });
     return () => {
       live = false;
     };

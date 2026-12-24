@@ -21,5 +21,21 @@ allprojects {
   }
 }
 
+// pnpm's isolated path plus CMake's staging dir reaches 259 characters on Windows.
+// Ninja then rewrites build.ninja forever. Register before Expo evaluates subprojects.
+def cxxRoot = new File(rootDir, "cxx-staging")
+subprojects { sub ->
+  sub.afterEvaluate {
+    def android = sub.extensions.findByName("android")
+    if (android == null || !android.hasProperty("externalNativeBuild")) {
+      return
+    }
+    def cmake = android.externalNativeBuild.cmake
+    if (cmake != null && cmake.path != null) {
+      cmake.buildStagingDirectory = new File(cxxRoot, sub.name)
+    }
+  }
+}
+
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"

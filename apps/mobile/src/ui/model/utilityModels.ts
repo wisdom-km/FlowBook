@@ -153,3 +153,26 @@ export interface LogView {
   readonly requestId: string;
   readonly text: string;
 }
+
+export interface PackView {
+  readonly ok: true;
+  readonly requestId: string;
+  readonly message: string;
+  readonly filename: string;
+  readonly bytes: Uint8Array;
+  readonly entries: number;
+}
+
+export interface BiometricStatus {
+  readonly ok: true;
+  readonly enabled: boolean;
+  readonly available: boolean;
+  readonly locked: boolean;
+}
+
+export interface BillPickView {
+  readonly ok: true;
+  readonly requestId: string;
+  readonly csvText: string | null;
+  readonly xlsxBytes: Uint8Array | null;
+}

@@ -1,6 +1,6 @@
 import { StyleSheet, Text } from "react-native";
 import type { CurrencyCode } from "@flowbook/core";
-import { color, moneyLabel, tabularNums, typeRole } from "../tokens/tokens";
+import { color, moneyFontFamily, moneyLabel, tabularNums, typeRole } from "../tokens/tokens";
 
 type MoneySize = "hero" | "section" | "body";
 
@@ -20,7 +20,7 @@ export function MoneyText(props: MoneyTextProps) {
     <Text
       style={[
         styles.money,
-        { color: props.toneColor ?? color.ink, fontSize: FONT_SIZE[size], textAlign: size === "hero" ? "center" : "right" },
+        { color: props.toneColor ?? color.ink, fontFamily: moneyFontFamily(), fontSize: FONT_SIZE[size], textAlign: size === "hero" ? "center" : "right" },
       ]}
     >
       {moneyLabel(props.amountMinor, props.currency, props.hidden)}

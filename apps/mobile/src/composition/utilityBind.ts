@@ -13,6 +13,18 @@ import {
   type ImportRequest,
   type StagedFiles,
 } from "./toolOps";
+import { exportAccountantPack, shareAccountantPack } from "./accountantOps";
+import {
+  importClaimFromFile,
+  pickBillFile,
+  readBiometricStatus,
+  restoreBackupFromFile,
+  setBiometricEnabled,
+  shareBackupFile,
+  shareCalendarFile,
+  shareLogFile,
+  unlockBiometric,
+} from "./deviceAccessOps";
 import {
   exportBackup,
   exportLogs,
@@ -29,6 +41,7 @@ export function bindUtility(host: UtilityHost) {
   const staged: StagedFiles = { importBytes: null };
   let backupBytes: Uint8Array | null = null;
   let claimBytes: Uint8Array | null = null;
+  let biometricUnlocked = false;
   return {
     workspaceCount(): number {
       return host.workspaces().length;
@@ -114,6 +127,46 @@ export function bindUtility(host: UtilityHost) {
     },
     exportLogs() {
       return exportLogs(host);
+    },
+    exportAccountantPack(period?: string) {
+      return exportAccountantPack(host, period);
+    },
+    shareAccountantPack(period?: string) {
+      return shareAccountantPack(host, period);
+    },
+    shareCalendarFile(months: 1 | 3) {
+      return shareCalendarFile(host, months);
+    },
+    pickBillFile() {
+      return pickBillFile(host);
+    },
+    readBiometricStatus() {
+      return readBiometricStatus(host, biometricUnlocked);
+    },
+    setBiometricEnabled(enabled: boolean) {
+      return setBiometricEnabled(host, enabled, (value) => {
+        biometricUnlocked = value;
+      });
+    },
+    relockBiometric(): void {
+      biometricUnlocked = false;
+    },
+    unlockBiometric() {
+      return unlockBiometric(host, (value) => {
+        biometricUnlocked = value;
+      });
+    },
+    shareBackupFile() {
+      return shareBackupFile(host);
+    },
+    restoreBackupFromFile() {
+      return restoreBackupFromFile(host);
+    },
+    importClaimFromFile() {
+      return importClaimFromFile(host);
+    },
+    shareLogFile() {
+      return shareLogFile(host);
     },
   };
 }

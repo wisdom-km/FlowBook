@@ -1,5 +1,7 @@
 import type { ActorContext, AiDualModelConfig, AiGatewayPort, AppLogger, FxRatePort, SecretStorePort } from "@flowbook/core";
 import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
+import type { BiometricPort } from "../adapters/security/biometricLock";
+import type { ShareAndPickPort } from "../adapters/sharing/deviceShare";
 import type { FileSystemPort } from "../adapters/storage/fileSystemPort";
 import type { AppLedger, ChatPort } from "./appLedger";
 
@@ -17,6 +19,8 @@ export interface DevicePorts {
   readonly secrets: SecretStorePort;
   readonly openGateway: (config: AiDualModelConfig) => AiGatewayPort;
   readonly openAt: (dbPath: string) => OpenedDatabase;
+  readonly biometric?: BiometricPort;
+  readonly share?: ShareAndPickPort;
 }
 
 export interface AppControllerDeps {

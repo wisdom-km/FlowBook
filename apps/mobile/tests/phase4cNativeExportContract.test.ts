@@ -1,0 +1,292 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { REASON, domainError, err, type ActorContext, type AiGatewayPort, type AppLogger, type FlowclaimBill, type LogFields, type SecretStorePort } from "@flowbook/core";
+import { afterEach, describe, expect, it } from "vitest";
+import { exportFlowclaim } from "../src/adapters/backup/flowclaimArchive";
+import { decodeText, unpackZip } from "../src/adapters/backup/zipArchive";
+import { writeXlsx } from "../src/adapters/export/xlsxWriter";
+import type { BiometricPort } from "../src/adapters/security/biometricLock";
+import type { ShareAndPickPort } from "../src/adapters/sharing/deviceShare";
+import { joinPath } from "../src/adapters/storage/pathJoin";
+import type { FileSystemPort } from "../src/adapters/storage/fileSystemPort";
+import type { SqlExecutor } from "../src/adapters/sqlite/sqlDriver";
+import { openSqliteLedgerStore, type SqliteLedgerStore } from "../src/adapters/sqlite/sqliteLedgerStore";
+import { createAppController, type AppController } from "../src/composition/appController";
+import { createChatWorkspaceStore } from "../src/state/chatWorkspaceStore";
+import { fontFamilyFor, moneyFontFamily } from "../src/ui/tokens/tokens";
+import { nodeFileSystem } from "./nodeFileSystem";
+import { openNodeSqlExecutor } from "./nodeSqlExecutor";
+
+const NOW = "2026-12-10T08:00:00.000Z";
+const PDF = new TextEncoder().encode("%PDF-1.4\nFLOWBOOK-PDF-MARKER\n");
+const PERSONAL = "个人机密午餐";
+const COMPANY = "公司午餐";
+const gateway: AiGatewayPort = {
+  async streamChat() { return err(domainError(REASON.gatewayFailed, "离线")); },
+  async extractVision() { return err(domainError(REASON.gatewayFailed, "离线")); },
+};
+interface Live { store: SqliteLedgerStore; db: SqlExecutor }
+interface SharedFile { filename: string; mimeType: string; bytes: Uint8Array }
+interface Env {
+  readonly dir: string;
+  readonly fs: FileSystemPort;
+  readonly filesRoot: string;
+  readonly dbPath: string;
+  readonly actor: ActorContext;
+  readonly controller: AppController;
+  readonly events: { event: string; fields?: LogFields }[];
+  readonly live: Live;
+  readonly shared: SharedFile[];
+  readonly queue: Uint8Array[];
+  readonly bio: { available: boolean; pass: boolean };
+}
+const opened: Env[] = [];
+
+function mustOk<T extends { ok: boolean }>(value: T): asserts value is T & { ok: true } {
+  if (!value.ok) {
+    throw new Error("message" in value && typeof value.message === "string" ? value.message : "失败");
+  }
+}
+
+function count(env: Env): number {
+  const row = env.live.db.getFirstSync("SELECT COUNT(*) AS n FROM journal_entries");
+  const value = typeof row === "object" && row !== null && "n" in row ? row.n : null;
+  if (typeof value === "number" || typeof value === "bigint") {
+    return Number(value);
+  }
+  throw new Error("分录计数失败");
+}
+
+function openEnv(): Env {
+  const dir = mkdtempSync(path.join(tmpdir(), "flowbook-4c-"));
+  const dbPath = path.join(dir, "ledger.db");
+  const filesRoot = path.join(dir, "files");
+  const fs = nodeFileSystem();
+  const db = openNodeSqlExecutor(dbPath);
+  const live: Live = { store: openSqliteLedgerStore(db), db };
+  const actor: ActorContext = { userId: "owner-1", role: "owner", authorizedWorkspaceIds: [] };
+  const events: Env["events"] = [];
+  const shared: SharedFile[] = [];
+  const queue: Uint8Array[] = [];
+  const bio = { available: true, pass: true };
+  const secrets: SecretStorePort = { async getSecret() { return null; }, async setSecret() { return undefined; }, async deleteSecret() { return undefined; } };
+  let seq = 0;
+  const logger: AppLogger & { exportMergedLogs(id: string): Promise<string> } = {
+    info: (event, _requestId, _module, fields) => { events.push({ event, ...(fields === undefined ? {} : { fields }) }); },
+    warn: (event, _requestId, _module, fields) => { events.push({ event, ...(fields === undefined ? {} : { fields }) }); },
+    error: (event, _requestId, _module, fields) => { events.push({ event, ...(fields === undefined ? {} : { fields }) }); },
+    async exportMergedLogs(id: string) { return `request_id=${id}`; },
+  };
+  const biometric: BiometricPort = {
+    async isAvailable() { return bio.available; },
+    async authenticate() { return bio.pass; },
+  };
+  const share: ShareAndPickPort = {
+    async shareBytes(filename, mimeType, bytes) { shared.push({ filename, mimeType, bytes }); },
+    async pickFileBytes() { return queue.shift() ?? null; },
+  };
+  const controller = createAppController({
+    store: live.store, logger, gateway: null, fx: null, chat: createChatWorkspaceStore(), actor,
+    now: () => NOW, requestId: () => `req_${++seq}`, entryId: () => `id_${++seq}`,
+    device: {
+      fs, db, dbPath, filesRoot, secrets, openGateway: () => gateway, biometric, share,
+      openAt: (target) => {
+        const nextDb = openNodeSqlExecutor(target);
+        try {
+          const store = openSqliteLedgerStore(nextDb);
+          if (target === dbPath) {
+            live.store = store;
+            live.db = nextDb;
+          }
+          return { store, db: nextDb, close: () => store.close() };
+        } catch (error) {
+          nextDb.closeSync();
+          throw error;
+        }
+      },
+    },
+  });
+  const env = { dir, fs, filesRoot, dbPath, actor, controller, events, live, shared, queue, bio };
+  opened.push(env);
+  return env;
+}
+
+function textOf(bytes: Uint8Array): string {
+  const unpacked = unpackZip(bytes);
+  if (!unpacked.ok) {
+    throw new Error(unpacked.error.message);
+  }
+  return Object.entries(unpacked.value).filter(([name]) => name.endsWith(".xml") || name.endsWith(".json")).map(([, value]) => decodeText(value)).join("\n");
+}
+
+afterEach(() => {
+  for (const env of opened) {
+    env.live.store.close();
+    rmSync(env.dir, { recursive: true, force: true });
+  }
+  opened.length = 0;
+});
+
+describe("phase 4c native export", () => {
+  it("packs only the company book into a four-sheet workbook and original pdf", () => {
+    const env = openEnv();
+    const started = env.controller.completeColdStart({ personalName: "个人账本", baseCurrency: "CNY", companyName: "光束公司", presetCodes: ["wechat-balance"] });
+    mustOk(started);
+    if (started.companyId === null) {
+      throw new Error("公司账本没有创建");
+    }
+    expect(env.controller.postManual({ amountMinor: 500, description: PERSONAL, txDate: "2026-12-10" }).posted).toBe(true);
+    const personalEntry = env.live.db.getFirstSync("SELECT id FROM journal_entries WHERE description = ?", PERSONAL);
+    const personalId = typeof personalEntry === "object" && personalEntry !== null && "id" in personalEntry ? String(personalEntry.id) : "";
+    env.live.db.runSync("INSERT INTO attachments (id, entry_id, workspace_id, rel_path, doc_type, verified) VALUES ('att-p', ?, ?, 'personal/note.pdf', 'receipt', 0)", personalId, started.personalId);
+    env.fs.writeBytes(joinPath(env.filesRoot, "personal/note.pdf"), PDF);
+    env.fs.writeBytes(joinPath(env.filesRoot, "sessions.json"), new TextEncoder().encode("{\"sessions\":[]}"));
+    env.fs.writeBytes(joinPath(env.filesRoot, "logs/secret.txt"), new TextEncoder().encode("secret"));
+    env.fs.writeBytes(joinPath(env.filesRoot, "secrets.json"), new TextEncoder().encode("{\"apiKey\":\"fixture-not-a-secret\"}"));
+    const denied = env.controller.exportAccountantPack();
+    expect(denied.ok).toBe(false);
+    mustOk(env.controller.requestSwitch(started.companyId));
+    expect(env.controller.confirmSwitch().ok).toBe(true);
+    const granted = [...env.actor.authorizedWorkspaceIds];
+    (env.actor.authorizedWorkspaceIds as string[]).splice(0, granted.length);
+    expect(env.controller.exportAccountantPack().ok).toBe(false);
+    for (const id of granted) {
+      (env.actor.authorizedWorkspaceIds as string[]).push(id);
+    }
+    mustOk(env.controller.createAccountFromPicker({ name: "公司现金", last4: "", currency: "CNY", groupKind: "liquid", openingBalanceText: "0.00", includeInNetWorth: true, presetCode: null }));
+    mustOk(env.controller.createAccountFromPicker({ name: "客户应收", last4: "", currency: "CNY", groupKind: "receivable", openingBalanceText: "88.00", includeInNetWorth: true, presetCode: null }));
+    expect(env.controller.postManual({ amountMinor: 1234, description: COMPANY, txDate: "2026-12-10" }).posted).toBe(true);
+    const companyEntry = env.live.db.getFirstSync("SELECT id FROM journal_entries WHERE description = ?", COMPANY);
+    const companyId = typeof companyEntry === "object" && companyEntry !== null && "id" in companyEntry ? String(companyEntry.id) : "";
+    env.live.db.runSync("INSERT INTO projects (id, workspace_id, name, archived_at) VALUES ('proj-1', ?, '门店', NULL)", started.companyId);
+    env.live.db.runSync("UPDATE journal_entries SET project_id = 'proj-1', source = 'personal_advance' WHERE id = ?", companyId);
+    env.live.db.runSync("INSERT INTO attachments (id, entry_id, workspace_id, rel_path, doc_type, verified) VALUES ('att-c', ?, ?, 'company/invoice.pdf', 'receipt', 0)", companyId, started.companyId);
+    env.fs.writeBytes(joinPath(env.filesRoot, "company/invoice.pdf"), PDF);
+    const packed = env.controller.exportAccountantPack();
+    mustOk(packed);
+    expect(packed.filename).toBe("FlowBook-Accountant-光束公司-2026-12.zip");
+    expect([...packed.bytes.slice(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    expect(packed.entries).toBe(3);
+    const unpacked = unpackZip(packed.bytes);
+    mustOk(unpacked);
+    const names = Object.keys(unpacked.value);
+    expect(names).toEqual(expect.arrayContaining(["ledger-2026-12.xlsx", "manifest.json", "company/invoice.pdf"]));
+    expect(names.some((name) => name.includes("sessions.json") || name.includes("logs/") || name.includes("secrets") || name.includes("personal/"))).toBe(false);
+    expect(unpacked.value["company/invoice.pdf"]).toEqual(PDF);
+    expect(packed.bytes.includes(PDF[0] ?? 0)).toBe(true);
+    const marker = new TextEncoder().encode("FLOWBOOK-PDF-MARKER");
+    expect(packed.bytes.join(",").includes(marker.join(","))).toBe(true);
+    const sheet = textOf(unpacked.value["ledger-2026-12.xlsx"] ?? new Uint8Array());
+    for (const title of ["流水明细", "应收应付", "项目毛利", "报销清单"]) {
+      expect(sheet).toContain(title);
+    }
+    expect(sheet).toContain("CNY 12.34");
+    expect(sheet).toContain("CNY 88.00");
+    expect(sheet).toContain("公私垫付");
+    expect(sheet).toContain("门店");
+    expect(sheet).not.toContain(PERSONAL);
+    const manifest = textOf(packed.bytes);
+    expect(manifest).toContain("accountant_pack");
+    expect(manifest).not.toContain(PERSONAL);
+    const logged = env.events.find((item) => item.event === "backup_exported" && item.fields?.kind === "accountant_pack");
+    expect(logged?.fields?.entries).toBe(3);
+    expect(JSON.stringify(logged)).not.toContain("12.34");
+    expect(JSON.stringify(logged)).not.toContain(COMPANY);
+  });
+
+  it("persists the biometric switch and refuses to lock a device without hardware", async () => {
+    const env = openEnv();
+    mustOk(env.controller.completeColdStart({ personalName: "个人账本", baseCurrency: "CNY", companyName: null, presetCodes: [] }));
+    env.bio.available = false;
+    const refused = await env.controller.setBiometricEnabled(true);
+    expect(refused.ok).toBe(false);
+    let status = await env.controller.readBiometricStatus();
+    mustOk(status);
+    expect(status.enabled).toBe(false);
+    expect(status.locked).toBe(false);
+    env.bio.available = true;
+    env.bio.pass = false;
+    expect((await env.controller.setBiometricEnabled(true)).ok).toBe(false);
+    env.bio.pass = true;
+    mustOk(await env.controller.setBiometricEnabled(true));
+    env.controller.relockBiometric();
+    status = await env.controller.readBiometricStatus();
+    mustOk(status);
+    expect(status.locked).toBe(true);
+    env.bio.pass = false;
+    expect((await env.controller.unlockBiometric()).ok).toBe(false);
+    status = await env.controller.readBiometricStatus();
+    mustOk(status);
+    expect(status.locked).toBe(true);
+    env.bio.pass = true;
+    mustOk(await env.controller.unlockBiometric());
+    status = await env.controller.readBiometricStatus();
+    mustOk(status);
+    expect(status.locked).toBe(false);
+    mustOk(await env.controller.setBiometricEnabled(false));
+    const prefs = env.fs.readBytes(joinPath(env.filesRoot, "preferences.json"));
+    expect(new TextDecoder().decode(prefs ?? new Uint8Array())).toContain("\"biometricLock\":false");
+    const saved = env.events.filter((item) => item.event === "settings_saved").map((item) => item.fields?.biometric_lock);
+    expect(saved).toEqual([true, false]);
+  });
+
+  it("shares an ics file and imports a picked csv, xlsx, flowbook, and flowclaim", async () => {
+    const env = openEnv();
+    const started = env.controller.completeColdStart({ personalName: "个人账本", baseCurrency: "CNY", companyName: "光束公司", presetCodes: ["wechat-balance"] });
+    mustOk(started);
+    if (started.companyId === null) {
+      throw new Error("公司账本没有创建");
+    }
+    mustOk(await env.controller.shareCalendarFile(1));
+    expect(env.shared[0]?.filename).toBe("flowbook-1m.ics");
+    expect(new TextDecoder().decode(env.shared[0]?.bytes ?? new Uint8Array())).toContain("BEGIN:VCALENDAR");
+    const funding = env.controller.accountChoices().find((item) => item.name === "微信零钱")?.id ?? "";
+    const header = "交易时间,交易类型,交易对方,商品,收/支,金额(元),当前状态,交易单号";
+    env.queue.push(new TextEncoder().encode(`${header}\n2026-12-10 10:00:00,商户消费,商户哨兵,午餐,支出,20.00,支付成功,WX100`));
+    const csv = await env.controller.pickBillFile();
+    mustOk(csv);
+    const csvPreview = env.controller.previewImport({ csvText: csv.csvText ?? "", fundingAccountId: funding });
+    mustOk(csvPreview);
+    expect(csvPreview.added).toBe(1);
+    env.queue.push(writeXlsx([{ name: "账单", rows: [header.split(","), ["2026-12-10 11:00:00", "商户消费", "商户哨兵", "晚餐", "支出", "8.00", "支付成功", "WX101"]] }]));
+    const xlsx = await env.controller.pickBillFile();
+    mustOk(xlsx);
+    const xlsxPreview = env.controller.previewImport({ fundingAccountId: funding, ...(xlsx.xlsxBytes === null ? {} : { xlsxBytes: xlsx.xlsxBytes }) });
+    mustOk(xlsxPreview);
+    expect(xlsxPreview.added).toBe(1);
+    const before = count(env);
+    const backup = env.controller.exportBackup();
+    mustOk(backup);
+    expect(env.controller.postManual({ amountMinor: 100, description: "临时", txDate: "2026-12-10" }).posted).toBe(true);
+    env.queue.push(backup.bytes);
+    mustOk(await env.controller.restoreBackupFromFile());
+    expect(count(env)).toBe(before);
+    mustOk(env.controller.requestSwitch(started.companyId));
+    expect(env.controller.confirmSwitch().ok).toBe(true);
+    const cash = env.controller.createAccountFromPicker({ name: "公司现金", last4: "", currency: "CNY", groupKind: "liquid", openingBalanceText: "0", includeInNetWorth: true, presetCode: null });
+    mustOk(cash);
+    const spend = env.controller.accountChoices().find((item) => item.name === "日常支出")?.id ?? "";
+    const bill: FlowclaimBill = { id: "claim-1", txDate: "2026-12-10", description: "报销哨兵", amountMinor: 100, currency: "CNY", debitAccountId: spend, creditAccountId: cash.accountId, attachmentRelPaths: [] };
+    const claim = exportFlowclaim({ fs: env.fs, filesRoot: env.filesRoot, bills: [bill], nowIso: NOW, requestId: "req-claim", logger: env.controller ? { info() { return undefined; }, warn() { return undefined; }, error() { return undefined; } } : gateway as never });
+    mustOk(claim);
+    env.queue.push(claim.value);
+    mustOk(await env.controller.importClaimFromFile());
+    const entries = env.live.store.listEntries(env.actor, started.companyId);
+    mustOk(entries);
+    expect(entries.value.some((entry) => entry.approvalStatus === "pending" && entry.source === "flowclaim")).toBe(true);
+    mustOk(await env.controller.shareLogFile());
+    expect(env.shared.at(-1)?.filename).toBe("flowbook-logs.txt");
+    expect(new TextDecoder().decode(env.shared.at(-1)?.bytes ?? new Uint8Array())).toContain("request_id=");
+  });
+
+  it("names only the open Inter faces", () => {
+    const source = readFileSync(path.join(import.meta.dirname, "../src/ui/tokens/tokens.ts"), "utf8");
+    expect(fontFamilyFor("system_inter")).toBe("Inter");
+    expect(moneyFontFamily()).toBe("Inter-Bold");
+    expect(fontFamilyFor("noto_sans_sc")).toBeUndefined();
+    for (const banned of ["PingFang", "苹方", "San Francisco", "MiSans", "SF Pro"]) {
+      expect(source.includes(banned)).toBe(false);
+    }
+  });
+});

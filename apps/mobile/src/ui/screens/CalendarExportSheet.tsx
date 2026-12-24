@@ -47,6 +47,18 @@ export function CalendarExportSheet(props: CalendarExportSheetProps) {
       <Pressable accessibilityRole="button" onPress={() => run("ics")} style={styles.hit}>
         <Text style={styles.name}>生成标准 .ics 日历文件</Text>
       </Pressable>
+      <Pressable accessibilityRole="button" onPress={() => {
+        void props.controller.shareCalendarFile(months).then((shared) => {
+          if (!shared.ok) {
+            setFailure(shared);
+            return;
+          }
+          setFailure(null);
+          setText(shared.message);
+        });
+      }} style={styles.hit}>
+        <Text style={styles.name}>分享 .ics 文件</Text>
+      </Pressable>
       {failure !== null ? <ScreenNotice title="日历没有导出" detail={failure.message} requestId={failure.requestId} /> : null}
       {count === 0 ? <ScreenNotice title="这个范围没有日程" detail="可以换一个月，或先添加订阅。" /> : null}
       {text.length > 0 ? (

@@ -29,12 +29,13 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
   const [visionOn, setVisionOn] = useState(false);
   const [font, setFont] = useState<FontPreference>("system_inter");
   const [privacy, setPrivacy] = useState(false);
+  const [biometric, setBiometric] = useState(false);
   const [logs, setLogs] = useState("");
   const [logId, setLogId] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    void Promise.all([props.controller.readDualModel(), props.controller.readPreferenceStatus()]).then(([ai, pref]) => {
+    void Promise.all([props.controller.readDualModel(), props.controller.readPreferenceStatus(), props.controller.readBiometricStatus()]).then(([ai, pref, lock]) => {
       if (!live) {
         return;
       }
@@ -54,6 +55,9 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
       } else {
         setFont(pref.fontPreference);
         setPrivacy(pref.privacyHidden);
+      }
+      if (lock.ok) {
+        setBiometric(lock.enabled);
       }
     });
     return () => {
@@ -114,8 +118,22 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
         </View>
         <ListRow onPress={() => setFont("system_inter")}><Text style={styles.name}>{font === "system_inter" ? "已选" : "选用"} 系统默认 + Inter 金融数字</Text></ListRow>
         <ListRow onPress={() => setFont("noto_sans_sc")}><Text style={styles.name}>{font === "noto_sans_sc" ? "已选" : "选用"} 思源黑体 Noto Sans SC</Text></ListRow>
-        <ListRow><Text style={styles.name}>生物识别锁</Text><Text style={styles.muted}>Phase 4C 接入真机生物识别</Text></ListRow>
-        <ListRow last><Text style={styles.name}>系统分享</Text><Text style={styles.muted}>Phase 4C 接入系统分享</Text></ListRow>
+        <View style={styles.switchRow}>
+          <Text style={styles.name}>生物识别锁</Text>
+          <Switch value={biometric} onValueChange={(value) => {
+            void props.controller.setBiometricEnabled(value).then((saved) => {
+              if (!saved.ok) {
+                setNotice(null);
+                setFailure(saved);
+                setBiometric(false);
+                return;
+              }
+              setFailure(null);
+              setBiometric(value);
+              setNotice(saved.message);
+            });
+          }} trackColor={{ false: color.border, true: theme.primary }} />
+        </View>
         <PrimaryButton
           kind="personal"
           label="保存偏好"
@@ -129,24 +147,21 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
       <Text style={styles.section}>备份与报销包</Text>
       <GroupedCard>
         <ListRow onPress={() => {
-          const packed = props.controller.exportBackup();
-          markSaved(setFailure, setNotice, packed, "已导出备份。");
-        }}><Text style={styles.name}>导出 .flowbook 瘦身备份</Text></ListRow>
+          void props.controller.shareBackupFile().then((saved) => {
+            markSaved(setFailure, setNotice, saved, "已导出并分享备份。");
+          });
+        }}><Text style={styles.name}>导出并分享 .flowbook</Text></ListRow>
         <ListRow onPress={() => {
-          const bytes = props.controller.stagedBackupBytes();
-          if (bytes === null) {
-            setNotice(null);
-            setFailure(props.controller.localFailure("还没有可读的备份字节。"));
-            return;
-          }
-          const restored = props.controller.restoreBackup(bytes);
-          markSaved(setFailure, setNotice, restored, "已按备份恢复账本。");
-        }}><Text style={styles.name}>按魔数恢复 .flowbook</Text></ListRow>
+          void props.controller.restoreBackupFromFile().then((saved) => {
+            markSaved(setFailure, setNotice, saved, "已按备份恢复账本。");
+          });
+        }}><Text style={styles.name}>从文件恢复 .flowbook</Text></ListRow>
         {props.controller.currentWorkspace()?.type === "company" ? (
           <ListRow onPress={() => {
-            const imported = props.controller.importStagedClaim();
-            markSaved(setFailure, setNotice, imported, "已导入报销包，等待审核。");
-          }}><Text style={styles.name}>导入 .flowclaim</Text></ListRow>
+            void props.controller.importClaimFromFile().then((saved) => {
+              markSaved(setFailure, setNotice, saved, "已导入报销包，等待审核。");
+            });
+          }}><Text style={styles.name}>从文件导入 .flowclaim</Text></ListRow>
         ) : null}
         <ListRow onPress={props.onOpenImport}><Text style={styles.name}>账单导入</Text></ListRow>
         <ListRow last onPress={props.onOpenCompany}><Text style={styles.name}>添加公司账本</Text></ListRow>
@@ -156,15 +171,22 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
         <Text style={styles.muted}>最近 2 天脱敏日志。不含密钥、金额、卡号或正文。</Text>
         <PrimaryButton
           kind="personal"
-          label="查看并导出日志"
+          label="分享诊断日志"
           onPress={() => {
-            void props.controller.exportLogs().then((exported) => {
+            void props.controller.shareLogFile().then((exported) => {
               if (!exported.ok) {
+                setNotice(null);
                 setFailure(exported);
                 return;
               }
-              setLogs(exported.text);
+              setFailure(null);
+              setNotice(exported.message);
               setLogId(exported.requestId);
+              void props.controller.exportLogs().then((shown) => {
+                if (shown.ok) {
+                  setLogs(shown.text);
+                }
+              });
             });
           }}
         />
