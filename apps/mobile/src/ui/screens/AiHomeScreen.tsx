@@ -11,6 +11,8 @@ interface AiHomeScreenProps {
   readonly onOpenSwitch: () => void;
   readonly onOpenManual: () => void;
   readonly onOpenCard: (cardId: string) => void;
+  readonly onOpenSettings: () => void;
+  readonly onOpenBatch: () => void;
   readonly onChange: () => void;
 }
 
@@ -36,7 +38,9 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   return (
     <View style={styles.screen}>
       <View style={styles.top}>
-        <View style={styles.side} />
+        <Pressable accessibilityRole="button" accessibilityLabel="设置" onPress={props.onOpenSettings} style={styles.left}>
+          <Text style={[styles.manualText, { color: theme.primary }]}>设置</Text>
+        </Pressable>
         <WorkspacePill kind={kind} name={workspace?.name ?? "还没有账本"} onPress={props.onOpenSwitch} />
         <Pressable accessibilityRole="button" accessibilityLabel="手动记一笔" onPress={props.onOpenManual} style={styles.manual}>
           <Text style={[styles.manualText, { color: theme.primary }]}>手动记一笔</Text>
@@ -49,6 +53,11 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
             : `待审 ${strip.reviewCount}  待确认 ${strip.confirmCount}  临期 ${strip.dueCount}`}
         </Text>
       </Pressable>
+      {strip.confirmCount > 0 ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="批量确认" onPress={props.onOpenBatch} style={styles.strip}>
+          <Text style={[styles.stripText, { color: theme.primary }]}>批量确认</Text>
+        </Pressable>
+      ) : null}
       {!props.controller.aiAvailable() ? (
         <Text style={styles.degrade}>还没有配置对话模型，或当前离线。请用右上角「手动记一笔」。</Text>
       ) : null}
@@ -125,7 +134,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
 const styles = StyleSheet.create({
   screen: { backgroundColor: color.canvas, flex: 1 },
   top: { alignItems: "center", flexDirection: "row", paddingHorizontal: 12, paddingTop: 8 },
-  side: { width: 88 },
+  left: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET, width: 88 },
   manual: { alignItems: "flex-end", minHeight: MIN_TOUCH_TARGET, justifyContent: "center", width: 88 },
   manualText: { fontWeight: typeRole.emphasis },
   strip: { minHeight: MIN_TOUCH_TARGET, justifyContent: "center", paddingHorizontal: 16 },

@@ -10,7 +10,7 @@ import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
 import { createChatWorkspaceStore } from "../state/chatWorkspaceStore";
 import { gatewayOrNull } from "./aiAvailability";
 import { createAppController, type AppController } from "./appController";
-import { createDeviceFilePort, deviceLogsDir } from "./deviceFilePort";
+import { createDeviceFilePort, deviceDatabasePath, deviceFilesRoot, deviceLogsDir } from "./deviceFilePort";
 import { createIdGenerator } from "./idGenerator";
 
 export interface AppGraph {
@@ -59,14 +59,18 @@ export async function createAppGraph(): Promise<AppGraph> {
   const nextRequestId = createIdGenerator("req", () => Date.now());
   const nextEntryId = createIdGenerator("ent", () => Date.now());
   const requestId = nextRequestId();
+  const fs = createDeviceFilePort();
   const logger = new RollingFileLogger({
-    fs: createDeviceFilePort(),
+    fs,
     logsDir: deviceLogsDir(),
     now: () => new Date(),
   });
   try {
     const db = openExpoSqlExecutor("flowbook.db");
     const store = openSqliteLedgerStore(db);
+    const dbPath = deviceDatabasePath("flowbook.db");
+    const filesRoot = deviceFilesRoot();
+    const secrets = createExpoSecretStore();
     const actor: ActorContext = {
       userId: "device-owner",
       role: "owner",
@@ -88,6 +92,24 @@ export async function createAppGraph(): Promise<AppGraph> {
       now: () => new Date().toISOString(),
       requestId: nextRequestId,
       entryId: nextEntryId,
+      device: {
+        fs,
+        db,
+        dbPath,
+        filesRoot,
+        secrets,
+        openGateway: (config) => createOpenAiGateway({ chat: config.chat, vision: config.vision, logger }),
+        openAt: (targetPath) => {
+          const next = openExpoSqlExecutor(targetPath);
+          try {
+            const reopened = openSqliteLedgerStore(next);
+            return { store: reopened, db: next, close: () => reopened.close() };
+          } catch (error) {
+            next.closeSync();
+            throw error;
+          }
+        },
+      },
     });
     return { controller, logger };
   } catch (error) {

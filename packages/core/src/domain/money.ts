@@ -10,6 +10,8 @@ const SCALE_BY_CURRENCY = {
 
 export type CurrencyCode = keyof typeof SCALE_BY_CURRENCY;
 
+export const SUPPORTED_CURRENCIES = ["CNY", "HKD", "USD", "EUR", "GBP", "SGD", "JPY"] as const satisfies readonly CurrencyCode[];
+
 export class MoneyInputError extends Error {
   readonly reasonCode = "money_not_integer_minor";
 

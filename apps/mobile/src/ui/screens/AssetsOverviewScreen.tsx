@@ -14,6 +14,8 @@ interface AssetsOverviewScreenProps {
   readonly onChange: () => void;
   readonly onOpenAccount: (accountId: string) => void;
   readonly onOpenLending: () => void;
+  readonly onOpenSettings: () => void;
+  readonly onOpenAdd: () => void;
 }
 
 export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
@@ -44,6 +46,14 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
   const hidden = props.controller.privacyHidden();
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <View style={styles.toolbar}>
+        <Pressable accessibilityRole="button" accessibilityLabel="设置" onPress={props.onOpenSettings} style={styles.eye}>
+          <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>设置</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="添加账户" onPress={props.onOpenAdd} style={styles.eye}>
+          <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>添加账户</Text>
+        </Pressable>
+      </View>
       <View style={styles.hero}>
         <Text style={styles.muted}>净资产</Text>
         <MoneyText amountMinor={model.netWorthMinor} currency={model.currency} hidden={hidden} size="hero" />
@@ -143,6 +153,7 @@ function GroupSection(props: {
 const styles = StyleSheet.create({
   screen: { backgroundColor: color.canvas, flex: 1 },
   content: { padding: 16 },
+  toolbar: { flexDirection: "row", justifyContent: "space-between" },
   hero: { alignItems: "center", marginBottom: 12 },
   title: { color: color.ink, fontSize: 16, fontWeight: typeRole.emphasis },
   muted: { color: color.inkMuted, marginTop: 4 },

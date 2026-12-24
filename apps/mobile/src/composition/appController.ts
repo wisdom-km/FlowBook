@@ -5,6 +5,7 @@ import { type AppControllerDeps } from "./appControllerTypes";
 import { presentTurn, sendAssistantMessage, type StoredTurn } from "./chatThread";
 import { calendarQuery, companyFilter, dueCount, personalFilter, shiftMonth, todayOf, totalsMatch } from "./controllerSupport";
 import { bindDaily } from "./dailyBooks";
+import { wireUtility } from "./wireUtility";
 import {
   confirmInvoice,
   notPosted,
@@ -80,6 +81,45 @@ export function createAppController(deps: AppControllerDeps) {
 
   boot();
   const daily = bindDaily(deps, current, workspaces);
+
+  function confirmCard(input: InvoiceConfirmInput): PostOutcome {
+    const workspace = current();
+    const id = deps.requestId();
+    if (workspace === null) {
+      return notPosted(id, "not_found", "还没有账本。");
+    }
+    const cardId = input.cardId;
+    if (cardId !== undefined && cardId.length > 0 && confirmedCards.has(cardId)) {
+      return notPosted(id, "already_confirmed", "这张确认卡已经入账，不能再记一次。");
+    }
+    const posted = confirmInvoice(
+      { store: deps.store, actor: deps.actor, logger: deps.logger, requestId: id, nowIso: deps.now(), entryId: deps.entryId, noteEntry: daily.remember },
+      workspace,
+      workspaces(),
+      input,
+    );
+    if (posted.posted && cardId !== undefined && cardId.length > 0) {
+      confirmedCards.add(cardId);
+      forgetCard(workspace.id, cardId);
+    }
+    return posted;
+  }
+
+  const utility = wireUtility({
+    deps,
+    current,
+    workspaces,
+    setCurrent: (id) => {
+      currentId = id;
+    },
+    suggestions,
+    confirmed: confirmedCards,
+    forgetCard,
+    confirmCard,
+    setPrivacy: (value) => {
+      hidden = value;
+    },
+  });
 
   function forgetCard(workspaceId: string, cardId: string): void {
     suggestions.delete(cardId);
@@ -316,28 +356,7 @@ export function createAppController(deps: AppControllerDeps) {
       }
       return { match: true, message: "税额反算一致" };
     },
-    confirmInvoice(input: InvoiceConfirmInput): PostOutcome {
-      const workspace = current();
-      const id = deps.requestId();
-      if (workspace === null) {
-        return notPosted(id, "not_found", "还没有账本。");
-      }
-      const cardId = input.cardId;
-      if (cardId !== undefined && cardId.length > 0 && confirmedCards.has(cardId)) {
-        return notPosted(id, "already_confirmed", "这张确认卡已经入账，不能再记一次。");
-      }
-      const posted = confirmInvoice(
-        { store: deps.store, actor: deps.actor, logger: deps.logger, requestId: id, nowIso: deps.now(), entryId: deps.entryId, noteEntry: daily.remember },
-        workspace,
-        workspaces(),
-        input,
-      );
-      if (posted.posted && cardId !== undefined && cardId.length > 0) {
-        confirmedCards.add(cardId);
-        forgetCard(workspace.id, cardId);
-      }
-      return posted;
-    },
+    confirmInvoice: confirmCard,
     sendMessage(text: string, onDelta?: (delta: StreamDelta) => void): Promise<ChatMessageModel | ScreenFailure> {
       const workspace = current();
       if (workspace === null) {
@@ -355,6 +374,7 @@ export function createAppController(deps: AppControllerDeps) {
       });
     },
     ...daily.api,
+    ...utility,
   };
 }
 

@@ -1,5 +1,6 @@
 import type {
   ActorContext,
+  Account,
   CurrencyCode,
   DomainError,
   GroupKind,
@@ -9,6 +10,7 @@ import type {
   Workspace,
   WorkspaceType,
 } from "@flowbook/core";
+import type { AccountDraft, MerchantOverride, NewWorkspace } from "../adapters/sqlite/sqliteCatalog";
 
 export interface AccountProfile {
   readonly id: string;
@@ -27,7 +29,11 @@ export interface AppLedger extends LedgerStore {
   listRecurringRules(actor: ActorContext, workspaceId: string): Result<readonly RecurringRule[], DomainError>;
   readAccountProfile(actor: ActorContext, accountId: string): Result<AccountProfile, DomainError>;
   listAttachmentEntryIds(actor: ActorContext, workspaceId: string): Result<readonly string[], DomainError>;
-  listCategories(actor: ActorContext, workspaceId: string): Result<readonly { readonly id: string }[], DomainError>;
+  listCategories(actor: ActorContext, workspaceId: string): Result<readonly { readonly id: string; readonly name: string; readonly kind: "expense" | "income" }[], DomainError>;
+  createWorkspace(actor: ActorContext, input: NewWorkspace): Result<Workspace, DomainError>;
+  createAccount(actor: ActorContext, input: AccountDraft): Result<Account, DomainError>;
+  listMerchantOverrides(actor: ActorContext, workspaceId: string): Result<readonly MerchantOverride[], DomainError>;
+  close?(): void;
 }
 
 export interface PendingCard {

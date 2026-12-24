@@ -6,15 +6,21 @@ import { FlowTabBar, type FlowTabId } from "../components/FlowTabBar";
 import type { AssetsScreenModel, ScreenFailure } from "../model/core5Models";
 import { color } from "../tokens/tokens";
 import { AccountDetailScreen } from "./AccountDetailScreen";
+import { AiBatchConfirmSheet } from "./AiBatchConfirmSheet";
 import { AiConfirmInvoiceScreen } from "./AiConfirmInvoiceScreen";
 import { AiHomeScreen } from "./AiHomeScreen";
 import { AssetsOverviewScreen } from "./AssetsOverviewScreen";
+import { BankAccountPickerScreen } from "./BankAccountPickerScreen";
+import { BillImportPreviewScreen } from "./BillImportPreviewScreen";
+import { CalendarExportSheet } from "./CalendarExportSheet";
 import { EntryDetailScreen } from "./EntryDetailScreen";
 import { FinanceHubCompanyScreen } from "./FinanceHubCompanyScreen";
 import { FinanceHubPersonalScreen } from "./FinanceHubPersonalScreen";
 import { LedgerCalendarScreen } from "./LedgerCalendarScreen";
 import { LendingAdvanceDetailScreen } from "./LendingAdvanceDetailScreen";
 import { ManualEntryFormScreen } from "./ManualEntryFormScreen";
+import { OnboardingColdStartScreen } from "./OnboardingColdStartScreen";
+import { SettingsDiagnosticsScreen } from "./SettingsDiagnosticsScreen";
 import { WorkspaceSwitchSheet } from "./WorkspaceSwitchSheet";
 
 type Route =
@@ -22,6 +28,8 @@ type Route =
   | { readonly kind: "account"; readonly accountId: string }
   | { readonly kind: "lending"; readonly focus: "loans" | "advances" }
   | { readonly kind: "manual" };
+
+type Overlay = "settings" | "import" | "banks" | "batch" | "company";
 
 interface FlowShellProps {
   readonly controller: AppController;
@@ -32,12 +40,17 @@ export function FlowShell(props: FlowShellProps) {
   const [tick, setTick] = useState(0);
   const [switchOpen, setSwitchOpen] = useState(false);
   const [cardId, setCardId] = useState<string | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [overlays, setOverlays] = useState<readonly Overlay[]>([]);
   const [stack, setStack] = useState<readonly Route[]>([]);
   const [assets, setAssets] = useState<AssetsScreenModel | ScreenFailure | null>(null);
   const bump = () => setTick((value) => value + 1);
   const push = (route: Route) => setStack((value) => [...value, route]);
   const pop = () => setStack((value) => value.slice(0, -1));
+  const open = (name: Overlay) => setOverlays((value) => [...value, name]);
+  const closeOverlay = () => setOverlays((value) => value.slice(0, -1));
   const top = stack[stack.length - 1] ?? null;
+  const overlay = overlays[overlays.length - 1] ?? null;
   const workspace = props.controller.currentWorkspace();
   const kind = workspace?.type ?? "personal";
   useEffect(() => {
@@ -54,6 +67,13 @@ export function FlowShell(props: FlowShellProps) {
       live = false;
     };
   }, [tab, tick, props.controller]);
+  if (props.controller.workspaceCount() === 0) {
+    return (
+      <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
+        <OnboardingColdStartScreen controller={props.controller} mode="cold" onDone={bump} />
+      </SafeAreaView>
+    );
+  }
   return (
     <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
       <View style={styles.body}>
@@ -63,6 +83,8 @@ export function FlowShell(props: FlowShellProps) {
             onOpenSwitch={() => setSwitchOpen(true)}
             onOpenManual={() => push({ kind: "manual" })}
             onOpenCard={(id) => setCardId(id)}
+            onOpenSettings={() => open("settings")}
+            onOpenBatch={() => open("batch")}
             onChange={bump}
           />
         ) : null}
@@ -72,6 +94,7 @@ export function FlowShell(props: FlowShellProps) {
             reloadKey={tick}
             onChange={bump}
             onOpenEntry={(entryId) => push({ kind: "entry", entryId })}
+            onOpenExport={() => setCalendarOpen(true)}
           />
         ) : null}
         {tab === "books" && kind === "company" ? (
@@ -83,7 +106,12 @@ export function FlowShell(props: FlowShellProps) {
           />
         ) : null}
         {tab === "books" && kind !== "company" ? (
-          <FinanceHubPersonalScreen controller={props.controller} reloadKey={tick} />
+          <FinanceHubPersonalScreen
+            controller={props.controller}
+            reloadKey={tick}
+            onOpenCalendar={() => setCalendarOpen(true)}
+            onOpenImport={() => open("import")}
+          />
         ) : null}
         {tab === "assets" ? (
           <AssetsOverviewScreen
@@ -92,6 +120,8 @@ export function FlowShell(props: FlowShellProps) {
             onChange={bump}
             onOpenAccount={(accountId) => push({ kind: "account", accountId })}
             onOpenLending={() => push({ kind: "lending", focus: "loans" })}
+            onOpenSettings={() => open("settings")}
+            onOpenAdd={() => open("banks")}
           />
         ) : null}
       </View>
@@ -134,6 +164,31 @@ export function FlowShell(props: FlowShellProps) {
           bump();
         }}
       />
+      {overlay !== null ? (
+        <View style={styles.overlay}>
+          {overlay === "settings" ? (
+            <SettingsDiagnosticsScreen
+              controller={props.controller}
+              onClose={closeOverlay}
+              onOpenImport={() => open("import")}
+              onOpenCompany={() => open("company")}
+            />
+          ) : null}
+          {overlay === "import" ? (
+            <BillImportPreviewScreen controller={props.controller} onClose={closeOverlay} onImported={bump} />
+          ) : null}
+          {overlay === "banks" ? (
+            <BankAccountPickerScreen controller={props.controller} onClose={closeOverlay} onSaved={() => { closeOverlay(); bump(); }} />
+          ) : null}
+          {overlay === "batch" ? (
+            <AiBatchConfirmSheet controller={props.controller} onClose={closeOverlay} onPosted={() => { closeOverlay(); bump(); }} />
+          ) : null}
+          {overlay === "company" ? (
+            <OnboardingColdStartScreen controller={props.controller} mode="company" onCancel={closeOverlay} onDone={() => { closeOverlay(); bump(); }} />
+          ) : null}
+        </View>
+      ) : null}
+      <CalendarExportSheet controller={props.controller} visible={calendarOpen} onClose={() => setCalendarOpen(false)} />
       {cardId !== null ? (
         <View style={styles.overlay}>
           <AiConfirmInvoiceScreen

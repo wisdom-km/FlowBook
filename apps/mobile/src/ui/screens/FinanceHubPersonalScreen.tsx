@@ -12,12 +12,13 @@ import { color, typeRole, workspaceTheme } from "../tokens/tokens";
 interface FinanceHubPersonalScreenProps {
   readonly controller: AppController;
   readonly reloadKey: number;
+  readonly onOpenCalendar: () => void;
+  readonly onOpenImport: () => void;
 }
 
 export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
   const theme = workspaceTheme("personal");
   const [model, setModel] = useState<PersonalHubModel | ScreenFailure | null>(null);
-  const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     setModel(props.controller.personalHub());
   }, [props.controller, props.reloadKey]);
@@ -59,16 +60,13 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
         ))}
       </GroupedCard>
       <GroupedCard>
-        <ListRow onPress={() => setNote("日历导出（15）将在 Phase 4B-2 接入。这不是报错。")}>
-          <Text style={styles.name}>日历导出（15）</Text>
-          <Text style={styles.muted}>Phase 4B-2 接入</Text>
+        <ListRow onPress={props.onOpenCalendar}>
+          <Text style={styles.name}>日历导出</Text>
         </ListRow>
-        <ListRow last onPress={() => setNote("账单导入（16）将在 Phase 4B-2 接入。这不是报错。")}>
-          <Text style={styles.name}>账单导入（16）</Text>
-          <Text style={styles.muted}>Phase 4B-2 接入</Text>
+        <ListRow last onPress={props.onOpenImport}>
+          <Text style={styles.name}>账单导入</Text>
         </ListRow>
       </GroupedCard>
-      {note !== null ? <Text style={styles.muted}>{note}</Text> : null}
     </ScrollView>
   );
 }

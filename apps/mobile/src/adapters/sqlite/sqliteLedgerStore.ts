@@ -12,6 +12,7 @@ import type {
   SettlementLink,
   Workspace,
 } from "@flowbook/core";
+import { listMerchantOverrides as readMerchantOverrides } from "./merchantList";
 import { listAttachmentEntryIds } from "./sqliteAttachmentRead";
 import { migrate } from "./migrations";
 import type { SqlExecutor } from "./sqlDriver";
@@ -240,6 +241,10 @@ export class SqliteLedgerStore implements LedgerStore {
 
   findMerchantOverride(actor: ActorContext, workspaceId: string, merchantKey: string): Result<MerchantOverride | null, DomainError> {
     return findMerchantOverride(this.db, actor, workspaceId, merchantKey);
+  }
+
+  listMerchantOverrides(actor: ActorContext, workspaceId: string): Result<readonly MerchantOverride[], DomainError> {
+    return readMerchantOverrides(this.db, actor, workspaceId);
   }
 
   appendAuditLog(actor: ActorContext, input: AuditLogRecord): Result<AuditLogRecord, DomainError> {

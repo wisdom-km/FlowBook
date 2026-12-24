@@ -53,10 +53,22 @@ export function createDeviceFilePort(): FileSystemPort {
   };
 }
 
-export function deviceLogsDir(): string {
-  const dir = new Directory(Paths.document, "files", "logs");
+function ensure(parts: readonly string[]): Directory {
+  const dir = new Directory(Paths.document, ...parts);
   if (!dir.exists) {
     dir.create({ intermediates: true, idempotent: true });
   }
-  return dir.uri;
+  return dir;
+}
+
+export function deviceLogsDir(): string {
+  return ensure(["files", "logs"]).uri;
+}
+
+export function deviceFilesRoot(): string {
+  return ensure(["files"]).uri;
+}
+
+export function deviceDatabasePath(name: string): string {
+  return new File(ensure(["SQLite"]), name).uri;
 }

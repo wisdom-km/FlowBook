@@ -11,6 +11,7 @@ interface LedgerCalendarScreenProps {
   readonly onChange: () => void;
   readonly reloadKey: number;
   readonly onOpenEntry: (entryId: string) => void;
+  readonly onOpenExport: () => void;
 }
 
 export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
@@ -18,7 +19,6 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
   const kind = workspace?.type ?? "personal";
   const theme = workspaceTheme(kind);
   const [mode, setMode] = useState<"detail" | "calendar">("calendar");
-  const [exportNote, setExportNote] = useState<string | null>(null);
   const model = props.controller.calendar();
   if (!model.ok) {
     return (
@@ -80,10 +80,9 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
             <SemanticBadge tone="warning" label="临期" dot />
             <SemanticBadge tone="info" label="计划" dot />
           </View>
-          <Pressable accessibilityRole="button" onPress={() => setExportNote("导出日历抽屉将在 Phase 4B 接入（15 屏）")} style={styles.hit}>
+          <Pressable accessibilityRole="button" accessibilityLabel="导出日历" onPress={props.onOpenExport} style={styles.hit}>
             <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>导出日历</Text>
           </Pressable>
-          {exportNote !== null ? <Text style={styles.note}>{exportNote}</Text> : null}
         </View>
       ) : null}
       <Text style={styles.dayTitle}>{model.dayTitle}</Text>

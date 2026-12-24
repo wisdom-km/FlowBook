@@ -1,5 +1,6 @@
 export {
   MoneyInputError,
+  SUPPORTED_CURRENCIES,
   addMinor,
   formatMinor,
   minorScale,

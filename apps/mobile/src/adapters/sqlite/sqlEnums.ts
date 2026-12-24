@@ -1,4 +1,4 @@
-import type { CurrencyCode } from "@flowbook/core";
+import { SUPPORTED_CURRENCIES, type CurrencyCode } from "@flowbook/core";
 
 export function oneOf<T extends string>(value: string, allowed: readonly T[], label: string): T {
   for (const item of allowed) {
@@ -9,8 +9,6 @@ export function oneOf<T extends string>(value: string, allowed: readonly T[], la
   throw new Error(`${label} 无效。`);
 }
 
-const CURRENCIES = ["CNY", "HKD", "USD", "EUR", "GBP", "SGD", "JPY"] as const;
-
 export function currencyOf(value: string): CurrencyCode {
-  return oneOf(value, CURRENCIES, "币种");
+  return oneOf(value, SUPPORTED_CURRENCIES, "币种");
 }
