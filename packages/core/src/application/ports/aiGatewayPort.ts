@@ -49,7 +49,21 @@ export interface VisionExtractResult {
   readonly rawText: string;
 }
 
+export interface ModelProbeRequest {
+  readonly requestId: string;
+  readonly role: "chat" | "vision";
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly apiKey: string;
+}
+
+export interface ModelProbeSuccess {
+  readonly durationMs: number;
+  readonly httpStatus: number;
+}
+
 export interface AiGatewayPort {
   streamChat(request: StreamChatRequest): Promise<Result<StreamChatResult, DomainError>>;
   extractVision(request: VisionExtractRequest): Promise<Result<VisionExtractResult, DomainError>>;
+  testModelConnection(request: ModelProbeRequest): Promise<Result<ModelProbeSuccess, DomainError>>;
 }

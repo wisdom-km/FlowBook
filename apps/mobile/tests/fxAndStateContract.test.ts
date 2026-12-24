@@ -118,7 +118,7 @@ describe("fx cache, secret config, and workspace state", () => {
     expect(quote.rateE6).toBe(7_100_000);
     expect(quote.isFallback).toBe(false);
     expect(Number.isSafeInteger(quote.rateE6)).toBe(true);
-    expect(urls[0]?.startsWith("https://example.invalid/fx")).toBe(true);
+    expect(urls[0]).toBe("https://open.er-api.com/v6/latest/USD");
     expect(must(store.findFxRate(actor, "ws-p", "USD", "CNY", DAY))?.rateE6).toBe(7_100_000);
   });
 

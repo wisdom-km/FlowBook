@@ -11,6 +11,7 @@ import {
   type LogFields,
   type ModelEndpoint,
   type Result,
+  type ModelProbeRequest,
   type StreamChatRequest,
   type StreamChatResult,
   type StreamDelta,
@@ -18,6 +19,7 @@ import {
   type VisionExtractRequest,
   type VisionExtractResult,
 } from "@flowbook/core";
+import { probeModelConnection } from "./modelProbe";
 import { createSseAccumulator, type SseSnapshot } from "./sseStream";
 
 const MODULE = "mobile.ai";
@@ -182,6 +184,10 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
   }
 
   return {
+    async testModelConnection(request: ModelProbeRequest) {
+      return probeModelConnection({ request, logger: options.logger, fetchFn, now });
+    },
+
     async streamChat(request: StreamChatRequest): Promise<Result<StreamChatResult, DomainError>> {
       const started = now();
       const key = `${options.chat.baseUrl}|${options.chat.model}`;

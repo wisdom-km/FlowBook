@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
 import { AiBubble } from "../components/AiBubble";
+import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { WorkspacePill } from "../components/WorkspacePill";
 import type { ChatMessageModel } from "../model/core5Models";
 import { MIN_TOUCH_TARGET, color, radius, typeRole, workspaceTheme } from "../tokens/tokens";
@@ -36,7 +37,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
     requestAnimationFrame(() => props.controller.endProgrammaticScroll());
   };
   return (
-    <View style={styles.screen}>
+    <KeyboardSafeView style={styles.screen}>
       <View style={styles.top}>
         <Pressable accessibilityRole="button" accessibilityLabel="设置" onPress={props.onOpenSettings} style={styles.left}>
           <Text style={[styles.manualText, { color: theme.primary }]}>设置</Text>
@@ -92,7 +93,6 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         )}
       />
       {live.length > 0 ? <Text style={styles.live}>{live}</Text> : null}
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={styles.composer}>
         <TextInput
           multiline
@@ -126,8 +126,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           <Text style={[styles.sendText, { color: theme.primary }]}>发送</Text>
         </Pressable>
       </View>
-      </KeyboardAvoidingView>
-    </View>
+    </KeyboardSafeView>
   );
 }
 

@@ -55,6 +55,9 @@ function scripted(script: StreamChatResult[]): AiGatewayPort & { calls: StreamCh
     async extractVision() {
       return err(domainError(REASON.gatewayFailed, "unused"));
     },
+    async testModelConnection() {
+      return err(domainError(REASON.gatewayFailed, "network"));
+    },
   };
 }
 
@@ -266,6 +269,9 @@ describe("assistant orchestration", () => {
       },
       async extractVision() {
         return err(domainError(REASON.gatewayFailed, "unused"));
+      },
+      async testModelConnection() {
+        return err(domainError(REASON.gatewayFailed, "network"));
       },
     };
     const result = await runAssistantTurn({

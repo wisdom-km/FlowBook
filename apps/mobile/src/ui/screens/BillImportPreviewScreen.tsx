@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
+import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenNotice } from "../components/ScreenNotice";
 import { SemanticBadge } from "../components/SemanticBadge";
 import type { ScreenFailure } from "../model/core5Models";
@@ -39,13 +40,9 @@ export function BillImportPreviewScreen(props: BillImportPreviewScreenProps) {
     }
   };
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <View style={styles.top}>
-        <Text style={styles.title}>账单导入预览</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="返回" onPress={props.onClose} style={styles.hit}>
-          <Text style={{ color: theme.primary }}>返回</Text>
-        </Pressable>
-      </View>
+    <KeyboardSafeView style={styles.screen}>
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Text style={styles.title}>账单导入预览</Text>
       <Text style={styles.muted}>粘贴微信或支付宝 CSV，或从手机里选择 CSV / XLSX 文件。</Text>
       <SecondaryButton kind={kind} label="选择本地 CSV / XLSX 文件" onPress={() => {
         void props.controller.pickBillFile().then((picked) => {
@@ -104,19 +101,19 @@ export function BillImportPreviewScreen(props: BillImportPreviewScreenProps) {
       <PrimaryButton kind={kind} label="生成快照并确认导入" onPress={() => run(true)} />
       {preview?.snapshotPath !== null && preview?.snapshotPath !== undefined ? <Text style={styles.muted}>导入前安全快照已落盘。</Text> : null}
     </ScrollView>
+    </KeyboardSafeView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { backgroundColor: color.canvas, flex: 1 },
   content: { gap: 8, padding: 16 },
-  top: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   title: { color: color.ink, fontSize: 22, fontWeight: typeRole.emphasis },
   section: { color: color.ink, fontWeight: typeRole.emphasis },
   name: { color: color.ink, fontWeight: typeRole.emphasis },
   muted: { color: color.inkMuted },
   hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET },
-  input: { backgroundColor: color.surface, borderColor: color.border, borderRadius: radius.card, borderWidth: 1, color: color.ink, minHeight: 120, padding: 12, textAlignVertical: "top" },
+  input: { backgroundColor: color.canvas, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, minHeight: 120, padding: 12, textAlignVertical: "top" },
   stats: { backgroundColor: color.surface, borderColor: color.border, borderRadius: radius.card, borderWidth: 1, padding: 12 },
   row: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: MIN_TOUCH_TARGET },
 });

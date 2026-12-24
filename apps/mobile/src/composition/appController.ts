@@ -46,6 +46,7 @@ export interface AccountChoice {
   readonly includeInNetWorth: boolean;
   readonly groupKind: string;
   readonly currency: Workspace["baseCurrency"];
+  readonly bankPresetCode: string | null;
 }
 
 function fail(requestId: string, message: string): ScreenFailure {
@@ -296,13 +297,17 @@ export function createAppController(deps: AppControllerDeps) {
       }
       return listed.value
         .filter((account) => account.archivedAt === null)
-        .map((account) => ({
-          id: account.id,
-          name: account.name,
-          includeInNetWorth: account.includeInNetWorth,
-          groupKind: account.groupKind,
-          currency: account.currency,
-        }));
+        .map((account) => {
+          const profile = deps.store.readAccountProfile(deps.actor, account.id);
+          return {
+            id: account.id,
+            name: account.name,
+            includeInNetWorth: account.includeInNetWorth,
+            groupKind: account.groupKind,
+            currency: account.currency,
+            bankPresetCode: profile.ok ? profile.value.bankPresetCode : null,
+          };
+        });
     },
     calendar(): CalendarScreenModel | ScreenFailure {
       const workspace = current();

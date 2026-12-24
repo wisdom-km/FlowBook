@@ -1,4 +1,4 @@
-import type { AppLogger } from "@flowbook/core";
+import type { AppLogger, DomainError, ModelProbeSuccess, Result } from "@flowbook/core";
 import { exportFlowbook } from "../adapters/backup/flowbookExport";
 import { importFlowclaim } from "../adapters/backup/flowclaimArchive";
 import { restoreFlowbook } from "../adapters/backup/flowbookRestore";
@@ -246,6 +246,56 @@ export function importClaim(host: UtilityHost, bytes: Uint8Array): DoneView | Sc
     return fail(requestId, imported.error.message);
   }
   return { ok: true, requestId, message: "已导入报销包，等待审核。" };
+}
+
+export function formatModelProbe(result: Result<ModelProbeSuccess, DomainError>, requestId: string): string {
+  if (result.ok) {
+    return `连通成功 · ${result.value.durationMs} ms`;
+  }
+  const raw = result.error.message;
+  if (raw.startsWith("http:")) {
+    return `连通失败（HTTP ${raw.slice(5)}）· ${requestId}`;
+  }
+  if (raw === "timeout") {
+    return `连通失败（超时）· ${requestId}`;
+  }
+  return `连通失败（网络错误）· ${requestId}`;
+}
+
+export async function testModelConnection(
+  host: UtilityHost,
+  role: "chat" | "vision",
+  draft: AiSaveInput,
+): Promise<{ readonly ok: true; readonly requestId: string; readonly message: string } | ScreenFailure> {
+  const device = host.deps.device;
+  const requestId = host.deps.requestId();
+  if (device === undefined) {
+    return fail(requestId, "当前环境没有模型端口。");
+  }
+  const loaded = await loadAiConfig(device.secrets);
+  if (!loaded.ok) {
+    return fail(requestId, loaded.error.message);
+  }
+  const prior = loaded.value;
+  const baseUrl = (role === "chat" ? draft.chatBaseUrl : draft.visionBaseUrl).trim();
+  const model = (role === "chat" ? draft.chatModel : draft.visionModel).trim();
+  const storedKey = role === "chat" ? prior?.chat.apiKey : prior?.vision.apiKey;
+  const apiKey = keptKey(role === "chat" ? draft.chatApiKey : draft.visionApiKey, storedKey);
+  if (baseUrl.length === 0 || model.length === 0 || apiKey.length === 0) {
+    return fail(requestId, `请先填写地址、模型名，或保存密钥。 ${requestId}`);
+  }
+  const endpoint = { baseUrl, model, apiKey };
+  const other = role === "chat" ? (prior?.vision ?? endpoint) : (prior?.chat ?? endpoint);
+  const gateway = device.openGateway({
+    chat: role === "chat" ? endpoint : other,
+    vision: role === "vision" ? endpoint : other,
+  });
+  const result = await gateway.testModelConnection({ requestId, role, baseUrl, model, apiKey });
+  const message = formatModelProbe(result, requestId);
+  if (!result.ok) {
+    return fail(requestId, message);
+  }
+  return { ok: true, requestId, message };
 }
 
 export async function exportLogs(host: UtilityHost): Promise<LogView | ScreenFailure> {

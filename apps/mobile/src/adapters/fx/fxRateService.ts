@@ -15,6 +15,7 @@ import {
 import type { FxRateRecord } from "../sqlite/sqliteCatalog";
 
 const MODULE = "mobile.fx";
+const FX_TIMEOUT_MS = 10_000;
 
 export interface FxCacheStore {
   findFxRate(
@@ -52,7 +53,71 @@ function fallbackQuote(query: FxRateQuery): FxRateQuote {
 }
 
 function referenceUrl(query: FxRateQuery): string {
-  return `https://example.invalid/fx?base=${query.baseCurrency}&quote=${query.quoteCurrency}&date=${query.rateDate}`;
+  return `https://open.er-api.com/v6/latest/${query.baseCurrency}`;
+}
+
+function withTimeout(work: Promise<Response>): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), FX_TIMEOUT_MS);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error instanceof Error ? error : new Error("network"));
+      },
+    );
+  });
+}
+
+function decimalStringToE6(raw: string): number | null {
+  if (!/^\d+(\.\d+)?$/.test(raw)) {
+    return null;
+  }
+  const dot = raw.indexOf(".");
+  const whole = dot === -1 ? raw : raw.slice(0, dot);
+  const frac = dot === -1 ? "" : raw.slice(dot + 1);
+  const digits = `${whole}${frac.slice(0, 6).padEnd(6, "0")}`.replace(/^0+(?=\d)/, "");
+  let value = 0;
+  for (const char of digits) {
+    value = value * 10 + (char.charCodeAt(0) - 48);
+    if (!Number.isSafeInteger(value)) {
+      return null;
+    }
+  }
+  return value > 0 ? value : null;
+}
+
+function quotedDecimal(body: string, quote: string): number | null {
+  if (!/^[A-Z]{3}$/.test(quote)) {
+    return null;
+  }
+  const match = new RegExp(`"${quote}"\\s*:\\s*(\\d+(?:\\.\\d+)?)`).exec(body);
+  const raw = match?.[1];
+  return raw === undefined ? null : decimalStringToE6(raw);
+}
+
+function rateFromBody(body: string, quote: string): number | null {
+  const quoted = quotedDecimal(body, quote);
+  if (quoted !== null) {
+    return quoted;
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body) as unknown;
+  } catch {
+    return null;
+  }
+  if (!isRecord(payload)) {
+    return null;
+  }
+  const legacy = payload.rate_e6;
+  if (typeof legacy === "number" && Number.isSafeInteger(legacy) && legacy > 0) {
+    return legacy;
+  }
+  return null;
 }
 
 export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
@@ -96,21 +161,21 @@ export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
       }
       let response: Response;
       try {
-        response = await fetchFn(urlFor(query));
+        response = await withTimeout(fetchFn(urlFor(query)));
       } catch {
         return useFallback(query, "offline", null);
       }
       if (!response.ok) {
         return useFallback(query, "http_status", response.status);
       }
-      let payload: unknown;
+      let body = "";
       try {
-        payload = (await response.json()) as unknown;
+        body = await response.text();
       } catch {
         return useFallback(query, "invalid_body", response.status);
       }
-      const rate = isRecord(payload) ? payload.rate_e6 : undefined;
-      if (typeof rate !== "number" || !Number.isSafeInteger(rate) || rate <= 0) {
+      const rate = rateFromBody(body, query.quoteCurrency);
+      if (rate === null) {
         return useFallback(query, "invalid_body", response.status);
       }
       const saved = store.saveFxRate(actor, {

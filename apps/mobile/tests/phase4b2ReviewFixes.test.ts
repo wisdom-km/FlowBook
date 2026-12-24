@@ -32,6 +32,9 @@ const gateway: AiGatewayPort = {
   async extractVision() {
     return err(domainError(REASON.gatewayFailed, "离线"));
   },
+  async testModelConnection() {
+    return err(domainError(REASON.gatewayFailed, "network"));
+  },
 };
 
 interface Live { store: SqliteLedgerStore; db: SqlExecutor }

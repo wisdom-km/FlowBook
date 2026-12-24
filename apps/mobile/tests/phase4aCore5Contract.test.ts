@@ -173,7 +173,7 @@ describe("phase 4a core 5 contract", () => {
     const found = source.match(/#[0-9A-Fa-f]{3,8}\b/g) ?? [];
     expect(found).toEqual([...DESIGN_HEX]);
     expect(Object.values(color)).toEqual([...DESIGN_HEX]);
-    expect(radius).toEqual({ card: 16, bubble: 16, thumb: 12, calendarDay: 12, sheetTop: 24, pill: 999 });
+    expect(radius).toEqual({ card: 16, bubble: 16, thumb: 12, calendarDay: 12, sheetTop: 24, button: 14, pill: 999 });
     expect(MIN_TOUCH_TARGET).toBe(44);
     expect(typeRole.emphasis).toBe("700");
     expect(source.includes("600")).toBe(false);
@@ -335,6 +335,9 @@ describe("phase 4a core 5 contract", () => {
       },
       async extractVision() {
         return err(domainError(REASON.visionRejected, "不用"));
+      },
+      async testModelConnection() {
+        return err(domainError(REASON.gatewayFailed, "network"));
       },
     };
     const { store, actor, controller } = openBooks(gateway);

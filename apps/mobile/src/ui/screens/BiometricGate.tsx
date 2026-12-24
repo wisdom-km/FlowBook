@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
 import type { AppController } from "../../composition/appController";
+import { shouldRelockOnForeground } from "./biometricRelock";
 import { PrimaryButton } from "../components/FlowButtons";
 import { ScreenNotice } from "../components/ScreenNotice";
 import { color, typeRole } from "../tokens/tokens";
@@ -16,6 +17,7 @@ export function BiometricGate(props: BiometricGateProps) {
   const [phase, setPhase] = useState<Phase>("checking");
   const [detail, setDetail] = useState("请验证指纹或面容后再查看账本。");
   const [requestId, setRequestId] = useState<string | undefined>(undefined);
+  const previous = useRef(AppState.currentState);
   useEffect(() => {
     let live = true;
     const refresh = () => {
@@ -42,8 +44,12 @@ export function BiometricGate(props: BiometricGateProps) {
     };
     refresh();
     const sub = AppState.addEventListener("change", (next) => {
-      if (next === "active") {
+      const prior = previous.current;
+      previous.current = next;
+      if (shouldRelockOnForeground(prior, next)) {
         props.controller.relockBiometric();
+      }
+      if (next === "active") {
         refresh();
       }
     });

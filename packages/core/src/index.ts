@@ -177,6 +177,8 @@ export type {
 export type {
   AiGatewayPort,
   ChatMessage,
+  ModelProbeRequest,
+  ModelProbeSuccess,
   StreamChatRequest,
   StreamChatResult,
   StreamDelta,

@@ -34,6 +34,7 @@ import {
   restoreBackup,
   saveDualModel,
   savePreferenceStatus,
+  testModelConnection as probeModelConnection,
 } from "./settingsOps";
 import type { UtilityHost } from "./utilityHost";
 
@@ -93,6 +94,9 @@ export function bindUtility(host: UtilityHost) {
     },
     saveDualModel(input: AiSaveInput) {
       return saveDualModel(host, input);
+    },
+    testModelConnection(role: "chat" | "vision", draft: AiSaveInput) {
+      return probeModelConnection(host, role, draft);
     },
     readPreferenceStatus() {
       return readPreferenceStatus(host);

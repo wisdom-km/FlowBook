@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import type { AppController } from "../../composition/appController";
 import { FlowBottomSheet } from "../components/FlowBottomSheet";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
+import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
 import { MoneyText } from "../components/MoneyText";
 import { ScreenNotice } from "../components/ScreenNotice";
@@ -44,11 +45,8 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
   const hidden = props.controller.privacyHidden();
   const choices = props.controller.accountChoices();
   return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={props.onClose} style={styles.hit}>
-          <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>返回</Text>
-        </Pressable>
+    <KeyboardSafeView style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>借贷与垫付</Text>
         <View style={styles.pills}>
           <Pressable accessibilityRole="button" onPress={() => setMode("loans")} style={[styles.pill, mode === "loans" ? { backgroundColor: theme.wash } : null]}>
@@ -183,7 +181,7 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
           }}
         />
       </FlowBottomSheet>
-    </View>
+    </KeyboardSafeView>
   );
 }
 
@@ -208,5 +206,5 @@ const styles = StyleSheet.create({
   pills: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   pill: { borderRadius: radius.pill, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
   pillText: { color: color.ink, fontWeight: typeRole.emphasis },
-  input: { borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, marginVertical: 6, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 10 },
+  input: { backgroundColor: color.canvas, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, marginVertical: 6, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
 });

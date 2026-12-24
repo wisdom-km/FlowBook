@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import type { AppController } from "../../composition/appController";
+import { Check } from "lucide-react-native";
+import type { AccountChoice, AppController } from "../../composition/appController";
+import { EXPENSE_CHIPS, INCOME_CHIPS, fundingChoices, transitionAccountId } from "../../composition/manualEntryChoices";
+import { BankBadge } from "../components/BankBadge";
 import { PrimaryButton } from "../components/FlowButtons";
+import { FlowTextField } from "../components/FlowTextField";
+import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenNotice } from "../components/ScreenNotice";
 import type { EntryKindName } from "../model/dailyModels";
-import { MIN_TOUCH_TARGET, color, radius, typeRole, workspaceTheme } from "../tokens/tokens";
+import { ICON_STROKE, MIN_TOUCH_TARGET, OPEN_FONT, color, radius, tabularNums, typeRole, workspaceTheme } from "../tokens/tokens";
 
 const KINDS: readonly { id: EntryKindName; label: string }[] = [
   { id: "expense", label: "支出" },
@@ -32,101 +37,182 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
   const kindTheme = workspace?.type ?? "personal";
   const theme = workspaceTheme(kindTheme);
   const choices = props.controller.accountChoices();
+  const funding = fundingChoices(choices);
   const [kind, setKind] = useState<EntryKindName>("expense");
   const [description, setDescription] = useState("");
+  const [chip, setChip] = useState("餐饮");
   const [amountText, setAmountText] = useState("");
   const [settledText, setSettledText] = useState("");
   const [txDate, setTxDate] = useState(todayText());
-  const [paymentAccountId, setPaymentAccountId] = useState(preferredPayment(choices));
-  const [otherAccountId, setOtherAccountId] = useState(preferredOther(choices, preferredPayment(choices)));
+  const [paymentAccountId, setPaymentAccountId] = useState(funding[0]?.id ?? "");
+  const [otherAccountId, setOtherAccountId] = useState(funding.find((item) => item.id !== funding[0]?.id)?.id ?? "");
   const [rateText, setRateText] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const payment = choices.find((item) => item.id === paymentAccountId);
-  const other = choices.find((item) => item.id === otherAccountId);
+  const payment = funding.find((item) => item.id === paymentAccountId) ?? choices.find((item) => item.id === paymentAccountId);
+  const categoryKind = kind === "income" ? "income" : "expense";
+  const resolvedOther = kind === "expense" || kind === "income" ? transitionAccountId(choices, categoryKind) : otherAccountId;
+  const other = choices.find((item) => item.id === resolvedOther);
   const cross = payment !== undefined && other !== undefined && payment.currency !== other.currency;
+  const chips = kind === "income" ? INCOME_CHIPS : EXPENSE_CHIPS;
   useEffect(() => {
     if (!cross || amountText.trim().length === 0 || settledText.trim().length === 0) {
       setRateText(null);
       return;
     }
-    const preview = props.controller.previewRate({ kind, amountText, settledText, paymentAccountId, otherAccountId });
+    const preview = props.controller.previewRate({ kind, amountText, settledText, paymentAccountId, otherAccountId: resolvedOther });
     setRateText(preview.ok ? preview.rateLabel : null);
     if (!preview.ok) {
       setNotice(`${preview.message} ${preview.requestId}`);
     }
-  }, [props.controller, cross, kind, amountText, settledText, paymentAccountId, otherAccountId]);
+  }, [props.controller, cross, kind, amountText, settledText, paymentAccountId, resolvedOther]);
   if (workspace === null) {
     return <ScreenNotice title="还没有账本" detail="先建立个人或公司账本。" />;
   }
+  const counterpartyLabel = kind === "transfer" ? "转入账户" : "借贷本金账户";
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Pressable accessibilityRole="button" onPress={props.onClose} style={styles.hit}>
-        <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>关闭</Text>
-      </Pressable>
-      <Text style={styles.title}>手动记一笔</Text>
-      <Text style={styles.muted}>语音输入请使用系统输入法。离线也可以记账。</Text>
-      <View style={styles.pills}>
-        {KINDS.map((item) => (
-          <Pressable key={item.id} accessibilityRole="button" onPress={() => setKind(item.id)} style={[styles.pill, kind === item.id ? { backgroundColor: theme.wash } : null]}>
-            <Text style={styles.pillText}>{item.label}</Text>
-          </Pressable>
-        ))}
-      </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pills}>
-        {TEMPLATES.map((item) => (
-          <Pressable
-            key={item.label}
-            accessibilityRole="button"
+    <KeyboardSafeView style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <Text style={styles.title}>手动记一笔</Text>
+        <Text style={styles.muted}>语音请用系统输入法。分类在后台入账，不展示内部过渡户。</Text>
+        <View style={styles.segment}>
+          {KINDS.map((item) => {
+            const on = kind === item.id;
+            return (
+              <Pressable key={item.id} accessibilityRole="button" onPress={() => {
+                setKind(item.id);
+                if (item.id === "income") {
+                  setChip("工资");
+                } else if (item.id === "expense") {
+                  setChip("餐饮");
+                }
+              }} style={[styles.segmentItem, on ? { backgroundColor: theme.wash } : null]}>
+                <Text style={[styles.segmentText, on ? { color: theme.ink } : null]}>{item.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.templates}>
+          {TEMPLATES.map((item) => (
+            <Pressable
+              key={item.label}
+              accessibilityRole="button"
+              onPress={() => {
+                setKind(item.kind);
+                setDescription(item.description);
+                if (item.kind === "income") {
+                  setChip("工资");
+                } else if (item.kind === "expense") {
+                  setChip("餐饮");
+                }
+              }}
+              style={[styles.template, { borderColor: theme.primary }]}
+            >
+              <Text style={styles.segmentText}>{item.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+        <View style={styles.amountCard}>
+          <Text style={[styles.currency, { color: theme.primary }]}>{payment?.currency ?? workspace.baseCurrency}</Text>
+          <TextInput
+            value={amountText}
+            onChangeText={setAmountText}
+            keyboardType="decimal-pad"
+            placeholder="0.00"
+            placeholderTextColor={color.inkSubtle}
+            style={styles.amount}
+          />
+        </View>
+        {funding.length === 0 ? <ScreenNotice title="还没有收付账户" detail="先在资产里添加计入净资产的真实账户。" /> : null}
+        <Text style={styles.label}>收付账户</Text>
+        <View style={styles.stack}>
+          {funding.map((item) => (
+            <AccountRow key={item.id} item={item} selected={item.id === paymentAccountId} tint={theme.primary} onPress={() => setPaymentAccountId(item.id)} />
+          ))}
+        </View>
+        {kind === "expense" || kind === "income" ? (
+          <>
+            <Text style={styles.label}>{kind === "income" ? "收入分类" : "支出分类"}</Text>
+            <View style={styles.chips}>
+              {chips.map((item) => {
+                const on = chip === item;
+                return (
+                  <Pressable key={item} accessibilityRole="button" onPress={() => { setChip(item); setDescription(item); }} style={[styles.chip, on ? { backgroundColor: theme.wash, borderColor: theme.primary } : null]}>
+                    <Text style={styles.segmentText}>{item}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
+        ) : (
+          <>
+            <Text style={styles.label}>{counterpartyLabel}</Text>
+            <View style={styles.stack}>
+              {funding.filter((item) => item.id !== paymentAccountId).map((item) => (
+                <AccountRow key={item.id} item={item} selected={item.id === otherAccountId} tint={theme.primary} onPress={() => setOtherAccountId(item.id)} />
+              ))}
+            </View>
+          </>
+        )}
+        <FlowTextField label="日期" value={txDate} onChangeText={setTxDate} placeholder="YYYY-MM-DD" />
+        <FlowTextField label="备注" value={description} onChangeText={setDescription} placeholder="这笔是什么" />
+        {cross ? (
+          <>
+            <FlowTextField label={kind === "transfer" ? "实际转出" : "实际扣款"} value={settledText} onChangeText={setSettledText} keyboardType="decimal-pad" placeholder="实扣或实到金额" />
+            <Text style={styles.muted}>{rateText === null ? "填写两边金额后显示锁定汇率" : `锁定汇率 ${rateText}`}</Text>
+          </>
+        ) : null}
+        {notice !== null ? <Text selectable style={styles.warn}>{notice}</Text> : null}
+        <View style={styles.submit}>
+          <PrimaryButton
+            kind={kindTheme}
+            label="确认入账"
             onPress={() => {
-              setKind(item.kind);
-              setDescription(item.description);
+              if ((kind === "expense" || kind === "income") && resolvedOther.length === 0) {
+                setNotice("还没有内部收支分类，这笔没有入账。");
+                return;
+              }
+              const note = description.trim().length > 0 ? description : chip;
+              const posted = props.controller.postEntryForm({
+                kind,
+                description: note,
+                txDate,
+                amountText,
+                paymentAccountId,
+                otherAccountId: resolvedOther,
+                ...(settledText.trim().length > 0 ? { settledText } : {}),
+              });
+              if (!posted.posted) {
+                setNotice(`${posted.message} ${posted.requestId}`);
+                return;
+              }
+              props.onPosted();
             }}
-            style={styles.pill}
-          >
-            <Text style={styles.pillText}>{item.label}</Text>
-          </Pressable>
-        ))}
+          />
+        </View>
       </ScrollView>
-      {choices.length === 0 ? <ScreenNotice title="还没有账户" detail="先在资产里准备收付账户。" /> : null}
-      <Text style={styles.label}>收付账户</Text>
-      <AccountPicks choices={choices} selected={paymentAccountId} onSelect={setPaymentAccountId} />
-      <Text style={styles.label}>{kind === "transfer" ? "转入账户" : kind === "lending" || kind === "borrowing" ? "本金账户" : "分类账户"}</Text>
-      <AccountPicks choices={choices} selected={otherAccountId} onSelect={setOtherAccountId} />
-      <Text style={styles.label}>日期</Text>
-      <TextInput value={txDate} onChangeText={setTxDate} placeholder="YYYY-MM-DD" placeholderTextColor={color.inkSubtle} style={styles.input} />
-      <Text style={styles.label}>描述</Text>
-      <TextInput value={description} onChangeText={setDescription} placeholder="这笔是什么" placeholderTextColor={color.inkSubtle} style={styles.input} />
-      <Text style={styles.label}>{kind === "transfer" ? "实到金额" : "金额"}</Text>
-      <TextInput value={amountText} onChangeText={setAmountText} keyboardType="decimal-pad" placeholder="整数或两位小数，日元不带小数" placeholderTextColor={color.inkSubtle} style={styles.input} />
-      {cross ? (
-        <>
-          <Text style={styles.label}>{kind === "transfer" ? "实际转出" : "实际扣款"}</Text>
-          <TextInput value={settledText} onChangeText={setSettledText} keyboardType="decimal-pad" placeholder="实扣或实到金额" placeholderTextColor={color.inkSubtle} style={styles.input} />
-          <Text style={styles.muted}>{rateText === null ? "填写两边金额后显示锁定汇率" : `锁定汇率 ${rateText}`}</Text>
-        </>
-      ) : null}
-      {notice !== null ? <Text selectable style={styles.warn}>{notice}</Text> : null}
-      <PrimaryButton
-        kind={kindTheme}
-        label="确认入账"
-        onPress={() => {
-          const posted = props.controller.postEntryForm({
-            kind,
-            description,
-            txDate,
-            amountText,
-            paymentAccountId,
-            otherAccountId,
-            ...(settledText.trim().length > 0 ? { settledText } : {}),
-          });
-          if (!posted.posted) {
-            setNotice(`${posted.message} ${posted.requestId}`);
-            return;
-          }
-          props.onPosted();
-        }}
-      />
-    </ScrollView>
+    </KeyboardSafeView>
+  );
+}
+
+function AccountRow(props: {
+  readonly item: AccountChoice;
+  readonly selected: boolean;
+  readonly tint: string;
+  readonly onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={props.onPress}
+      style={[styles.account, props.selected ? { borderColor: props.tint, backgroundColor: color.surface } : null]}
+    >
+      <BankBadge bankPresetCode={props.item.bankPresetCode} />
+      <View style={styles.accountText}>
+        <Text style={styles.accountName}>{props.item.name}</Text>
+        <Text style={styles.muted}>{props.item.currency}</Text>
+      </View>
+      {props.selected ? <Check color={props.tint} size={18} strokeWidth={ICON_STROKE} /> : null}
+    </Pressable>
   );
 }
 
@@ -137,43 +223,26 @@ function todayText(): string {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
-function preferredPayment(choices: ReturnType<AppController["accountChoices"]>): string {
-  return choices.find((item) => item.groupKind === "liquid" && item.includeInNetWorth)?.id ?? choices[0]?.id ?? "";
-}
-
-function preferredOther(choices: ReturnType<AppController["accountChoices"]>, paymentId: string): string {
-  return choices.find((item) => !item.includeInNetWorth && item.id !== paymentId)?.id
-    ?? choices.find((item) => item.id !== paymentId)?.id
-    ?? "";
-}
-
-function AccountPicks(props: {
-  readonly choices: ReturnType<AppController["accountChoices"]>;
-  readonly selected: string;
-  readonly onSelect: (id: string) => void;
-}) {
-  return (
-    <View style={styles.pills}>
-      {props.choices.map((item) => (
-        <Pressable key={item.id} accessibilityRole="button" onPress={() => props.onSelect(item.id)} style={[styles.pill, props.selected === item.id ? styles.selected : null]}>
-          <Text style={styles.pillText}>{`${item.name} ${item.currency}`}</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { backgroundColor: color.canvas, flex: 1 },
-  content: { padding: 16, gap: 8 },
-  hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET },
-  title: { color: color.ink, fontSize: 22, fontWeight: typeRole.emphasis },
+  content: { gap: 10, padding: 16, paddingBottom: 28 },
+  title: { color: color.ink, fontSize: 28, fontWeight: typeRole.emphasis },
   label: { color: color.ink, fontWeight: typeRole.emphasis },
   muted: { color: color.inkMuted },
   warn: { color: color.danger },
-  pills: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  pill: { borderRadius: radius.pill, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
-  selected: { backgroundColor: color.surface, borderColor: color.border, borderWidth: 1 },
-  pillText: { color: color.ink, fontWeight: typeRole.emphasis },
-  input: { borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 10 },
+  segment: { backgroundColor: color.surface, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, flexDirection: "row", flexWrap: "wrap", gap: 4, padding: 4 },
+  segmentItem: { borderRadius: radius.thumb, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
+  segmentText: { color: color.ink, fontWeight: typeRole.emphasis },
+  templates: { gap: 8 },
+  template: { backgroundColor: color.surface, borderRadius: radius.pill, borderWidth: 1, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 14 },
+  amountCard: { alignItems: "center", backgroundColor: color.surface, borderColor: color.border, borderRadius: radius.card, borderWidth: 1, flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
+  currency: { fontFamily: OPEN_FONT.interBold, fontSize: 18, fontVariant: tabularNums, fontWeight: typeRole.emphasis },
+  amount: { color: color.ink, flex: 1, fontFamily: OPEN_FONT.interBold, fontSize: 32, fontVariant: tabularNums, fontWeight: typeRole.emphasis, minHeight: 48 },
+  stack: { gap: 8 },
+  account: { alignItems: "center", backgroundColor: color.surface, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, flexDirection: "row", gap: 10, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12, paddingVertical: 8 },
+  accountText: { flex: 1 },
+  accountName: { color: color.ink, fontWeight: typeRole.emphasis },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: { backgroundColor: color.surface, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
+  submit: { marginTop: 8 },
 });

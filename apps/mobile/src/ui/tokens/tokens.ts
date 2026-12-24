@@ -30,6 +30,7 @@ export const radius = {
   thumb: 12,
   calendarDay: 12,
   sheetTop: 24,
+  button: 14,
   pill: 999,
 } as const;
 

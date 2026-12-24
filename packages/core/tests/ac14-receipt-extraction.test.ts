@@ -51,6 +51,9 @@ function visionGateway(raws: readonly string[]): AiGatewayPort & { calls: Vision
     async streamChat() {
       return err(domainError(REASON.gatewayFailed, "unused"));
     },
+    async testModelConnection() {
+      return err(domainError(REASON.gatewayFailed, "network"));
+    },
     async extractVision(request) {
       const index = calls.length;
       calls.push(request);
