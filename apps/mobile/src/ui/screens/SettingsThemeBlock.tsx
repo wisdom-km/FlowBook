@@ -1,10 +1,11 @@
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import type { AppController } from "../../composition/appController";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
+import type { AppearanceState } from "../../composition/appearanceOps";
 import type { ScreenFailure } from "../model/core5Models";
 import { APP_THEMES } from "../tokens/themes";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, color, typeRole, type FontPreference } from "../tokens/tokens";
+import { MIN_TOUCH_TARGET, typeRole, type FontPreference } from "../tokens/tokens";
 
 interface SettingsThemeBlockProps {
   readonly controller: AppController;
@@ -17,6 +18,7 @@ interface SettingsThemeBlockProps {
   readonly onFontPrivacy: (font: FontPreference, privacy: boolean) => void;
   readonly onBiometric: (value: boolean) => void;
   readonly onSaved: (value: ScreenFailure | null, notice: string | null) => void;
+  readonly onApplied: (saved: AppearanceState) => void;
   readonly onChange: () => void;
 }
 
@@ -31,6 +33,7 @@ export function SettingsThemeBlock(props: SettingsThemeBlockProps) {
         props.onSaved(saved, null);
         return;
       }
+      props.onApplied(saved);
       props.onSaved(null, "已保存主题。");
       props.onChange();
     });
@@ -65,11 +68,12 @@ export function SettingsThemeBlock(props: SettingsThemeBlockProps) {
                   props.onSaved(saved, null);
                   return;
                 }
+                props.onApplied(saved);
                 props.onSaved(null, "已保存主题。");
                 props.onChange();
               });
             }}
-            trackColor={{ false: color.border, true: theme.primary }}
+            trackColor={{ false: theme.border, true: theme.primary }}
           />
         </View>
         <ListRow onPress={() => props.onFontPrivacy("system_inter", props.privacy)}>
@@ -80,11 +84,11 @@ export function SettingsThemeBlock(props: SettingsThemeBlockProps) {
         </ListRow>
         <View style={styles.switchRow}>
           <Text style={[styles.name, { color: theme.ink }]}>默认隐藏金额</Text>
-          <Switch value={props.privacy} onValueChange={(value) => props.onFontPrivacy(props.font, value)} trackColor={{ false: color.border, true: theme.primary }} />
+          <Switch value={props.privacy} onValueChange={(value) => props.onFontPrivacy(props.font, value)} trackColor={{ false: theme.border, true: theme.primary }} />
         </View>
         <View style={styles.switchRow}>
           <Text style={[styles.name, { color: theme.ink }]}>生物识别锁</Text>
-          <Switch value={props.biometric} onValueChange={props.onBiometric} trackColor={{ false: color.border, true: theme.primary }} />
+          <Switch value={props.biometric} onValueChange={props.onBiometric} trackColor={{ false: theme.border, true: theme.primary }} />
         </View>
       </GroupedCard>
     </View>

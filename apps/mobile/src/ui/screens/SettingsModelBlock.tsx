@@ -8,7 +8,7 @@ import { ChoiceChip } from "../components/ChoiceChip";
 import type { ScreenFailure } from "../model/core5Models";
 import type { ThinkGear } from "../../composition/appearanceOps";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, color, typeRole } from "../tokens/tokens";
+import { MIN_TOUCH_TARGET, typeRole } from "../tokens/tokens";
 
 interface SettingsModelBlockProps {
   readonly controller: AppController;
@@ -105,6 +105,11 @@ export function SettingsModelBlock(props: SettingsModelBlockProps) {
               <FlowTextField label="模型 ID" value={chatModel} onChangeText={setChatModel} placeholder="模型名" />
               <FlowTextField label="密钥" value={chatKey} onChangeText={setChatKey} secure={!showChatKey} placeholder={chatOn ? "已保存，留空则沿用" : "密钥"} />
               <Pressable accessibilityRole="button" onPress={() => setShowChatKey((value) => !value)} style={styles.hit}><Text style={{ color: theme.primary }}>{showChatKey ? "隐藏" : "显示"}</Text></Pressable>
+              <View style={styles.actions}>
+                <View style={styles.action}><SecondaryButton kind="personal" label={chatBusy ? "测试中…" : "测试连通"} disabled={chatBusy} onPress={() => probe("chat")} /></View>
+                <View style={styles.action}><PrimaryButton kind="personal" label="保存" onPress={save} /></View>
+              </View>
+              {chatProbe !== null ? <Text selectable style={[styles.probe, { color: theme.ink }]}>{chatProbe}</Text> : null}
             </View>
           ) : null}
           <Fold title="识图模型" summary={visionOn ? visionModel || "已配置" : "未配置"} open={visionOpen} onToggle={() => setVisionOpen((value) => !value)} />
@@ -114,17 +119,13 @@ export function SettingsModelBlock(props: SettingsModelBlockProps) {
               <FlowTextField label="模型 ID" value={visionModel} onChangeText={setVisionModel} placeholder="模型名" />
               <FlowTextField label="密钥" value={visionKey} onChangeText={setVisionKey} secure={!showVisionKey} placeholder={visionOn ? "已保存，留空则沿用" : "密钥"} />
               <Pressable accessibilityRole="button" onPress={() => setShowVisionKey((value) => !value)} style={styles.hit}><Text style={{ color: theme.primary }}>{showVisionKey ? "隐藏" : "显示"}</Text></Pressable>
+              <View style={styles.actions}>
+                <View style={styles.action}><SecondaryButton kind="personal" label={visionBusy ? "测试中…" : "测试连通"} disabled={visionBusy} onPress={() => probe("vision")} /></View>
+                <View style={styles.action}><PrimaryButton kind="personal" label="保存" onPress={save} /></View>
+              </View>
+              {visionProbe !== null ? <Text selectable style={[styles.probe, { color: theme.ink }]}>{visionProbe}</Text> : null}
             </View>
           ) : null}
-          <View style={styles.actions}>
-            <View style={styles.action}><SecondaryButton kind="personal" label={chatBusy ? "测试中…" : "测试连通"} disabled={chatBusy} onPress={() => probe("chat")} /></View>
-            <View style={styles.action}><PrimaryButton kind="personal" label="保存" onPress={save} /></View>
-          </View>
-          {chatProbe !== null ? <Text selectable style={styles.probe}>{chatProbe}</Text> : null}
-          <View style={styles.actions}>
-            <View style={styles.action}><SecondaryButton kind="personal" label={visionBusy ? "测试中…" : "测试连通"} disabled={visionBusy} onPress={() => probe("vision")} /></View>
-          </View>
-          {visionProbe !== null ? <Text selectable style={styles.probe}>{visionProbe}</Text> : null}
           <Text style={[styles.name, { color: theme.ink }]}>AI 思考强度</Text>
           <View style={styles.gears}>
             {GEARS.map((item) => (
@@ -167,5 +168,5 @@ const styles = StyleSheet.create({
   action: { flex: 1 },
   gears: { flexDirection: "row", gap: 8 },
   hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET },
-  probe: { color: color.ink },
+  probe: {},
 });

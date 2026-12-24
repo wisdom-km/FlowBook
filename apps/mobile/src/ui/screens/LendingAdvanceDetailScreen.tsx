@@ -10,7 +10,8 @@ import { ScreenNotice } from "../components/ScreenNotice";
 import type { LendingBoardModel } from "../model/dailyModels";
 import type { ScreenFailure } from "../model/core5Models";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, color, moneyLabel, radius, typeRole } from "../tokens/tokens";
+import { formatDisplayMoney } from "../tokens/moneyFormat";
+import { MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 
 interface LendingAdvanceDetailScreenProps {
   readonly controller: AppController;
@@ -73,7 +74,7 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
               {model.loans.map((loan, index) => (
                 <ListRow key={loan.entryId} last={index === model.loans.length - 1}>
                   <Text style={[styles.name, { color: theme.ink }]}>{`${loan.kind === "lending" ? "借出" : "借入"} · ${loan.description}`}</Text>
-                  <Text style={{ color: theme.inkMuted }}>{`本金 ${moneyLabel(loan.principalMinor, loan.currency, hidden)} · 已还 ${moneyLabel(loan.repaidMinor, loan.currency, hidden)}`}</Text>
+                  <Text style={{ color: theme.inkMuted }}>{`本金 ${formatDisplayMoney(loan.principalMinor, loan.currency, hidden)} · 已还 ${formatDisplayMoney(loan.repaidMinor, loan.currency, hidden)}`}</Text>
                   <MoneyText amountMinor={loan.openMinor} currency={loan.currency} hidden={hidden} />
                   <TextInput
                     value={amounts[loan.entryId] ?? ""}

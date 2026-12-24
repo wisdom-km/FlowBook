@@ -3,14 +3,17 @@ import { addMinor, crossRateE6, FALLBACK_CNY_PER_UNIT_E6, type CnyPerUnitE6, typ
 export interface CurrencyTotal {
   readonly currency: CurrencyCode;
   readonly nativeMinor: number;
-}
-
-export function hideTransitionAccount(name: string, included: boolean): boolean {
-  return !included && (name === "校准调整" || name === "日常支出" || name === "日常收入");
+  readonly baseEquivalentMinor: number;
 }
 
 export function currencyTotalsOf(
-  rows: readonly { readonly currency: CurrencyCode; readonly nativeMinor: number; readonly baseEquivalentMinor: number; readonly included: boolean }[],
+  rows: readonly {
+    readonly currency: CurrencyCode;
+    readonly nativeMinor: number;
+    readonly baseEquivalentMinor: number;
+    readonly included: boolean;
+    readonly groupKind: string;
+  }[],
   base: CurrencyCode,
 ): readonly CurrencyTotal[] {
   const native = new Map<string, number>();
@@ -19,8 +22,9 @@ export function currencyTotalsOf(
     if (!row.included) {
       continue;
     }
-    native.set(row.currency, addMinor(native.get(row.currency) ?? 0, row.nativeMinor));
-    equated.set(row.currency, addMinor(equated.get(row.currency) ?? 0, row.baseEquivalentMinor));
+    const sign = row.groupKind === "liability" ? -1 : 1;
+    native.set(row.currency, addMinor(native.get(row.currency) ?? 0, sign * row.nativeMinor));
+    equated.set(row.currency, addMinor(equated.get(row.currency) ?? 0, sign * row.baseEquivalentMinor));
   }
   const ranked = [...native.keys()].map((currency) => ({
     currency: currency as CurrencyCode,
@@ -36,7 +40,7 @@ export function currencyTotalsOf(
     }
     return right.equated - left.equated;
   });
-  return ranked.map((row) => ({ currency: row.currency, nativeMinor: row.nativeMinor }));
+  return ranked.map((row) => ({ currency: row.currency, nativeMinor: row.nativeMinor, baseEquivalentMinor: row.equated }));
 }
 
 function rateText(rateE6: number): string {

@@ -57,7 +57,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
     return () => {
       live = false;
     };
-  }, [props.controller, notice]);
+  }, [props.controller]);
   const mark = (saved: { ok: true } | ScreenFailure, message: string) => {
     if (!saved.ok) {
       setNotice(null);
@@ -77,9 +77,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
         <View style={styles.top}>
           <View style={styles.side} />
           <Text style={[styles.title, { color: theme.ink }]}>设置</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="关闭设置" onPress={props.onClose} style={styles.side}>
-            <Text style={{ color: theme.ink, fontSize: 22 }}>×</Text>
-          </Pressable>
+          <View style={styles.side} />
         </View>
         {failure !== null ? <ScreenNotice title="设置没有完成" detail={failure.message} requestId={failure.requestId} /> : null}
         {notice !== null ? <Text style={styles.ok}>{notice}</Text> : null}
@@ -94,7 +92,12 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
           onFontPrivacy={(nextFont, nextPrivacy) => {
             setFont(nextFont);
             setPrivacy(nextPrivacy);
-            void props.controller.savePreferenceStatus({ fontPreference: nextFont, privacyHidden: nextPrivacy }).then((saved) => mark(saved, "已保存偏好。"));
+            void props.controller.savePreferenceStatus({ fontPreference: nextFont, privacyHidden: nextPrivacy }).then((saved) => {
+              mark(saved, "已保存偏好。");
+              if (saved.ok) {
+                props.onChange();
+              }
+            });
           }}
           onBiometric={(value) => {
             void props.controller.setBiometricEnabled(value).then((saved) => {
@@ -107,11 +110,17 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
               setFailure(null);
               setBiometric(value);
               setNotice(saved.message);
+              props.onChange();
             });
           }}
           onSaved={(next, text) => {
             setFailure(next);
             setNotice(text);
+          }}
+          onApplied={(saved) => {
+            setPersonalThemeId(saved.personalThemeId);
+            setCompanyThemeId(saved.companyThemeId);
+            setCompanyIndependentTheme(saved.companyIndependentTheme);
           }}
           onChange={props.onChange}
         />
@@ -121,7 +130,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
           <ListRow onPress={() => { void props.controller.shareBackupFile().then((saved) => mark(saved, "已导出并分享备份。")); }}>
             <RowCopy title="导出并分享 .flowbook" detail="打包账本文件并交给系统分享" />
           </ListRow>
-          <ListRow onPress={() => { void props.controller.restoreBackupFromFile().then((saved) => mark(saved, "已按备份恢复账本。")); }}>
+          <ListRow onPress={() => { void props.controller.restoreBackupFromFile().then((saved) => { mark(saved, "已按备份恢复账本。"); if (saved.ok) { props.onChange(); } }); }}>
             <RowCopy title="从文件恢复 .flowbook" detail="选择备份包换机恢复" />
           </ListRow>
           <ListRow onPress={props.onOpenImport}><RowCopy title="账单导入" detail="微信或支付宝账单" /></ListRow>
@@ -129,7 +138,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
         </GroupedCard>
         {props.controller.currentWorkspace()?.type === "company" ? (
           <GroupedCard>
-            <ListRow last onPress={() => { void props.controller.importClaimFromFile().then((saved) => mark(saved, "已导入报销包，等待审核。")); }}>
+            <ListRow last onPress={() => { void props.controller.importClaimFromFile().then((saved) => { mark(saved, "已导入报销包，等待审核。"); if (saved.ok) { props.onChange(); } }); }}>
               <RowCopy title="从文件导入 .flowclaim" detail="只进入当前公司账本" />
             </ListRow>
           </GroupedCard>
@@ -153,7 +162,25 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
                 });
               });
             }} />
-            <Pressable accessibilityRole="button" onPress={() => setLogsOpen((value) => !value)} style={styles.logToggle}>
+            <Pressable accessibilityRole="button" onPress={() => {
+              if (logsOpen) {
+                setLogsOpen(false);
+                return;
+              }
+              if (logs.trim().length > 0) {
+                setLogsOpen(true);
+                return;
+              }
+              void props.controller.exportLogs().then((shown) => {
+                if (!shown.ok) {
+                  setFailure(shown);
+                  setNotice(null);
+                  return;
+                }
+                setLogs(shown.text);
+                setLogsOpen(true);
+              });
+            }} style={styles.logToggle}>
               <Text style={[styles.name, { color: theme.ink }]}>{logsOpen ? "收起最近 3 条日志" : "最近 3 条日志"}</Text>
             </Pressable>
             {logsOpen ? tail.map((line) => <Text key={line} selectable style={{ color: theme.inkMuted }}>{line}</Text>) : null}

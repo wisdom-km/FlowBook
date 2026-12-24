@@ -28,9 +28,29 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   const [live, setLive] = useState("");
   const [draft, setDraft] = useState(props.controller.draft());
   const workspaceId = workspace?.id ?? null;
+  const restoredBook = useRef<string | null>(null);
   useEffect(() => {
     setDraft(props.controller.draft());
-  }, [workspaceId, props.controller]);
+    if (workspaceId === null || props.controller.messages().length > 0 || restoredBook.current === workspaceId) {
+      return;
+    }
+    let live = true;
+    void props.controller.listChatSessions("").then((list) => {
+      if (!live || props.controller.messages().length > 0) {
+        return;
+      }
+      restoredBook.current = workspaceId;
+      const newest = [...list.pinned, ...list.recent].reduce<(typeof list.recent)[number] | null>((best, row) => {
+        return best === null || row.updatedAt > best.updatedAt ? row : best;
+      }, null);
+      if (newest !== null) {
+        void props.controller.selectChatSession(newest.id).then(() => props.onChange());
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [workspaceId, props.controller, props.onChange]);
   const messages = props.controller.messages();
   const listRef = useRef<FlatList<ChatMessageModel>>(null);
   const stick = () => {
@@ -128,7 +148,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   top: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 8, paddingTop: 4 },
   side: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
-  strip: { alignSelf: "center", borderRadius: radius.pill, borderWidth: 1, justifyContent: "center", marginTop: 4, minHeight: 36, paddingHorizontal: 14 },
+  strip: { alignSelf: "center", borderRadius: radius.pill, borderWidth: 1, justifyContent: "center", marginTop: 4, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 14 },
   stripText: { fontWeight: typeRole.emphasis },
   degrade: { fontWeight: typeRole.emphasis, paddingHorizontal: 16, paddingTop: 8 },
   list: { flex: 1, paddingHorizontal: 12 },

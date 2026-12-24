@@ -70,11 +70,11 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
   }
   const counterpartyLabel = kind === "transfer" ? "转入账户" : "借贷本金账户";
   return (
-    <KeyboardSafeView style={styles.screen}>
+    <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>手动记一笔</Text>
-        <Text style={styles.muted}>语音请用系统输入法。分类在后台入账，不展示内部过渡户。</Text>
-        <View style={styles.segment}>
+        <Text style={[styles.title, { color: theme.ink }]}>手动记一笔</Text>
+        <Text style={[styles.muted, { color: theme.inkMuted }]}>语音请用系统输入法。分类在后台入账，不展示内部过渡户。</Text>
+        <View style={[styles.segment, { backgroundColor: theme.card, borderColor: theme.border }]}>
           {KINDS.map((item) => {
             const on = kind === item.id;
             return (
@@ -105,25 +105,25 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
                   setChip("餐饮");
                 }
               }}
-              style={[styles.template, { borderColor: theme.primary }]}
+              style={[styles.template, { backgroundColor: theme.card, borderColor: theme.primary }]}
             >
-              <Text style={styles.segmentText}>{item.label}</Text>
+              <Text style={[styles.segmentText, { color: theme.ink }]}>{item.label}</Text>
             </Pressable>
           ))}
         </ScrollView>
-        <View style={styles.amountCard}>
+        <View style={[styles.amountCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <Text style={[styles.currency, { color: theme.primary }]}>{payment?.currency ?? workspace.baseCurrency}</Text>
           <TextInput
             value={amountText}
             onChangeText={setAmountText}
             keyboardType="decimal-pad"
             placeholder="0.00"
-            placeholderTextColor={color.inkSubtle}
-            style={styles.amount}
+            placeholderTextColor={theme.inkSubtle}
+            style={[styles.amount, { color: theme.ink }]}
           />
         </View>
         {funding.length === 0 ? <ScreenNotice title="还没有收付账户" detail="先在资产里添加计入净资产的真实账户。" /> : null}
-        <Text style={styles.label}>收付账户</Text>
+        <Text style={[styles.label, { color: theme.ink }]}>收付账户</Text>
         <View style={styles.stack}>
           {funding.map((item) => (
             <AccountRow key={item.id} item={item} selected={item.id === paymentAccountId} tint={theme.primary} onPress={() => setPaymentAccountId(item.id)} />
@@ -131,7 +131,7 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
         </View>
         {kind === "expense" || kind === "income" ? (
           <>
-            <Text style={styles.label}>{kind === "income" ? "收入分类" : "支出分类"}</Text>
+            <Text style={[styles.label, { color: theme.ink }]}>{kind === "income" ? "收入分类" : "支出分类"}</Text>
             <View style={styles.chips}>
               {chips.map((item) => {
                 const on = chip === item;
@@ -145,7 +145,7 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
           </>
         ) : (
           <>
-            <Text style={styles.label}>{counterpartyLabel}</Text>
+            <Text style={[styles.label, { color: theme.ink }]}>{counterpartyLabel}</Text>
             <View style={styles.stack}>
               {funding.filter((item) => item.id !== paymentAccountId).map((item) => (
                 <AccountRow key={item.id} item={item} selected={item.id === otherAccountId} tint={theme.primary} onPress={() => setOtherAccountId(item.id)} />
@@ -158,7 +158,7 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
         {cross ? (
           <>
             <FlowTextField label={kind === "transfer" ? "实际转出" : "实际扣款"} value={settledText} onChangeText={setSettledText} keyboardType="decimal-pad" placeholder="实扣或实到金额" />
-            <Text style={styles.muted}>{rateText === null ? "填写两边金额后显示锁定汇率" : `锁定汇率 ${rateText}`}</Text>
+            <Text style={[styles.muted, { color: theme.inkMuted }]}>{rateText === null ? "填写两边金额后显示锁定汇率" : `锁定汇率 ${rateText}`}</Text>
           </>
         ) : null}
         {notice !== null ? <Text selectable style={styles.warn}>{notice}</Text> : null}
@@ -225,25 +225,25 @@ function todayText(): string {
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: color.canvas, flex: 1 },
-  content: { gap: 10, padding: 16, paddingBottom: 28 },
-  title: { color: color.ink, fontSize: 28, fontWeight: typeRole.emphasis },
-  label: { color: color.ink, fontWeight: typeRole.emphasis },
-  muted: { color: color.inkMuted },
+  screen: { flex: 1 },
+  content: { gap: 10, padding: 12, paddingBottom: 28 },
+  title: { fontSize: 28, fontWeight: typeRole.emphasis },
+  label: { fontWeight: typeRole.emphasis },
+  muted: {},
   warn: { color: color.danger },
-  segment: { backgroundColor: color.surface, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, flexDirection: "row", flexWrap: "wrap", gap: 4, padding: 4 },
+  segment: { borderRadius: radius.thumb, borderWidth: 1, flexDirection: "row", flexWrap: "wrap", gap: 4, padding: 4 },
   segmentItem: { borderRadius: radius.thumb, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
-  segmentText: { color: color.ink, fontWeight: typeRole.emphasis },
+  segmentText: { fontWeight: typeRole.emphasis },
   templates: { gap: 8 },
-  template: { backgroundColor: color.surface, borderRadius: radius.pill, borderWidth: 1, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 14 },
-  amountCard: { alignItems: "center", backgroundColor: color.surface, borderColor: color.border, borderRadius: radius.card, borderWidth: 1, flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
+  template: { borderRadius: radius.pill, borderWidth: 1, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 14 },
+  amountCard: { alignItems: "center", borderRadius: radius.card, borderWidth: 1, flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 12 },
   currency: { fontFamily: OPEN_FONT.interBold, fontSize: 18, fontVariant: tabularNums, fontWeight: typeRole.emphasis },
-  amount: { color: color.ink, flex: 1, fontFamily: OPEN_FONT.interBold, fontSize: 32, fontVariant: tabularNums, fontWeight: typeRole.emphasis, minHeight: 48 },
+  amount: { flex: 1, fontFamily: OPEN_FONT.interBold, fontSize: 32, fontVariant: tabularNums, fontWeight: typeRole.emphasis, minHeight: 48 },
   stack: { gap: 8 },
-  account: { alignItems: "center", backgroundColor: color.surface, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, flexDirection: "row", gap: 10, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12, paddingVertical: 8 },
+  account: { alignItems: "center", borderRadius: radius.thumb, borderWidth: 1, flexDirection: "row", gap: 10, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12, paddingVertical: 8 },
   accountText: { flex: 1 },
-  accountName: { color: color.ink, fontWeight: typeRole.emphasis },
+  accountName: { fontWeight: typeRole.emphasis },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: { backgroundColor: color.surface, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
+  chip: { borderRadius: radius.thumb, borderWidth: 1, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
   submit: { marginTop: 8 },
 });

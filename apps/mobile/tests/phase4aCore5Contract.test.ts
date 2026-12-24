@@ -217,7 +217,7 @@ describe("phase 4a core 5 contract", () => {
       throw new Error(visible.message);
     }
     expect(visible.netWorthLabel).toBe(formatMinor(20_000, "CNY"));
-    expect(marked(controller, "2026-12-20").items[0]?.amountLabel).toBe(formatMinor(1_000, "CNY"));
+    expect(marked(controller, "2026-12-20").items[0]?.amountLabel).toBe("10.00 CNY");
     controller.setPrivacyHidden(true);
     const hidden = await controller.assets();
     if (!hidden.ok) {
@@ -231,7 +231,7 @@ describe("phase 4a core 5 contract", () => {
       throw new Error(restored.message);
     }
     expect(restored.netWorthLabel).toBe(formatMinor(restored.netWorthMinor, restored.currency));
-    expect(marked(controller, "2026-12-20").items[0]?.amountLabel).toBe(formatMinor(1_000, "CNY"));
+    expect(marked(controller, "2026-12-20").items[0]?.amountLabel).toBe("10.00 CNY");
   });
 
   it("maps the three calendar filters onto 12px cells", () => {

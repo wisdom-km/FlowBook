@@ -6,8 +6,8 @@ import { SidebarDrawer } from "./SidebarDrawer";
 import type { AppController } from "../../composition/appController";
 import { FlowTabBar, type FlowTabId } from "../components/FlowTabBar";
 import type { AssetsScreenModel, ScreenFailure } from "../model/core5Models";
-import { ThemeScope, useResolvedTheme } from "../tokens/ThemeContext";
-import { color } from "../tokens/tokens";
+import { ThemeScope, useAppTheme, useResolvedTheme } from "../tokens/ThemeContext";
+import { typeRole } from "../tokens/tokens";
 import { AccountDetailScreen } from "./AccountDetailScreen";
 import { AiBatchConfirmSheet } from "./AiBatchConfirmSheet";
 import { AiConfirmInvoiceScreen } from "./AiConfirmInvoiceScreen";
@@ -195,7 +195,7 @@ export function FlowShell(props: FlowShellProps) {
       </View>
       {keyboardOpen ? null : <FlowTabBar selected={tab} kind={kind} onSelect={setTab} />}
       {top !== null ? (
-        <SafeAreaView edges={["top", "left", "right"]} style={styles.overlay}>
+        <SafeAreaView edges={["top", "left", "right"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
           {top.kind === "manual" ? (
             <ManualEntryFormScreen controller={props.controller} onClose={pop} onPosted={() => { pop(); bump(); }} />
           ) : null}
@@ -233,7 +233,7 @@ export function FlowShell(props: FlowShellProps) {
         }}
       />
       {overlay !== null ? (
-        <SafeAreaView edges={["top", "left", "right"]} style={styles.overlay}>
+        <SafeAreaView edges={["top", "left", "right"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
           {overlay === "settings" ? (
             <SettingsDiagnosticsScreen
               controller={props.controller}
@@ -259,7 +259,7 @@ export function FlowShell(props: FlowShellProps) {
       ) : null}
       <CalendarExportSheet controller={props.controller} visible={calendarOpen} onClose={() => setCalendarOpen(false)} />
       {cardId !== null ? (
-        <SafeAreaView edges={["top", "left", "right"]} style={styles.overlay}>
+        <SafeAreaView edges={["top", "left", "right"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
           <AiConfirmInvoiceScreen
             key={cardId}
             controller={props.controller}
@@ -311,23 +311,24 @@ export function FlowShell(props: FlowShellProps) {
 }
 
 function ExitHint(props: { readonly visible: boolean }) {
+  const theme = useAppTheme();
   if (!props.visible) {
     return null;
   }
   return (
     <View pointerEvents="none" style={styles.toastWrap}>
-      <View style={styles.toast}>
-        <Text style={styles.toastText}>再滑一次退出 FlowBook</Text>
+      <View style={[styles.toast, { backgroundColor: theme.ink }]}>
+        <Text style={[styles.toastText, { color: theme.card }]}>再滑一次退出流记</Text>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: color.canvas, flex: 1 },
+  screen: { flex: 1 },
   body: { flex: 1 },
-  overlay: { ...StyleSheet.absoluteFill, backgroundColor: color.canvas },
+  overlay: { ...StyleSheet.absoluteFill },
   toastWrap: { alignItems: "center", bottom: 24, left: 0, position: "absolute", right: 0 },
-  toast: { backgroundColor: color.ink, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10 },
-  toastText: { color: color.surface, fontWeight: "700" },
+  toast: { borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10 },
+  toastText: { fontWeight: typeRole.emphasis },
 });

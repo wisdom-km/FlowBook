@@ -18,10 +18,19 @@ export interface ChatSessionList {
   readonly recent: readonly ChatSessionSummary[];
 }
 
-const selectedIds = new Map<string, string>();
+export interface ChatSelection {
+  get(workspaceId: string): string | null;
+  set(workspaceId: string, id: string): void;
+  clear(workspaceId: string): void;
+}
 
-export function selectedChatId(workspaceId: string): string | null {
-  return selectedIds.get(workspaceId) ?? null;
+export function createChatSelection(): ChatSelection {
+  const selectedIds = new Map<string, string>();
+  return {
+    get: (workspaceId) => selectedIds.get(workspaceId) ?? null,
+    set: (workspaceId, id) => { selectedIds.set(workspaceId, id); },
+    clear: (workspaceId) => { selectedIds.delete(workspaceId); },
+  };
 }
 
 export function chatSessionPath(filesRoot: string, workspaceId: string): string {
@@ -77,11 +86,12 @@ export async function listChatSessions(
   workspaceId: string,
   query: string,
   log: SidecarLog,
+  selection: ChatSelection,
 ): Promise<ChatSessionList> {
   const sessions = (await load(fs, chatSessionPath(filesRoot, workspaceId), log)).filter((session) => matches(session, query)).sort(newer);
   return {
     ok: true,
-    selectedId: selectedIds.get(workspaceId) ?? null,
+    selectedId: selection.get(workspaceId),
     pinned: sessions.filter((session) => session.pinned === true).map(summary),
     recent: sessions.filter((session) => session.pinned !== true).map(summary),
   };
@@ -94,13 +104,14 @@ export async function createChatSession(
   id: string,
   nowIso: string,
   log: SidecarLog,
+  selection: ChatSelection,
 ): Promise<ChatSessionSummary> {
   const file = chatSessionPath(filesRoot, workspaceId);
   const sessions = await load(fs, file, log);
   const created: ChatSession = { id, title: "主对话", pinned: false, updatedAt: nowIso, turns: [] };
   sessions.push(created);
   await writeSessions(fs, file, { sessions });
-  selectedIds.set(workspaceId, id);
+  selection.set(workspaceId, id);
   return summary(created);
 }
 
@@ -110,13 +121,14 @@ export async function selectChatSession(
   workspaceId: string,
   id: string,
   log: SidecarLog,
+  selection: ChatSelection,
 ): Promise<ChatSession | ScreenFailure> {
   const sessions = await load(fs, chatSessionPath(filesRoot, workspaceId), log);
   const found = sessions.find((session) => session.id === id);
   if (found === undefined) {
     return fail(log.requestId, "找不到这则对话。");
   }
-  selectedIds.set(workspaceId, id);
+  selection.set(workspaceId, id);
   return found;
 }
 
@@ -147,6 +159,7 @@ export async function deleteChatSession(
   workspaceId: string,
   id: string,
   log: SidecarLog,
+  selection: ChatSelection,
 ): Promise<{ readonly ok: true } | ScreenFailure> {
   const file = chatSessionPath(filesRoot, workspaceId);
   const sessions = await load(fs, file, log);
@@ -154,13 +167,13 @@ export async function deleteChatSession(
     return fail(log.requestId, "找不到这则对话。");
   }
   await writeSessions(fs, file, { sessions: sessions.filter((session) => session.id !== id) });
-  if (selectedIds.get(workspaceId) === id) {
-    selectedIds.delete(workspaceId);
+  if (selection.get(workspaceId) === id) {
+    selection.clear(workspaceId);
   }
   return { ok: true };
 }
 
-export async function recordChatTurn(deps: AppControllerDeps, workspaceId: string, role: string, text: string): Promise<void> {
+export async function recordChatTurn(deps: AppControllerDeps, selection: ChatSelection, workspaceId: string, role: string, text: string): Promise<void> {
   const device = deps.device;
   if (device === undefined) {
     return;
@@ -168,13 +181,13 @@ export async function recordChatTurn(deps: AppControllerDeps, workspaceId: strin
   const log: SidecarLog = { logger: deps.logger, requestId: deps.requestId() };
   const file = chatSessionPath(device.filesRoot, workspaceId);
   const sessions = await load(device.fs, file, log);
-  let id = selectedIds.get(workspaceId);
+  let id = selection.get(workspaceId);
   let index = sessions.findIndex((session) => session.id === id);
   if (index < 0) {
     id = deps.entryId();
     sessions.push({ id, title: "主对话", pinned: false, updatedAt: deps.now(), turns: [] });
     index = sessions.length - 1;
-    selectedIds.set(workspaceId, id);
+    selection.set(workspaceId, id);
   }
   const current = sessions[index];
   if (current === undefined || id === undefined) {

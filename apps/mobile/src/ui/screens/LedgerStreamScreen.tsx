@@ -11,7 +11,7 @@ import type { EntryBadge, StreamFilter, StreamModel, StreamRowModel } from "../m
 import type { ScreenFailure } from "../model/core5Models";
 import { formatDisplayMoney } from "../tokens/moneyFormat";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
+import { MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole } from "../tokens/tokens";
 
 const FILTERS: readonly { id: StreamFilter; label: string }[] = [
   { id: "all", label: "全部" },
@@ -84,7 +84,7 @@ export function LedgerStreamScreen(props: LedgerStreamScreenProps) {
                   <View style={styles.rowText}>
                     <Text style={[styles.name, { color: theme.ink }]}>{row.description}</Text>
                     <Text style={{ color: theme.inkMuted }}>{row.crossCurrency ? `${row.accountName} · 锁汇 ${row.rateLabel}` : `${row.accountName} · ${row.kindLabel}`}</Text>
-                    {row.crossCurrency ? <Text style={{ color: theme.inkMuted }}>{`≈ ${formatDisplayMoney(row.baseMinor, row.baseCurrency, hidden, row.flowSign)}`}</Text> : null}
+                    {row.crossCurrency ? <Text style={{ color: theme.inkMuted, fontVariant: tabularNums }}>{`≈ ${formatDisplayMoney(row.baseMinor, row.baseCurrency, hidden, row.flowSign)}`}</Text> : null}
                     {row.badge !== null ? <SemanticBadge tone={BADGE[row.badge].tone} label={BADGE[row.badge].label} /> : null}
                   </View>
                   <MoneyText amountMinor={row.amountMinor} currency={row.currency} hidden={hidden} sign={row.flowSign} toneColor={amountColor(row)} />

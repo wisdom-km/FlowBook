@@ -2,6 +2,7 @@ import { buildMonthBoard, type StreamDelta, type Workspace, type WorkspaceType }
 import type { PendingCard } from "./appLedger";
 import { readAssets } from "./assetRead";
 import { type AppControllerDeps } from "./appControllerTypes";
+import { createChatSelection } from "./chatHistory";
 import { presentTurn, sendAssistantMessage, storedTurns, type StoredTurn } from "./chatThread";
 import { calendarQuery, companyFilter, dueCount, personalFilter, shiftMonth, todayOf, totalsMatch } from "./controllerSupport";
 import { bindDaily } from "./dailyBooks";
@@ -57,6 +58,7 @@ export function createAppController(deps: AppControllerDeps) {
   const threads = new Map<string, StoredTurn[]>();
   const suggestions = new Map<string, InvoiceConfirmInput>();
   const selected = new Map<string, string>();
+  const chats = createChatSelection();
   let currentId: string | null = null;
   let pendingSwitchId: string | null = null;
   let hidden = false;
@@ -117,12 +119,11 @@ export function createAppController(deps: AppControllerDeps) {
     confirmed: confirmedCards,
     forgetCard,
     confirmCard,
-    setPrivacy: (value) => {
-      hidden = value;
-    },
+    setPrivacy: (value) => { hidden = value; },
     replaceThread: (workspaceId, turns) => {
       threads.set(workspaceId, storedTurns(turns, deps.entryId));
     },
+    chats,
   });
 
   function forgetCard(workspaceId: string, cardId: string): void {
@@ -140,9 +141,7 @@ export function createAppController(deps: AppControllerDeps) {
   }
 
   return {
-    aiAvailable(): boolean {
-      return deps.gateway !== null;
-    },
+    aiAvailable(): boolean { return deps.gateway !== null; },
     currentWorkspace(): { id: string; type: WorkspaceType; name: string; baseCurrency: Workspace["baseCurrency"] } | null {
       const workspace = current();
       if (workspace === null) {
@@ -185,9 +184,7 @@ export function createAppController(deps: AppControllerDeps) {
       pendingSwitchId = null;
       return { ok: true };
     },
-    cancelSwitch(): void {
-      pendingSwitchId = null;
-    },
+    cancelSwitch(): void { pendingSwitchId = null; },
     draft(): string {
       return currentId === null ? "" : deps.chat.getState().book(currentId).draftText;
     },
@@ -249,12 +246,8 @@ export function createAppController(deps: AppControllerDeps) {
       deps.chat.getState().setCalendar(currentId, { ...calendar, year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) });
       selected.set(currentId, today);
     },
-    privacyHidden(): boolean {
-      return hidden;
-    },
-    setPrivacyHidden(value: boolean): void {
-      hidden = value;
-    },
+    privacyHidden(): boolean { return hidden; },
+    setPrivacyHidden(value: boolean): void { hidden = value; },
     beginProgrammaticScroll(): void {
       deps.chat.getState().beginProgrammaticScroll();
     },
@@ -374,6 +367,10 @@ export function createAppController(deps: AppControllerDeps) {
       return { match: true, message: "税额反算一致" };
     },
     confirmInvoice: confirmCard,
+    selectedChatId(): string | null {
+      const workspace = current();
+      return workspace === null ? null : chats.get(workspace.id);
+    },
     sendMessage(text: string, onDelta?: (delta: StreamDelta) => void): Promise<ChatMessageModel | ScreenFailure> {
       const workspace = current();
       if (workspace === null) {
@@ -387,6 +384,7 @@ export function createAppController(deps: AppControllerDeps) {
         calendar: bookCalendar(workspace.id),
         hidden,
         text,
+        selection: chats,
         onDelta,
       });
     },

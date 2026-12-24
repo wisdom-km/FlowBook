@@ -10,7 +10,8 @@ import { ScreenNotice } from "../components/ScreenNotice";
 import type { EntryDetailModel } from "../model/dailyModels";
 import type { ScreenFailure } from "../model/core5Models";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, color, moneyLabel, radius, typeRole } from "../tokens/tokens";
+import { formatDisplayMoney } from "../tokens/moneyFormat";
+import { MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 
 interface EntryDetailScreenProps {
   readonly controller: AppController;
@@ -69,7 +70,7 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
           {model.lines.map((line, index) => (
             <ListRow key={`${line.accountName}-${line.direction}-${index}`} last={index === model.lines.length - 1}>
               <Text style={[styles.name, { color: theme.ink }]}>{`${line.direction === "debit" ? "借" : "贷"} ${line.accountName}`}</Text>
-              <Text style={{ color: theme.inkMuted }}>{`${moneyLabel(line.amountMinor, line.currency, hidden)} · 汇率 ${line.rateLabel}`}</Text>
+              <Text style={{ color: theme.inkMuted }}>{`${formatDisplayMoney(line.amountMinor, line.currency, hidden)} · 汇率 ${line.rateLabel}`}</Text>
             </ListRow>
           ))}
         </GroupedCard>

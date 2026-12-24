@@ -5,11 +5,11 @@ import {
   type Workspace,
   type WorkspaceType,
 } from "@flowbook/core";
-import { moneyLabel } from "../ui/tokens/tokens";
+import { formatDisplayMoney } from "../ui/tokens/moneyFormat";
 import { OFFLINE_AI_MESSAGE, chatMessage, type ChatMessageModel, type ScreenFailure } from "../ui/model/core5Models";
 import type { ChatSlice } from "./appLedger";
 import { thinkGearOf } from "./appearanceOps";
-import { recordChatTurn } from "./chatHistory";
+import { recordChatTurn, type ChatSelection } from "./chatHistory";
 import type { AppControllerDeps } from "./appControllerTypes";
 import { calendarQuery, todayOf } from "./controllerSupport";
 import type { InvoiceConfirmInput } from "./invoicePost";
@@ -58,7 +58,7 @@ export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspa
     cards: turn.cards.map((card) => ({
       id: card.id,
       title: card.title,
-      amountLabel: card.amountMinor === null ? "" : moneyLabel(card.amountMinor, currency, hidden),
+      amountLabel: card.amountMinor === null ? "" : formatDisplayMoney(card.amountMinor, currency, hidden),
     })),
   });
 }
@@ -71,19 +71,22 @@ export async function sendAssistantMessage(input: {
   readonly calendar: ChatSlice["calendar"];
   readonly hidden: boolean;
   readonly text: string;
+  readonly selection: ChatSelection;
   readonly onDelta?: (delta: StreamDelta) => void;
 }): Promise<ChatMessageModel | ScreenFailure> {
   const { deps, workspace } = input;
   const requestId = deps.requestId();
-  const history = (input.threads.get(workspace.id) ?? []).map((turn) => ({ role: turn.role, text: turn.text }));
+  const history = (input.threads.get(workspace.id) ?? []).filter((turn) => !turn.degraded).map((turn) => ({ role: turn.role, text: turn.text }));
   const thread = input.threads.get(workspace.id) ?? [];
   thread.push({ id: deps.entryId(), role: "user", text: input.text, alert: null, cards: [], degraded: false });
-  await recordChatTurn(deps, workspace.id, "user", input.text);
+  await recordChatTurn(deps, input.selection, workspace.id, "user", input.text);
   deps.chat.getState().setDraft(workspace.id, "");
   const show = async (turn: StoredTurn): Promise<ChatMessageModel> => {
     thread.push(turn);
     input.threads.set(workspace.id, thread);
-    await recordChatTurn(deps, workspace.id, "assistant", turn.text);
+    if (!turn.degraded) {
+      await recordChatTurn(deps, input.selection, workspace.id, "assistant", turn.text);
+    }
     return presentTurn(turn, input.hidden, workspace.baseCurrency);
   };
   const quick = chatQuickReply(input.text);

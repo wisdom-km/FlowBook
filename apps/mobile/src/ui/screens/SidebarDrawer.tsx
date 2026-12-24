@@ -7,7 +7,7 @@ import type { ChatSessionSummary } from "../../composition/chatHistory";
 import { AppMark } from "../components/AppMark";
 import { calendarPaint } from "../tokens/themes";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { ICON_STROKE, MIN_TOUCH_TARGET, typeRole } from "../tokens/tokens";
+import { ICON_STROKE, MIN_TOUCH_TARGET, color, typeRole } from "../tokens/tokens";
 
 interface SidebarDrawerProps {
   readonly open: boolean;
@@ -39,6 +39,15 @@ export function SidebarDrawer(props: SidebarDrawerProps) {
   const [pinned, setPinned] = useState<readonly ChatSessionSummary[]>([]);
   const [recent, setRecent] = useState<readonly ChatSessionSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const note = (result: { readonly ok?: boolean; readonly message?: string; readonly requestId?: string; readonly id?: string }): boolean => {
+    if (result.ok === false) {
+      setProblem(`${result.message ?? "没有完成"} ${result.requestId ?? ""}`.trim());
+      return true;
+    }
+    setProblem(null);
+    return false;
+  };
   useEffect(() => {
     if (!props.open) {
       return;
@@ -61,7 +70,10 @@ export function SidebarDrawer(props: SidebarDrawerProps) {
   }
   const run = (label: string) => {
     if (label === "新对话") {
-      void props.controller.createChatSession().then(() => {
+      void props.controller.createChatSession().then((created) => {
+        if (note(created)) {
+          return;
+        }
         props.onChanged();
         props.onNewChat();
       });
@@ -82,7 +94,10 @@ export function SidebarDrawer(props: SidebarDrawerProps) {
         key={row.id}
         accessibilityRole="button"
         onPress={() => {
-          void props.controller.selectChatSession(row.id).then(() => {
+          void props.controller.selectChatSession(row.id).then((found) => {
+            if (note(found)) {
+              return;
+            }
             props.onChanged();
             props.onClose();
           });
@@ -91,12 +106,20 @@ export function SidebarDrawer(props: SidebarDrawerProps) {
       >
         <Text numberOfLines={1} style={[styles.sessionText, { color: on ? theme.onPrimary : theme.ink }]}>{row.title}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel={row.pinned ? "取消置顶" : "置顶"} onPress={() => {
-          void props.controller.togglePinChatSession(row.id).then(() => props.onChanged());
+          void props.controller.togglePinChatSession(row.id).then((pinnedRow) => {
+            if (!note(pinnedRow)) {
+              props.onChanged();
+            }
+          });
         }} style={styles.iconHit}>
           <Pin color={on ? theme.onPrimary : theme.inkMuted} size={16} strokeWidth={ICON_STROKE} />
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="删除对话" onPress={() => {
-          void props.controller.deleteChatSession(row.id).then(() => props.onChanged());
+          void props.controller.deleteChatSession(row.id).then((removed) => {
+            if (!note(removed)) {
+              props.onChanged();
+            }
+          });
         }} style={styles.iconHit}>
           <Trash2 color={on ? theme.onPrimary : theme.inkMuted} size={16} strokeWidth={ICON_STROKE} />
         </Pressable>
@@ -130,6 +153,7 @@ export function SidebarDrawer(props: SidebarDrawerProps) {
             <Text style={[styles.shortcutText, { color: theme.ink }]}>{item.label}</Text>
           </Pressable>
         ))}
+        {problem !== null ? <Text selectable style={[styles.problem, { color: color.danger }]}>{problem}</Text> : null}
         <ScrollView style={styles.list}>
           {pinned.length > 0 ? <Text style={[styles.group, { color: theme.inkMuted }]}>置顶</Text> : null}
           {pinned.map(paint)}
@@ -159,6 +183,7 @@ const styles = StyleSheet.create({
   search: { borderRadius: 12, borderWidth: 1, marginHorizontal: 16, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
   shortcut: { alignItems: "center", flexDirection: "row", gap: 10, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 16 },
   shortcutText: { fontWeight: typeRole.emphasis },
+  problem: { marginHorizontal: 16, marginTop: 4 },
   list: { flex: 1, marginTop: 8 },
   group: { marginLeft: 16, marginTop: 8 },
   session: { alignItems: "center", borderRadius: 12, flexDirection: "row", marginHorizontal: 12, minHeight: MIN_TOUCH_TARGET, paddingLeft: 12 },

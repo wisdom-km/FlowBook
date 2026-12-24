@@ -9,7 +9,7 @@ import { MoneyText } from "../components/MoneyText";
 import type { AssetGroupModel, AssetsScreenModel, ScreenFailure } from "../model/core5Models";
 import { formatDisplayMoney } from "../tokens/moneyFormat";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { ICON_STROKE, MIN_TOUCH_TARGET, color, typeRole } from "../tokens/tokens";
+import { ICON_STROKE, MIN_TOUCH_TARGET, color, tabularNums, typeRole } from "../tokens/tokens";
 
 interface AssetsOverviewScreenProps {
   readonly controller: AppController;
@@ -51,22 +51,35 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
         <ChoiceChip label="分币种" selected={split} onPress={() => setSplit(true)} />
       </View>
       {model.fxNote.length > 0 ? <Text style={[styles.note, { color: theme.inkMuted }]}>{model.fxNote}</Text> : null}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-        {model.currencyTotals.map((row) => (
-          <View key={row.currency} style={[styles.fxCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            <Text style={{ color: theme.inkMuted }}>{row.currency}</Text>
-            <MoneyText amountMinor={row.nativeMinor} currency={row.currency} hidden={hidden} showCurrency={false} />
+      {split ? (
+        <View style={styles.stack}>
+          {model.currencyTotals.map((row) => (
+            <View key={row.currency} style={[styles.fxCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+              <Text style={{ color: theme.inkMuted }}>{row.currency}</Text>
+              <MoneyText amountMinor={row.nativeMinor} currency={row.currency} hidden={hidden} showCurrency={false} size="section" />
+              <Text style={{ color: theme.inkSubtle, fontVariant: tabularNums }}>{`≈ ${formatDisplayMoney(row.baseEquivalentMinor, model.currency, hidden, "neutral")}`}</Text>
+            </View>
+          ))}
+        </View>
+      ) : (
+        <>
+          <View style={[styles.hero, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <Text style={[styles.note, { color: theme.inkMuted }]}>{`净资产 (折合 ${model.currency})`}</Text>
+            <MoneyText amountMinor={model.netWorthMinor} currency={model.currency} hidden={hidden} size="hero" showCurrency={false} />
+            <Pressable accessibilityRole="button" accessibilityLabel={hidden ? "显示金额" : "隐藏金额"} onPress={() => { props.controller.setPrivacyHidden(!hidden); props.onChange(); }} style={styles.eye}>
+              {hidden ? <EyeOff color={theme.primary} size={22} strokeWidth={ICON_STROKE} /> : <Eye color={theme.primary} size={22} strokeWidth={ICON_STROKE} />}
+            </Pressable>
           </View>
-        ))}
-      </ScrollView>
-      <View style={[styles.hero, { backgroundColor: theme.card, borderColor: theme.border }]}>
-        <Text style={[styles.note, { color: theme.inkMuted }]}>{`净资产 (折合 ${model.currency})`}</Text>
-        <MoneyText amountMinor={model.netWorthMinor} currency={model.currency} hidden={hidden} size="hero" showCurrency={false} />
-        <Text style={[styles.note, { color: theme.inkSubtle }]}>{`单位 ${model.currency}`}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel={hidden ? "显示金额" : "隐藏金额"} onPress={() => { props.controller.setPrivacyHidden(!hidden); props.onChange(); }} style={styles.eye}>
-          {hidden ? <EyeOff color={theme.primary} size={22} strokeWidth={ICON_STROKE} /> : <Eye color={theme.primary} size={22} strokeWidth={ICON_STROKE} />}
-        </Pressable>
-      </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+            {model.currencyTotals.map((row) => (
+              <View key={row.currency} style={[styles.fxCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                <Text style={{ color: theme.inkMuted }}>{row.currency}</Text>
+                <MoneyText amountMinor={row.nativeMinor} currency={row.currency} hidden={hidden} showCurrency={false} />
+              </View>
+            ))}
+          </ScrollView>
+        </>
+      )}
       <View style={styles.columns}>
         <Column label="总资产" amountMinor={model.assetMinor} currency={model.currency} hidden={hidden} />
         <Column label="总负债" amountMinor={model.liabilityMinor} currency={model.currency} hidden={hidden} />
@@ -131,7 +144,7 @@ function GroupSection(props: {
                 <View style={styles.rowText}>
                   <Text style={[styles.name, { color: theme.ink }]}>{account.name}</Text>
                   <Text style={{ color: theme.inkMuted }}>{account.tail}</Text>
-                  {account.currency !== props.base ? <Text style={{ color: theme.inkMuted }}>{`≈ ${formatDisplayMoney(account.baseEquivalentMinor, props.base, props.hidden, "neutral")}`}</Text> : null}
+                  {account.currency !== props.base ? <Text style={{ color: theme.inkMuted, fontVariant: tabularNums }}>{`≈ ${formatDisplayMoney(account.baseEquivalentMinor, props.base, props.hidden, "neutral")}`}</Text> : null}
                 </View>
                 <MoneyText amountMinor={account.amountMinor} currency={account.currency} hidden={props.hidden} />
               </View>
@@ -151,6 +164,7 @@ const styles = StyleSheet.create({
   segment: { flexDirection: "row", gap: 8, marginTop: 8 },
   note: { marginTop: 6, textAlign: "center" },
   chips: { gap: 8, paddingVertical: 8 },
+  stack: { gap: 8, marginBottom: 12 },
   fxCard: { borderRadius: 14, borderWidth: 1, minWidth: 120, padding: 10 },
   hero: { alignItems: "center", borderRadius: 16, borderWidth: 1, marginBottom: 12, paddingVertical: 12 },
   warn: { color: color.danger, marginTop: 8 },

@@ -45,7 +45,7 @@ export function isSafeRelativePath(value: string): boolean {
 export function isForbiddenArchivePath(value: string): boolean {
   const parts = value.replace(/\\/g, "/").split("/");
   const base = parts[parts.length - 1] ?? "";
-  if (base === "sessions.json" || base === ".env" || base.startsWith(".env.") || base === "secrets.json") {
+  if (base === "sessions.json" || (base.startsWith("chat-sessions-") && base.endsWith(".json")) || base === ".env" || base.startsWith(".env.") || base === "secrets.json") {
     return true;
   }
   if (base.includes("secure-store")) {

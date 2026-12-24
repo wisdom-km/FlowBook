@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
   top: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 12 },
   side: { width: 72 },
   title: { fontSize: 18, fontWeight: typeRole.emphasis },
-  today: { borderRadius: radius.pill, borderWidth: 1, justifyContent: "center", minHeight: 36, paddingHorizontal: 12 },
+  today: { borderRadius: radius.pill, borderWidth: 1, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
   segment: { flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   card: { borderRadius: radius.card, borderWidth: 1, marginTop: 12, padding: 8 },

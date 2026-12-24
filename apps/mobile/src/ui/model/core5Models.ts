@@ -12,7 +12,9 @@ import {
   type MonthBoard,
   type WorkspaceType,
 } from "@flowbook/core";
-import { currencyTotalsOf, fxNoteFor, hideTransitionAccount, type CurrencyTotal } from "./assetView";
+import { isTransitionAccount } from "../../composition/manualEntryChoices";
+import { currencyTotalsOf, fxNoteFor, type CurrencyTotal } from "./assetView";
+import { formatDisplayMoney } from "../tokens/moneyFormat";
 import { HIDDEN_AMOUNT, moneyLabel, radius } from "../tokens/tokens";
 
 export interface ScreenFailure {
@@ -176,7 +178,7 @@ export function buildCalendarModel(input: {
       amountLabel:
         item.amountMinor === null || item.currency === null
           ? null
-          : moneyLabel(item.amountMinor, item.currency, input.hidden),
+          : formatDisplayMoney(item.amountMinor, item.currency, input.hidden),
     }));
     cells.push({
       date,
@@ -246,7 +248,7 @@ export function buildAssetsModel(input: {
 }): AssetsScreenModel {
   const assetMinor = addMinor(addMinor(input.layers.liquidMinor, input.layers.valuationMinor), input.layers.receivableMinor);
   const paint = (amount: number) => moneyLabel(amount, input.currency, input.hidden);
-  const visible = input.profiles.filter((profile) => !hideTransitionAccount(profile.name, profile.included));
+  const visible = input.profiles.filter((profile) => !(isTransitionAccount(profile.name) && !profile.included));
   const accounts = visible.map((profile) => ({
     id: profile.id,
     name: profile.name,
@@ -303,6 +305,7 @@ export function buildAssetsModel(input: {
         nativeMinor: profile.amountMinor,
         baseEquivalentMinor: profile.baseEquivalentMinor,
         included: profile.included,
+        groupKind: profile.groupKind,
       })),
       input.currency,
     ),

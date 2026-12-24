@@ -16,11 +16,16 @@ export function formatAbsMinor(amountMinor: number, currency: CurrencyCode): str
   return `${grouped(digits.slice(0, -scale))}.${digits.slice(-scale)}`;
 }
 
-export function formatNumberOnly(amountMinor: number, currency: CurrencyCode, hidden: boolean): string {
+export function formatSignedNumber(amountMinor: number, currency: CurrencyCode, hidden: boolean, sign?: MoneySign): string {
   if (hidden) {
     return "****";
   }
-  return formatAbsMinor(amountMinor, currency);
+  const prefix = sign === "expense" || (sign === undefined && amountMinor < 0) ? "-" : sign === "income" ? "+" : "";
+  return `${prefix}${formatAbsMinor(amountMinor, currency)}`;
+}
+
+export function formatNumberOnly(amountMinor: number, currency: CurrencyCode, hidden: boolean): string {
+  return formatSignedNumber(amountMinor, currency, hidden);
 }
 
 export function formatDisplayMoney(

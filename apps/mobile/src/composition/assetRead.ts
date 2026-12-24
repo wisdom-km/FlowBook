@@ -15,8 +15,15 @@ function fail(requestId: string, message: string): ScreenFailure {
 
 async function liveTable(deps: AppControllerDeps, workspace: Workspace): Promise<{ readonly table: CnyPerUnitE6 | undefined; readonly offline: boolean }> {
   const accounts = deps.store.listAccounts(deps.actor, workspace.id);
-  const foreign = accounts.ok && accounts.value.some((account) => account.currency !== workspace.baseCurrency && account.includeInNetWorth);
-  if (!foreign) {
+  const currencies = new Set<Workspace["baseCurrency"]>();
+  if (accounts.ok) {
+    for (const account of accounts.value) {
+      if (account.includeInNetWorth && account.currency !== "CNY" && account.currency !== workspace.baseCurrency) {
+        currencies.add(account.currency);
+      }
+    }
+  }
+  if (currencies.size === 0) {
     return { table: undefined, offline: false };
   }
   if (deps.fx === null) {
@@ -24,14 +31,11 @@ async function liveTable(deps: AppControllerDeps, workspace: Workspace): Promise
   }
   const table: { -readonly [Key in keyof CnyPerUnitE6]: number } = { ...FALLBACK_CNY_PER_UNIT_E6 };
   let offline = false;
-  for (const account of accounts.ok ? accounts.value : []) {
-    if (account.currency === "CNY" || account.currency === workspace.baseCurrency) {
-      continue;
-    }
+  for (const currency of currencies) {
     const quote = await deps.fx.getRate({
       requestId: deps.requestId(),
       workspaceId: workspace.id,
-      baseCurrency: account.currency,
+      baseCurrency: currency,
       quoteCurrency: "CNY",
       rateDate: todayOf(deps.now()),
     });
@@ -39,7 +43,7 @@ async function liveTable(deps: AppControllerDeps, workspace: Workspace): Promise
       offline = true;
     }
     if (quote.ok) {
-      table[account.currency] = quote.value.rateE6;
+      table[currency] = quote.value.rateE6;
     }
   }
   return { table, offline };
