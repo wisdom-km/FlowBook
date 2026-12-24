@@ -45,7 +45,7 @@ export function SecondaryButton(props: ButtonProps) {
 const styles = StyleSheet.create({
   primary: {
     alignItems: "center",
-    borderRadius: radius.pill,
+    borderRadius: radius.button,
     justifyContent: "center",
     minHeight: BUTTON_MIN_HEIGHT,
     paddingHorizontal: 18,
@@ -57,7 +57,7 @@ const styles = StyleSheet.create({
   secondary: {
     alignItems: "center",
     backgroundColor: color.surface,
-    borderRadius: radius.pill,
+    borderRadius: radius.button,
     borderWidth: 1,
     justifyContent: "center",
     minHeight: BUTTON_MIN_HEIGHT,

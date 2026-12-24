@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { BackHandler, Keyboard, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { decideHardwareBack } from "./backNavigation";
 import type { AppController } from "../../composition/appController";
 import { FlowTabBar, type FlowTabId } from "../components/FlowTabBar";
 import type { AssetsScreenModel, ScreenFailure } from "../model/core5Models";
@@ -45,6 +46,59 @@ export function FlowShell(props: FlowShellProps) {
   const [overlays, setOverlays] = useState<readonly Overlay[]>([]);
   const [stack, setStack] = useState<readonly Route[]>([]);
   const [assets, setAssets] = useState<AssetsScreenModel | ScreenFailure | null>(null);
+  const [exitArmedAt, setExitArmedAt] = useState<number | null>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const navRef = useRef({ cardOpen: false, switchOpen: false, calendarOpen: false, overlayDepth: 0, stackDepth: 0, tab, exitArmedAt });
+  navRef.current = {
+    cardOpen: cardId !== null,
+    switchOpen,
+    calendarOpen,
+    overlayDepth: overlays.length,
+    stackDepth: stack.length,
+    tab,
+    exitArmedAt,
+  };
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      const decision = decideHardwareBack(navRef.current, Date.now());
+      setExitArmedAt(decision.exitArmedAt);
+      const effect = decision.effect.type;
+      if (effect === "close-card") {
+        setCardId(null);
+      } else if (effect === "close-switch") {
+        setSwitchOpen(false);
+      } else if (effect === "close-calendar") {
+        setCalendarOpen(false);
+      } else if (effect === "pop-overlay") {
+        setOverlays((value) => value.slice(0, -1));
+      } else if (effect === "pop-stack") {
+        setStack((value) => value.slice(0, -1));
+      } else if (effect === "show-ai") {
+        setTab("ai");
+      } else if (effect === "exit-app") {
+        BackHandler.exitApp();
+      }
+      return decision.handled;
+    });
+    return () => sub.remove();
+  }, []);
+  useEffect(() => {
+    if (exitArmedAt === null) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setExitArmedAt((value) => (value === exitArmedAt ? null : value));
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [exitArmedAt]);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
   const bump = () => setTick((value) => value + 1);
   const push = (route: Route) => setStack((value) => [...value, route]);
   const pop = () => setStack((value) => value.slice(0, -1));
@@ -73,6 +127,7 @@ export function FlowShell(props: FlowShellProps) {
       <BiometricGate controller={props.controller}>
         <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
           <OnboardingColdStartScreen controller={props.controller} mode="cold" onDone={bump} />
+          <ExitHint visible={exitArmedAt !== null} />
         </SafeAreaView>
       </BiometricGate>
     );
@@ -129,9 +184,9 @@ export function FlowShell(props: FlowShellProps) {
           />
         ) : null}
       </View>
-      <FlowTabBar selected={tab} kind={kind} onSelect={setTab} />
+      {keyboardOpen ? null : <FlowTabBar selected={tab} kind={kind} onSelect={setTab} />}
       {top !== null ? (
-        <View style={styles.overlay}>
+        <SafeAreaView edges={["top", "left", "right"]} style={styles.overlay}>
           {top.kind === "manual" ? (
             <ManualEntryFormScreen controller={props.controller} onClose={pop} onPosted={() => { pop(); bump(); }} />
           ) : null}
@@ -157,7 +212,7 @@ export function FlowShell(props: FlowShellProps) {
               onChange={bump}
             />
           ) : null}
-        </View>
+        </SafeAreaView>
       ) : null}
       <WorkspaceSwitchSheet
         controller={props.controller}
@@ -169,7 +224,7 @@ export function FlowShell(props: FlowShellProps) {
         }}
       />
       {overlay !== null ? (
-        <View style={styles.overlay}>
+        <SafeAreaView edges={["top", "left", "right"]} style={styles.overlay}>
           {overlay === "settings" ? (
             <SettingsDiagnosticsScreen
               controller={props.controller}
@@ -190,11 +245,11 @@ export function FlowShell(props: FlowShellProps) {
           {overlay === "company" ? (
             <OnboardingColdStartScreen controller={props.controller} mode="company" onCancel={closeOverlay} onDone={() => { closeOverlay(); bump(); }} />
           ) : null}
-        </View>
+        </SafeAreaView>
       ) : null}
       <CalendarExportSheet controller={props.controller} visible={calendarOpen} onClose={() => setCalendarOpen(false)} />
       {cardId !== null ? (
-        <View style={styles.overlay}>
+        <SafeAreaView edges={["top", "left", "right"]} style={styles.overlay}>
           <AiConfirmInvoiceScreen
             key={cardId}
             controller={props.controller}
@@ -205,10 +260,24 @@ export function FlowShell(props: FlowShellProps) {
               bump();
             }}
           />
-        </View>
+        </SafeAreaView>
       ) : null}
+      <ExitHint visible={exitArmedAt !== null} />
     </SafeAreaView>
     </BiometricGate>
+  );
+}
+
+function ExitHint(props: { readonly visible: boolean }) {
+  if (!props.visible) {
+    return null;
+  }
+  return (
+    <View pointerEvents="none" style={styles.toastWrap}>
+      <View style={styles.toast}>
+        <Text style={styles.toastText}>再滑一次退出 FlowBook</Text>
+      </View>
+    </View>
   );
 }
 
@@ -216,4 +285,7 @@ const styles = StyleSheet.create({
   screen: { backgroundColor: color.canvas, flex: 1 },
   body: { flex: 1 },
   overlay: { ...StyleSheet.absoluteFill, backgroundColor: color.canvas },
+  toastWrap: { alignItems: "center", bottom: 24, left: 0, position: "absolute", right: 0 },
+  toast: { backgroundColor: color.ink, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10 },
+  toastText: { color: color.surface, fontWeight: "700" },
 });

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
 import { BankBadge } from "../components/BankBadge";
 import { FlowBottomSheet } from "../components/FlowBottomSheet";
+import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { PrimaryButton } from "../components/FlowButtons";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
 import { MoneyText } from "../components/MoneyText";
@@ -43,11 +44,8 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
   }
   const hidden = props.controller.privacyHidden();
   return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={props.onClose} style={styles.hit}>
-          <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>返回</Text>
-        </Pressable>
+    <KeyboardSafeView style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.head}>
           <BankBadge bankPresetCode={model.bankPresetCode} />
           <View style={styles.rowText}>
@@ -126,14 +124,13 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
           }}
         />
       </FlowBottomSheet>
-    </View>
+    </KeyboardSafeView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { backgroundColor: color.canvas, flex: 1 },
   content: { padding: 16, gap: 10 },
-  hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET },
   head: { alignItems: "center", flexDirection: "row", gap: 10 },
   rowText: { flex: 1 },
   title: { color: color.ink, fontSize: 20, fontWeight: typeRole.emphasis },
@@ -143,5 +140,5 @@ const styles = StyleSheet.create({
   warn: { color: color.danger },
   switchRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: MIN_TOUCH_TARGET },
   between: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
-  input: { borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, marginVertical: 8, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 10 },
+  input: { backgroundColor: color.canvas, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, marginVertical: 8, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
 });

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
+import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenNotice } from "../components/ScreenNotice";
 import type { ScreenFailure } from "../model/core5Models";
 import type { PdfPlanView } from "../model/utilityModels";
@@ -33,13 +34,9 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
     }
   };
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <View style={styles.top}>
-        <Text style={styles.title}>AI 批量确认</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="关闭" onPress={props.onClose} style={styles.hit}>
-          <Text style={{ color: theme.primary }}>关闭</Text>
-        </Pressable>
-      </View>
+    <KeyboardSafeView style={styles.screen}>
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Text style={styles.title}>AI 批量确认</Text>
       {failure !== null ? <ScreenNotice title="这次没有完成" detail={failure.message} requestId={failure.requestId} /> : null}
       {drafts.length === 0 ? <ScreenNotice title="还没有待确认草稿" detail="确认卡入账后会离开这个队列。" /> : null}
       <Pressable accessibilityRole="button" onPress={() => setPicked(picked.length === drafts.length ? [] : drafts.map((item) => item.id))} style={styles.hit}>
@@ -120,13 +117,13 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
         ))}
       </View>
     </ScrollView>
+    </KeyboardSafeView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { backgroundColor: color.canvas, flex: 1 },
   content: { gap: 8, padding: 16 },
-  top: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   title: { color: color.ink, fontSize: 22, fontWeight: typeRole.emphasis },
   section: { color: color.ink, fontWeight: typeRole.emphasis, marginTop: 8 },
   name: { color: color.ink, fontWeight: typeRole.emphasis },

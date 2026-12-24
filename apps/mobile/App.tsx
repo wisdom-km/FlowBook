@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { ActivityIndicator, StatusBar, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as Font from "expo-font";
 import { createAppGraph, type AppGraph } from "./src/composition/appGraph";
@@ -11,6 +11,8 @@ export default function App() {
   return (
     <AppErrorBoundary>
       <SafeAreaProvider>
+        {/* RN 0.88 的 StatusBar 已去掉 backgroundColor 与 translucent；主题里状态栏已是透明，这里只把图标改成深色。 */}
+        <StatusBar barStyle="dark-content" />
         <Boot />
       </SafeAreaProvider>
     </AppErrorBoundary>

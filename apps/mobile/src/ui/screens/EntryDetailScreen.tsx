@@ -3,12 +3,13 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import type { AppController } from "../../composition/appController";
 import { FlowBottomSheet } from "../components/FlowBottomSheet";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
+import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
 import { MoneyText } from "../components/MoneyText";
 import { ScreenNotice } from "../components/ScreenNotice";
 import type { EntryDetailModel } from "../model/dailyModels";
 import type { ScreenFailure } from "../model/core5Models";
-import { MIN_TOUCH_TARGET, color, moneyLabel, radius, typeRole, workspaceTheme } from "../tokens/tokens";
+import { MIN_TOUCH_TARGET, color, moneyLabel, radius, typeRole } from "../tokens/tokens";
 
 interface EntryDetailScreenProps {
   readonly controller: AppController;
@@ -19,7 +20,6 @@ interface EntryDetailScreenProps {
 
 export function EntryDetailScreen(props: EntryDetailScreenProps) {
   const kind = props.controller.currentWorkspace()?.type ?? "personal";
-  const theme = workspaceTheme(kind);
   const [model, setModel] = useState<EntryDetailModel | ScreenFailure | null>(null);
   const [description, setDescription] = useState("");
   const [categoryId, setCategoryId] = useState("");
@@ -47,11 +47,8 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
   const blocked = model.locked || model.voided;
   const blockReason = model.voided ? "这笔记账已经冲销，不能再改。" : model.locked ? "已封账分录禁止修改。" : null;
   return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={props.onClose} style={styles.hit}>
-          <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>返回</Text>
-        </Pressable>
+    <KeyboardSafeView style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>{model.description}</Text>
         <MoneyText amountMinor={model.amountMinor} currency={model.currency} hidden={hidden} size="section" />
         <Text style={styles.muted}>{`${model.currency} · 锁定汇率 ${model.rateLabel}`}</Text>
@@ -138,7 +135,7 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
           }}
         />
       </FlowBottomSheet>
-    </View>
+    </KeyboardSafeView>
   );
 }
 
@@ -150,7 +147,7 @@ const styles = StyleSheet.create({
   label: { color: color.ink, fontWeight: typeRole.emphasis, marginTop: 8 },
   muted: { color: color.inkMuted },
   name: { color: color.ink, fontWeight: typeRole.emphasis },
-  input: { borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 10 },
+  input: { backgroundColor: color.canvas, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
   warn: { color: color.danger },
   voidText: { color: color.danger, fontWeight: typeRole.emphasis },
   voidOff: { color: color.inkSubtle },

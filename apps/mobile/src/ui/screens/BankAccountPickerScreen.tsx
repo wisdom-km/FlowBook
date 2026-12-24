@@ -4,6 +4,7 @@ import { SUPPORTED_CURRENCIES, type CurrencyCode, type GroupKind } from "@flowbo
 import type { AppController } from "../../composition/appController";
 import { BankBadge } from "../components/BankBadge";
 import { PrimaryButton } from "../components/FlowButtons";
+import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenNotice } from "../components/ScreenNotice";
 import type { ScreenFailure } from "../model/core5Models";
 import { MIN_TOUCH_TARGET, color, radius, typeRole, workspaceTheme } from "../tokens/tokens";
@@ -43,13 +44,9 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
   const [failure, setFailure] = useState<ScreenFailure | null>(null);
   const banks = props.controller.searchBanks(query, region);
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <View style={styles.top}>
-        <Text style={styles.title}>选择银行或账户</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="返回" onPress={props.onClose} style={styles.hit}>
-          <Text style={{ color: theme.primary }}>返回</Text>
-        </Pressable>
-      </View>
+    <KeyboardSafeView style={styles.screen}>
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Text style={styles.title}>选择银行或账户</Text>
       {failure !== null ? <ScreenNotice title="账户没有保存" detail={failure.message} requestId={failure.requestId} /> : null}
       <TextInput value={query} onChangeText={setQuery} placeholder="搜索国内银行、港卡、美卡或钱包" placeholderTextColor={color.inkSubtle} style={styles.input} />
       <View style={styles.row}>
@@ -119,18 +116,17 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
         }}
       />
     </ScrollView>
+    </KeyboardSafeView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { backgroundColor: color.canvas, flex: 1 },
   content: { gap: 8, padding: 16 },
-  top: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   title: { color: color.ink, fontSize: 22, fontWeight: typeRole.emphasis },
   section: { color: color.ink, fontWeight: typeRole.emphasis, marginTop: 8 },
   name: { color: color.ink, fontWeight: typeRole.emphasis },
-  hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
-  input: { backgroundColor: color.surface, borderColor: color.border, borderRadius: radius.card, borderWidth: 1, color: color.ink, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
+  input: { backgroundColor: color.canvas, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   pill: { borderRadius: radius.pill, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
   bank: { alignItems: "center", backgroundColor: color.surface, borderColor: color.border, borderRadius: radius.card, borderWidth: 1, flexDirection: "row", gap: 10, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },

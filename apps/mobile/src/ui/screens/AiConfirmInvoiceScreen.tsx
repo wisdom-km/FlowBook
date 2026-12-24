@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import type { AppController, InvoiceConfirmInput } from "../../composition/appController";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
+import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { SemanticBadge } from "../components/SemanticBadge";
 import { color, radius, typeRole } from "../tokens/tokens";
 
@@ -53,7 +54,8 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
   };
   const preview = props.controller.previewInvoice(ready);
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <KeyboardSafeView style={styles.screen}>
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>确认入账</Text>
       <View style={[styles.preview, zoomed ? styles.previewLarge : null]}>
         <Text style={styles.previewText}>票据原图不进入对话。放大只扩大这块预览。</Text>
@@ -103,9 +105,8 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
           props.onPosted();
         }}
       />
-      <View style={styles.gap} />
-      <SecondaryButton kind={kind} label="返回" onPress={props.onClose} />
     </ScrollView>
+    </KeyboardSafeView>
   );
 }
 
@@ -125,7 +126,7 @@ const styles = StyleSheet.create({
   previewText: { color: color.inkMuted },
   zoom: { alignSelf: "flex-end", minHeight: 44, justifyContent: "center" },
   zoomText: { color: color.info, fontWeight: typeRole.emphasis },
-  input: { borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, marginTop: 8, minHeight: 44, paddingHorizontal: 10 },
+  input: { backgroundColor: color.canvas, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, marginTop: 8, minHeight: 44, paddingHorizontal: 12 },
   linkRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginVertical: 12, minHeight: 44 },
   linkLabel: { color: color.ink, fontWeight: typeRole.emphasis },
   warn: { color: color.danger, marginBottom: 8 },

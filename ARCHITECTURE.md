@@ -114,13 +114,13 @@ D:\FlowBook
 ## 8. 端口与引擎抽象
 
 - `LedgerStore`：账本读写与事务。核心单测用 `MemoryLedgerStore`。手机适配器是 `apps/mobile/src/adapters/sqlite/sqliteLedgerStore.ts` 的 `SqliteLedgerStore`，经 `authorizeWorkspace` 读写，事务使用 SQLite `BEGIN` / `COMMIT` / `ROLLBACK`。
-- `AiGatewayPort`：解耦对话推理模型与视觉识图模型（`streamChat` / `extractVision`）。V1 适配器是 `apps/mobile/src/adapters/ai/openAiGateway.ts`，对话和识图各自一套 `baseUrl` / `model` / `apiKey`。V2 换后端代理时只换适配器。
-- `FxRatePort`：每日公开汇率缓存 + 内置静态兜底汇率。适配器是 `apps/mobile/src/adapters/fx/fxRateService.ts`，读写已有的 `fx_rates_cache`，不新建表。
+- `AiGatewayPort`：解耦对话推理模型与视觉识图模型（`streamChat` / `extractVision` / `testModelConnection`）。V1 适配器是 `apps/mobile/src/adapters/ai/openAiGateway.ts`，对话和识图各自一套 `baseUrl` / `model` / `apiKey`。探活实现在 `modelProbe.ts`：最小 `POST /chat/completions`，`max_tokens` 为 8，不流式，10 秒超时。V2 换后端代理时只换适配器。
+- `FxRatePort`：每日公开汇率缓存 + 内置静态兜底汇率。适配器是 `apps/mobile/src/adapters/fx/fxRateService.ts`，读写已有的 `fx_rates_cache`，不新建表。默认地址是 `https://open.er-api.com/v6/latest/${base}`。报价按字符串小数转成 `rate_e6` 整数，不走浮点乘法。旧的整数 `rate_e6` 响应和可选 `buildUrl` 仍可用。10 秒无响应记一次 `fx_rate_fallback`，`cause` 为 `offline`。
 - `PdfPagePort`：PDF 页数读取与单页转 JPEG（供超 5 页选页识图；原 PDF 相对路径和字节不动）。Phase 3 只定义端口，原生渲染留在调用方注入。
 - `BackupPort`：`.flowbook` / `.flowclaim` ZIP 魔数识别、瘦身导出、预览、安全快照与互斥恢复。
 - `ReminderPort`：本地轻量通知调度（订阅续费、试用截止、信用卡还款、应收应付到期；不做全屏闹钟）。
 - `SecretStorePort`：密钥隔离。V1 薄封装是 `apps/mobile/src/adapters/secrets/expoSecretStore.ts`。双模型配置经 `aiConfigStore.ts` 写入，`apiKey` 不进日志和备份。
-- `BiometricPort`：`isAvailable()` 与 `authenticate(reason)`。真实实现是 `apps/mobile/src/adapters/security/biometricLock.ts`（`expo-local-authentication`，允许系统锁屏密码兜底）。开关只以布尔值写入 `preferences.json`。没有硬件或未录入时不把账本锁死。
+- `BiometricPort`：`isAvailable()` 与 `authenticate(reason)`。真实实现是 `apps/mobile/src/adapters/security/biometricLock.ts`（`expo-local-authentication`，允许系统锁屏密码兜底）。开关只以布尔值写入 `preferences.json`。没有硬件或未录入时不把账本锁死。重新上锁只发生在 `AppState` 从 `background` 到 `active`。分享面板或文件选择器常见的 `inactive` 回到 `active` 不重新上锁。
 - `ShareAndPickPort`：`shareBytes` 把字节写入缓存后调用系统分享；`pickFileBytes` 用系统文件选择器读回字节。实现是 `apps/mobile/src/adapters/sharing/deviceShare.ts`。
 - `AppLogger`：结构化脱敏日志。
 - `SyncPort` / `AuthPort`（**V2 预留接口**）：V1 不建远程适配器；V2 接入时强制在查询层校验 `workspace_id` 授权集合，`role = accountant` 严禁读取 `type = 'personal'` 的工作区。
@@ -204,24 +204,25 @@ D:\FlowBook
 - **Phase 3 已记的事件**：上表中的 `ai_request_*`、`pdf_render_*`、`fx_rate_fallback`，以及双模型配置保存时的 `settings_saved`（只有 `chat_configured`、`vision_configured` 两个布尔值）。HTTP 200 空正文不记 `ai_request_empty`。不记 `apiKey`、完整 URL、提示词、回复、思维链、金额或图片字节。
 - **Phase 4B-2 已记的事件**：没有新事件名。偏好保存的 `settings_saved` 只有 `font_preference`（`system_inter` 或 `noto_sans_sc`）和 `privacy_hidden`。日历导出仍只有 `channel` 与 `item_count`。双模型保存仍只有 `chat_configured` 与 `vision_configured`。界面和日志不回显明文 `apiKey`。
 - **Phase 4C 已记的事件**：`backup_exported` / `backup_failed` 的 `kind` 增加 `accountant_pack`（只带 `entries` 或 `cause`，不带金额、账本名、描述）。生物识别开关的 `settings_saved` 只有 `biometric_lock`。字体加载失败记 `font_load_failed`，只有 `reason_code`。
+- **Phase 5A 已记的事件**：没有新事件名。模型探活复用 `ai_request_done` / `ai_request_failed`，字段仍是上表那一组。`in_chars` 为探活词长度。不记 `apiKey`、授权头或响应正文。汇率失败仍只记一次 `fx_rate_fallback`，不记 `rate_e6` 和响应正文。
 - **绝对禁止写入日志**：`apiKey`、`api_key`、`authorization`、`token`、`password`、`secret`、具体金额、账户余额、卡号、商户/客户/联系人姓名、票据原图、用户提示词正文、AI 回复正文、AI 思维链。`LogSanitizer` 按拆词丢掉含 `amount`、`balance`、`card`、`merchant`、`counterparty`、`prompt`、`content`、`reasoning`、`thought`、`image` 的键。最后一个词是 `chars` 或 `count` 的计数键保留，例如 `in_chars`、`out_chars`、`reasoning_chars`、`selected_count`、`item_count`。`reason_code` 保留。
 - **指标与链路**：未落地（V1 纯本地离线）。
 
 ## 12. 测试策略与 CI 门禁
 
-- **测试层级**：① `packages/core` 单测与 `architecture.test.ts`（Vitest，毫秒级免真机）；② `apps/mobile/tests` 适配器契约（Phase 2A 起用 Node 内置 `node:sqlite` 打开真实文件库；Phase 2B 增加 XLSX 导入、`.flowbook`/`.flowclaim`、旁路 JSON 与滚动日志；Phase 3 增加注入 `fetchFn` 的 AI 网关、汇率缓存、内存密钥配置和 Zustand 状态；Phase 4C 增加会计包、内存生物识别端口、内存分享端口和开源字体名。这些测试不 import Expo 原生模块。真机 Expo 驱动不在这组测试里跑）；③ 真机手测与截图核对（未测写「未核实」）。
+- **测试层级**：① `packages/core` 单测与 `architecture.test.ts`（Vitest，毫秒级免真机）；② `apps/mobile/tests` 适配器契约（Phase 2A 起用 Node 内置 `node:sqlite` 打开真实文件库；Phase 2B 增加 XLSX 导入、`.flowbook`/`.flowclaim`、旁路 JSON 与滚动日志；Phase 3 增加注入 `fetchFn` 的 AI 网关、汇率缓存、内存密钥配置和 Zustand 状态；Phase 4C 增加会计包、内存生物识别端口、内存分享端口和开源字体名。Phase 5A 增加 `phase5aUiPolishContract.test.ts`（侧滑返回、模型探活、收付账户过滤、公开汇率整数和 34 个银行矢量标）。这些测试不 import Expo 原生模块。真机 Expo 驱动不在这组测试里跑）；③ 真机手测与截图核对（未测写「未核实」）。
 - **门禁状态**：
 
 | 编号 | 工具 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志 / AI 网关 / 汇率 / 状态 / 核心 5 屏、日常 7 屏与工具冷启动 6 屏契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip）。Phase 3 本地 2026-12-24 退出码 0（34 test files，122 tests，0 skip）。Phase 4A 审查修复后 2026-12-24 退出码 0（35 test files，131 tests，0 skip；core 24/85，mobile 11/46）。首交曾记 129 tests / mobile 11/44，以审查修复后的 131 为准。Phase 4B-1 首交 2026-12-24 退出码 0（36 test files，136 tests，0 skip；core 24/85，mobile 12/51）。审查修复后同日退出码 0（36 test files，137 tests，0 skip；core 24/85，mobile 12/52）。Phase 4B-2 首交 2026-12-24 退出码 0（37 test files，143 tests，0 skip；core 24/85，mobile 13/58）。审查修复后同日退出码 0（38 test files，147 tests，0 skip；core 24/85，mobile 14/62）。Phase 4C 同日退出码 0（39 test files，151 tests，0 skip；core 24/85，mobile 15/66）。审查修复后同日退出码 0（39 test files，153 tests，0 skip；core 24/85，mobile 15/68） |
+| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志 / AI 网关 / 汇率 / 状态 / 核心 5 屏、日常 7 屏与工具冷启动 6 屏契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip）。Phase 3 本地 2026-12-24 退出码 0（34 test files，122 tests，0 skip）。Phase 4A 审查修复后 2026-12-24 退出码 0（35 test files，131 tests，0 skip；core 24/85，mobile 11/46）。首交曾记 129 tests / mobile 11/44，以审查修复后的 131 为准。Phase 4B-1 首交 2026-12-24 退出码 0（36 test files，136 tests，0 skip；core 24/85，mobile 12/51）。审查修复后同日退出码 0（36 test files，137 tests，0 skip；core 24/85，mobile 12/52）。Phase 4B-2 首交 2026-12-24 退出码 0（37 test files，143 tests，0 skip；core 24/85，mobile 13/58）。审查修复后同日退出码 0（38 test files，147 tests，0 skip；core 24/85，mobile 14/62）。Phase 4C 同日退出码 0（39 test files，151 tests，0 skip；core 24/85，mobile 15/66）。审查修复后同日退出码 0（39 test files，153 tests，0 skip；core 24/85，mobile 15/68）。Phase 5A 同日退出码 0（40 test files，161 tests，0 skip；core 24/85，mobile 16/76） |
 | C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **已通过**于 `f962c81`（run `51333518114`）和 `014bb79`（run `51337975066`，9 tests，0 skip）。其后的文档提交以它自己的 PR `check` 为准 |
 | C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **已落地**（2026-12-23 `PUT repos/wisdom-km/FlowBook/branches/main/protection` 退出码 0：必须经 PR，必需检查 `check`（GitHub Actions app_id 15368，strict），禁止 force push，禁止删除分支，管理员不可绕过。核准人数为 0） |
 
 ## 13. 开发环境与构建说明
 
 - **Monorepo 包管理**：`pnpm` workspace（提交 `pnpm-lock.yaml`）。
-- **移动端构建**：Expo Prebuild / Dev Client，本地 Android Studio 打开 `apps/mobile/android` 编译装机；复用本机 JDK `D:\Andiord\jbr` 与 Android SDK `D:\DevAndroidSdk`（写入本地 `local.properties`，不入 Git）。Debug APK 在该目录执行 `.\gradlew.bat assembleDebug`，产物在 `app/build/outputs/apk/debug/`。本地安装包再复制到仓库根目录 `apk/FlowBook-debug.apk`。根 `.gitignore` 同时忽略 `*.apk` 与 `/apk/`，两处都不提交。Debug 变体不内嵌 JS bundle。Windows 上 pnpm 路径会超过 260 字符。`apps/mobile/android/build.gradle` 把库模块的 CMake 暂存目录改到同级 `cxx-staging/`（已 gitignore）。SDK 自带 Ninja 1.10.2 仍无法 stat 超长目标文件；本机已换成官方 Ninja 1.13.1，原件备份为 `cmake\3.22.1\bin\ninja-1.10.2.exe`。
+- **移动端构建**：Expo Prebuild / Dev Client，本地 Android Studio 打开 `apps/mobile/android` 编译装机；复用本机 JDK `D:\Andiord\jbr` 与 Android SDK `D:\DevAndroidSdk`（写入本地 `local.properties`，不入 Git）。Debug APK 在该目录执行 `.\gradlew.bat assembleDebug`，产物在 `app/build/outputs/apk/debug/`。本地安装包再复制到仓库根目录 `apk/FlowBook-debug.apk`。根 `.gitignore` 同时忽略 `*.apk` 与 `/apk/`，两处都不提交。Debug 变体不内嵌 JS bundle。Phase 5A 另编 Release：`JAVA_HOME=D:\Andiord\jbr`，在 `apps/mobile/android` 执行 `.\gradlew.bat assembleRelease`，产物在 `app/build/outputs/apk/release/`，本地安装包复制到 `apk/FlowBook-release.apk`。Release 变体内嵌 `assets/index.android.bundle`。Windows 上 pnpm 路径会超过 260 字符。`apps/mobile/android/build.gradle` 把库模块的 CMake 暂存目录改到同级 `cxx-staging/`（已 gitignore）。SDK 自带 Ninja 1.10.2 仍无法 stat 超长目标文件；本机已换成官方 Ninja 1.13.1，原件备份为 `cmake\3.22.1\bin\ninja-1.10.2.exe`。
 - **Android 包名**：`io.github.wisdomkm.flowbook`。
 - **桌面显示名**：`FlowBook`。
 

@@ -25,6 +25,7 @@ const COMPANY = "公司午餐";
 const gateway: AiGatewayPort = {
   async streamChat() { return err(domainError(REASON.gatewayFailed, "离线")); },
   async extractVision() { return err(domainError(REASON.gatewayFailed, "离线")); },
+  async testModelConnection() { return err(domainError(REASON.gatewayFailed, "network")); },
 };
 interface Live { store: SqliteLedgerStore; db: SqlExecutor }
 interface SharedFile { filename: string; mimeType: string; bytes: Uint8Array }

@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { useEffect, useState, type ReactNode } from "react";
+import { Keyboard, Pressable, StyleSheet, View, type KeyboardEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MIN_TOUCH_TARGET, color, radius } from "../tokens/tokens";
 
@@ -11,14 +11,26 @@ interface FlowBottomSheetProps {
 
 export function FlowBottomSheet(props: FlowBottomSheetProps) {
   const insets = useSafeAreaInsets();
+  const [pad, setPad] = useState(0);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", (event: KeyboardEvent) => {
+      setPad(event.endCoordinates.height);
+    });
+    const hide = Keyboard.addListener("keyboardDidHide", () => setPad(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
   if (!props.visible) {
     return null;
   }
+  const bottom = pad > 0 ? 16 : Math.max(insets.bottom, 16);
   return (
-    <View style={styles.fill}>
+    <View style={[styles.fill, { paddingBottom: pad }]}>
       <Pressable accessibilityLabel="关闭抽屉" onPress={props.onClose} style={styles.scrim} />
       <View style={styles.sheet}>
-        <View style={[styles.inner, { paddingBottom: Math.max(insets.bottom, 16) }]}>{props.children}</View>
+        <View style={[styles.inner, { paddingBottom: bottom }]}>{props.children}</View>
       </View>
     </View>
   );
