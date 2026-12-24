@@ -1,0 +1,153 @@
+import {
+  chatQuickReply,
+  runAssistantTurn,
+  type StreamDelta,
+  type Workspace,
+  type WorkspaceType,
+} from "@flowbook/core";
+import { moneyLabel } from "../ui/tokens/tokens";
+import { OFFLINE_AI_MESSAGE, chatMessage, type ChatMessageModel, type ScreenFailure } from "../ui/model/core5Models";
+import type { ChatSlice } from "./appLedger";
+import type { AppControllerDeps } from "./appControllerTypes";
+import { calendarQuery, todayOf } from "./controllerSupport";
+import type { InvoiceConfirmInput } from "./invoicePost";
+
+export interface StoredCard {
+  readonly id: string;
+  readonly title: string;
+  readonly amountMinor: number | null;
+  readonly workspaceType: WorkspaceType | null;
+}
+
+export interface StoredTurn {
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  readonly text: string;
+  readonly alert: string | null;
+  readonly cards: readonly StoredCard[];
+  readonly degraded: boolean;
+}
+
+function fail(requestId: string, message: string): ScreenFailure {
+  return { ok: false, requestId, message };
+}
+
+export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspace["baseCurrency"]): ChatMessageModel {
+  return chatMessage({
+    id: turn.id,
+    role: turn.role,
+    text: turn.text,
+    alert: turn.alert,
+    degraded: turn.degraded,
+    cards: turn.cards.map((card) => ({
+      id: card.id,
+      title: card.title,
+      amountLabel: card.amountMinor === null ? "" : moneyLabel(card.amountMinor, currency, hidden),
+    })),
+  });
+}
+
+export async function sendAssistantMessage(input: {
+  readonly deps: AppControllerDeps;
+  readonly workspace: Workspace;
+  readonly threads: Map<string, StoredTurn[]>;
+  readonly suggestions: Map<string, InvoiceConfirmInput>;
+  readonly calendar: ChatSlice["calendar"];
+  readonly hidden: boolean;
+  readonly text: string;
+  readonly onDelta?: (delta: StreamDelta) => void;
+}): Promise<ChatMessageModel | ScreenFailure> {
+  const { deps, workspace } = input;
+  const requestId = deps.requestId();
+  const history = (input.threads.get(workspace.id) ?? []).map((turn) => ({ role: turn.role, text: turn.text }));
+  const thread = input.threads.get(workspace.id) ?? [];
+  thread.push({ id: deps.entryId(), role: "user", text: input.text, alert: null, cards: [], degraded: false });
+  deps.chat.getState().setDraft(workspace.id, "");
+  const show = (turn: StoredTurn): ChatMessageModel => {
+    thread.push(turn);
+    input.threads.set(workspace.id, thread);
+    return presentTurn(turn, input.hidden, workspace.baseCurrency);
+  };
+  const quick = chatQuickReply(input.text);
+  if (quick !== null) {
+    return show({ id: deps.entryId(), role: "assistant", text: quick, alert: null, cards: [], degraded: false });
+  }
+  if (deps.gateway === null) {
+    return show({
+      id: deps.entryId(),
+      role: "assistant",
+      text: OFFLINE_AI_MESSAGE,
+      alert: null,
+      cards: [],
+      degraded: true,
+    });
+  }
+  const rules = deps.store.listRecurringRules(deps.actor, workspace.id);
+  const query = calendarQuery(deps.store, deps.actor, workspace, input.calendar, todayOf(deps.now()));
+  if (!rules.ok) {
+    return fail(requestId, rules.error.message);
+  }
+  if (!query.ok) {
+    return fail(requestId, query.error.message);
+  }
+  const turned = await runAssistantTurn({
+    requestId,
+    gear: "low",
+    gateway: deps.gateway,
+    logger: deps.logger,
+    onDelta: input.onDelta,
+    digest: {
+      store: deps.store,
+      actor: deps.actor,
+      workspaceId: workspace.id,
+      rules: rules.value,
+      calendar: query.value,
+      history,
+      userText: input.text,
+    },
+  });
+  if (!turned.ok) {
+    return show({
+      id: deps.entryId(),
+      role: "assistant",
+      text: `${turned.error.message} 请求号 ${requestId}`,
+      alert: null,
+      cards: [],
+      degraded: true,
+    });
+  }
+  const cards = turned.value.draftCards.map((card) => {
+    const cardId = deps.entryId();
+    const amount = card.amountMinor ?? 0;
+    input.suggestions.set(cardId, {
+      description: card.title,
+      txDate: todayOf(deps.now()),
+      paymentAccountId: "",
+      categoryAccountId: "",
+      amountMinor: amount,
+      netMinor: amount,
+      taxMinor: 0,
+      grossMinor: amount,
+      linkPersonalAdvance: false,
+    });
+    return { id: cardId, title: card.title, amountMinor: card.amountMinor, workspaceType: card.workspaceType };
+  });
+  const prior = deps.chat.getState().book(workspace.id).pendingCards;
+  deps.chat.getState().setPendingCards(workspace.id, [
+    ...prior,
+    ...cards.map((card) => ({
+      id: card.id,
+      title: card.title,
+      amountMinor: card.amountMinor,
+      workspaceType: card.workspaceType,
+    })),
+  ]);
+  return show({
+    id: deps.entryId(),
+    role: "assistant",
+    text: turned.value.say,
+    alert: turned.value.crossWorkspaceAlert?.message ?? null,
+    cards,
+    degraded: false,
+  });
+}

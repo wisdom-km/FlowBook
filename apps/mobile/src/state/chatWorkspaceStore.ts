@@ -8,6 +8,7 @@ export interface CalendarFilter {
 }
 
 export interface PendingDraftCard {
+  readonly id?: string;
   readonly title: string;
   readonly amountMinor: number | null;
   readonly workspaceType: WorkspaceType | null;

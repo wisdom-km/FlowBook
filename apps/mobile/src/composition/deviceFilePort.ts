@@ -1,0 +1,62 @@
+import { Directory, File, Paths } from "expo-file-system";
+import type { FileSystemPort } from "../adapters/storage/fileSystemPort";
+
+function folder(path: string): Directory {
+  return new Directory(path);
+}
+
+export function createDeviceFilePort(): FileSystemPort {
+  return {
+    readBytes(file: string): Uint8Array | null {
+      const target = new File(file);
+      if (!target.exists) {
+        return null;
+      }
+      return target.bytesSync();
+    },
+    writeBytes(file: string, bytes: Uint8Array): void {
+      const target = new File(file);
+      const parent = target.parentDirectory;
+      if (!parent.exists) {
+        parent.create({ intermediates: true, idempotent: true });
+      }
+      if (!target.exists) {
+        target.create();
+      }
+      target.writeSync(bytes);
+    },
+    exists(file: string): boolean {
+      return new File(file).exists || folder(file).exists;
+    },
+    list(dir: string): readonly string[] {
+      const target = folder(dir);
+      if (!target.exists) {
+        return [];
+      }
+      return target.list().map((entry) => entry.name);
+    },
+    remove(file: string): void {
+      const target = new File(file);
+      if (target.exists) {
+        target.delete();
+      }
+    },
+    rename(from: string, to: string): void {
+      new File(from).moveSync(new File(to));
+    },
+    mkdir(dir: string): void {
+      const target = folder(dir);
+      if (!target.exists) {
+        target.create({ intermediates: true, idempotent: true });
+      }
+    },
+  };
+}
+
+export function deviceLogsDir(): string {
+  const dir = new Directory(Paths.document, "files", "logs");
+  if (!dir.exists) {
+    dir.create({ intermediates: true, idempotent: true });
+  }
+  return dir.uri;
+}

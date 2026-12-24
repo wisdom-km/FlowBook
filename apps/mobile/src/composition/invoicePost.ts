@@ -1,0 +1,189 @@
+import {
+  calculateAssets,
+  postPersonalAdvance,
+  postStandard,
+  type ActorContext,
+  type AppLogger,
+  type Workspace,
+} from "@flowbook/core";
+import type { AppLedger } from "./appLedger";
+import { commandOf, totalsMatch } from "./controllerSupport";
+
+export interface InvoiceConfirmInput {
+  readonly description: string;
+  readonly txDate: string;
+  readonly paymentAccountId: string;
+  readonly categoryAccountId: string;
+  readonly amountMinor: number;
+  readonly netMinor: number;
+  readonly taxMinor: number;
+  readonly grossMinor: number;
+  readonly taxRateBps?: number;
+  readonly linkPersonalAdvance: boolean;
+  readonly cardId?: string;
+}
+
+export interface ManualPostInput {
+  readonly amountMinor: number;
+  readonly description: string;
+  readonly txDate: string;
+}
+
+export interface PostOutcome {
+  readonly ok: boolean;
+  readonly posted: boolean;
+  readonly requestId: string;
+  readonly reasonCode: string | null;
+  readonly message: string;
+  readonly netWorthMinor: number | null;
+  readonly liquidMinor: number | null;
+  readonly valuationMinor: number | null;
+  readonly receivableMinor: number | null;
+  readonly liabilityMinor: number | null;
+}
+
+interface PostDeps {
+  readonly store: AppLedger;
+  readonly actor: ActorContext;
+  readonly logger: AppLogger;
+  readonly requestId: string;
+  readonly nowIso: string;
+  readonly entryId: () => string;
+}
+
+export function notPosted(requestId: string, reasonCode: string, message: string): PostOutcome {
+  return {
+    ok: false,
+    posted: false,
+    requestId,
+    reasonCode,
+    message,
+    netWorthMinor: null,
+    liquidMinor: null,
+    valuationMinor: null,
+    receivableMinor: null,
+    liabilityMinor: null,
+  };
+}
+
+function layersOf(deps: PostDeps, workspaceId: string): PostOutcome {
+  const assets = calculateAssets(deps.store, deps.actor, workspaceId);
+  if (!assets.ok) {
+    return notPosted(deps.requestId, assets.error.reasonCode, assets.error.message);
+  }
+  return {
+    ok: true,
+    posted: true,
+    requestId: deps.requestId,
+    reasonCode: null,
+    message: "已入账",
+    netWorthMinor: assets.value.netWorthMinor,
+    liquidMinor: assets.value.liquidMinor,
+    valuationMinor: assets.value.valuationMinor,
+    receivableMinor: assets.value.receivableMinor,
+    liabilityMinor: assets.value.liabilityMinor,
+  };
+}
+
+function pick(store: AppLedger, actor: ActorContext, workspaceId: string, kind: "payment" | "category" | "receivable" | "payable"): string | null {
+  const listed = store.listAccounts(actor, workspaceId);
+  if (!listed.ok) {
+    return null;
+  }
+  for (const account of listed.value) {
+    if (account.archivedAt !== null) {
+      continue;
+    }
+    if (kind === "payment" && account.groupKind === "liquid" && account.includeInNetWorth) {
+      return account.id;
+    }
+    if (kind === "category" && !account.includeInNetWorth) {
+      return account.id;
+    }
+    if (kind === "receivable" && account.groupKind === "receivable" && account.includeInNetWorth) {
+      return account.id;
+    }
+    if (kind === "payable" && account.groupKind === "liability" && account.includeInNetWorth) {
+      return account.id;
+    }
+  }
+  return null;
+}
+
+export function postManual(deps: PostDeps, workspace: Workspace, input: ManualPostInput): PostOutcome {
+  const payment = pick(deps.store, deps.actor, workspace.id, "payment");
+  const category = pick(deps.store, deps.actor, workspace.id, "category");
+  if (payment === null || category === null) {
+    return notPosted(deps.requestId, "not_found", "还没有可记的收付账户。完整手动记账将在 Phase 4B 接入。");
+  }
+  const posted = postStandard(deps.store, commandOf(deps.actor, deps.logger, deps.requestId, deps.nowIso), {
+    entryId: deps.entryId(),
+    workspaceId: workspace.id,
+    txDate: input.txDate,
+    accrualPeriod: input.txDate.slice(0, 7),
+    description: input.description,
+    categoryKind: "expense",
+    categoryId: null,
+    paymentAccountId: payment,
+    categoryAccountId: category,
+    amountMinor: input.amountMinor,
+  });
+  if (!posted.ok) {
+    return notPosted(deps.requestId, posted.error.reasonCode, posted.error.message);
+  }
+  return layersOf(deps, workspace.id);
+}
+
+export function confirmInvoice(deps: PostDeps, workspace: Workspace, workspaces: readonly Workspace[], input: InvoiceConfirmInput): PostOutcome {
+  const matched = totalsMatch(input.netMinor, input.taxMinor, input.grossMinor, input.amountMinor);
+  if (!matched.ok) {
+    return notPosted(deps.requestId, matched.error.reasonCode, matched.error.message);
+  }
+  const ctx = commandOf(deps.actor, deps.logger, deps.requestId, deps.nowIso);
+  if (input.linkPersonalAdvance && workspace.type === "company") {
+    const personal = workspaces.find((item) => item.type === "personal" && item.archivedAt === null);
+    const cash = personal === undefined ? null : pick(deps.store, deps.actor, personal.id, "payment");
+    const receivable = personal === undefined ? null : pick(deps.store, deps.actor, personal.id, "receivable");
+    const payable = pick(deps.store, deps.actor, workspace.id, "payable");
+    if (personal === undefined || cash === null || receivable === null || payable === null) {
+      return notPosted(deps.requestId, "not_found", "公私垫付的账户还不齐，这次没有入账。");
+    }
+    const linked = postPersonalAdvance(deps.store, ctx, {
+      txDate: input.txDate,
+      accrualPeriod: input.txDate.slice(0, 7),
+      description: input.description,
+      amountMinor: input.grossMinor,
+      personal: { entryId: deps.entryId(), workspaceId: personal.id, cashAccountId: cash, receivableAccountId: receivable },
+      company: {
+        entryId: deps.entryId(),
+        workspaceId: workspace.id,
+        expenseAccountId: input.categoryAccountId,
+        payableAccountId: payable,
+      },
+    });
+    if (!linked.ok) {
+      return notPosted(deps.requestId, linked.error.reasonCode, linked.error.message);
+    }
+    return layersOf(deps, workspace.id);
+  }
+  const posted = postStandard(deps.store, ctx, {
+    entryId: deps.entryId(),
+    workspaceId: workspace.id,
+    txDate: input.txDate,
+    accrualPeriod: input.txDate.slice(0, 7),
+    description: input.description,
+    categoryKind: "expense",
+    categoryId: null,
+    paymentAccountId: input.paymentAccountId,
+    categoryAccountId: input.categoryAccountId,
+    amountMinor: input.amountMinor,
+    netMinor: input.netMinor,
+    taxMinor: input.taxMinor,
+    grossMinor: input.grossMinor,
+    taxRateBps: input.taxRateBps,
+  });
+  if (!posted.ok) {
+    return notPosted(deps.requestId, posted.error.reasonCode, posted.error.message);
+  }
+  return layersOf(deps, workspace.id);
+}

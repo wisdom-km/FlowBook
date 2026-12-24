@@ -1,0 +1,100 @@
+import type { ActorContext, AiGatewayPort, AppLogger } from "@flowbook/core";
+import { createOpenAiGateway } from "../adapters/ai/openAiGateway";
+import { createFxRateService } from "../adapters/fx/fxRateService";
+import { RollingFileLogger } from "../adapters/logging/rollingFileLogger";
+import { loadAiConfig } from "../adapters/secrets/aiConfigStore";
+import { createExpoSecretStore } from "../adapters/secrets/expoSecretStore";
+import { openExpoSqlExecutor } from "../adapters/sqlite/expoSqlDriver";
+import { openSqliteLedgerStore } from "../adapters/sqlite/sqliteLedgerStore";
+import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
+import { createChatWorkspaceStore } from "../state/chatWorkspaceStore";
+import { gatewayOrNull } from "./aiAvailability";
+import { createAppController, type AppController } from "./appController";
+import { createDeviceFilePort, deviceLogsDir } from "./deviceFilePort";
+import { createIdGenerator } from "./idGenerator";
+
+export interface AppGraph {
+  readonly controller: AppController;
+  readonly logger: AppLogger;
+}
+
+function workspaceIds(db: SqlExecutor): readonly string[] {
+  const rows = db.getAllSync("SELECT id FROM workspaces");
+  const ids: string[] = [];
+  for (const row of rows) {
+    if (typeof row === "object" && row !== null && "id" in row) {
+      const id = row.id;
+      if (typeof id === "string") {
+        ids.push(id);
+      }
+    }
+  }
+  return ids;
+}
+
+function bootFailure(requestId: string, name: string): Error {
+  const error = new Error(requestId);
+  error.name = name;
+  return error;
+}
+
+async function openGateway(logger: AppLogger, requestId: string): Promise<AiGatewayPort | null> {
+  try {
+    const loaded = await loadAiConfig(createExpoSecretStore());
+    if (!loaded.ok) {
+      logger.warn("ai_request_failed", requestId, "mobile.ai", { drop: "invalid_body" });
+      return null;
+    }
+    return gatewayOrNull(loaded.value, (config) =>
+      createOpenAiGateway({ chat: config.chat, vision: config.vision, logger }),
+    );
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "Error";
+    logger.warn("ai_request_failed", requestId, "mobile.ai", { drop: "offline", reason_code: name });
+    return null;
+  }
+}
+
+export async function createAppGraph(): Promise<AppGraph> {
+  const nextRequestId = createIdGenerator("req", () => Date.now());
+  const nextEntryId = createIdGenerator("ent", () => Date.now());
+  const requestId = nextRequestId();
+  const logger = new RollingFileLogger({
+    fs: createDeviceFilePort(),
+    logsDir: deviceLogsDir(),
+    now: () => new Date(),
+  });
+  try {
+    const db = openExpoSqlExecutor("flowbook.db");
+    const store = openSqliteLedgerStore(db);
+    const actor: ActorContext = {
+      userId: "device-owner",
+      role: "owner",
+      authorizedWorkspaceIds: workspaceIds(db),
+    };
+    const gateway = await openGateway(logger, requestId);
+    const controller = createAppController({
+      store,
+      logger,
+      gateway,
+      fx: createFxRateService({
+        store,
+        actor,
+        logger,
+        fetchFn: (url) => globalThis.fetch(url),
+      }),
+      chat: createChatWorkspaceStore(),
+      actor,
+      now: () => new Date().toISOString(),
+      requestId: nextRequestId,
+      entryId: nextEntryId,
+    });
+    return { controller, logger };
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "Error";
+    logger.error("ui_render_failed", requestId, "mobile.ui", { reason_code: name });
+    throw bootFailure(requestId, "BootFailure");
+  }
+}
+
+export type { AppController };
