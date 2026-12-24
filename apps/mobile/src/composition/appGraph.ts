@@ -11,6 +11,7 @@ import { createChatWorkspaceStore } from "../state/chatWorkspaceStore";
 import { gatewayOrNull } from "./aiAvailability";
 import { createAppController, type AppController } from "./appController";
 import { createDeviceFilePort, deviceLogsDir } from "./deviceFilePort";
+import { createIdGenerator } from "./idGenerator";
 
 export interface AppGraph {
   readonly controller: AppController;
@@ -55,7 +56,9 @@ async function openGateway(logger: AppLogger, requestId: string): Promise<AiGate
 }
 
 export async function createAppGraph(): Promise<AppGraph> {
-  const requestId = `boot_${Date.now()}`;
+  const nextRequestId = createIdGenerator("req", () => Date.now());
+  const nextEntryId = createIdGenerator("ent", () => Date.now());
+  const requestId = nextRequestId();
   const logger = new RollingFileLogger({
     fs: createDeviceFilePort(),
     logsDir: deviceLogsDir(),
@@ -83,8 +86,8 @@ export async function createAppGraph(): Promise<AppGraph> {
       chat: createChatWorkspaceStore(),
       actor,
       now: () => new Date().toISOString(),
-      requestId: () => `req_${Date.now()}`,
-      entryId: () => `ent_${Date.now()}`,
+      requestId: nextRequestId,
+      entryId: nextEntryId,
     });
     return { controller, logger };
   } catch (error) {

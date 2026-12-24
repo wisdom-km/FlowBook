@@ -95,7 +95,7 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
         label="确认入账"
         disabled={!preview.match}
         onPress={() => {
-          const posted = props.controller.confirmInvoice(ready);
+          const posted = props.controller.confirmInvoice({ ...ready, cardId: props.cardId ?? undefined });
           if (!posted.posted) {
             setMessage(`${posted.message} ${posted.requestId}`);
             return;

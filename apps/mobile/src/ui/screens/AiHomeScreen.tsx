@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
 import { AiBubble } from "../components/AiBubble";
 import { WorkspacePill } from "../components/WorkspacePill";
@@ -22,6 +22,10 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [live, setLive] = useState("");
   const [draft, setDraft] = useState(props.controller.draft());
+  const workspaceId = workspace?.id ?? null;
+  useEffect(() => {
+    setDraft(props.controller.draft());
+  }, [workspaceId, props.controller]);
   const messages = props.controller.messages();
   const listRef = useRef<FlatList<ChatMessageModel>>(null);
   const stick = () => {
@@ -55,7 +59,13 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         style={styles.list}
         onScrollBeginDrag={() => props.controller.beginUserDrag()}
         onScrollEndDrag={() => props.controller.endUserDrag()}
-        onScroll={() => props.controller.noteScroll()}
+        onScroll={() => {
+          props.controller.noteScroll();
+          if (props.controller.dismissKeyboard()) {
+            Keyboard.dismiss();
+            props.controller.clearDismissKeyboard();
+          }
+        }}
         onContentSizeChange={stick}
         ListEmptyComponent={<Text style={styles.empty}>直接说你要记的账。模型未配置时也可以手动记。</Text>}
         renderItem={({ item }) => (
@@ -73,6 +83,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         )}
       />
       {live.length > 0 ? <Text style={styles.live}>{live}</Text> : null}
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={styles.composer}>
         <TextInput
           multiline
@@ -95,6 +106,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
               return;
             }
             setDraft("");
+            Keyboard.dismiss();
             void props.controller.sendMessage(text, (delta) => setLive(delta.text)).then(() => {
               setLive("");
               props.onChange();
@@ -105,6 +117,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           <Text style={[styles.sendText, { color: theme.primary }]}>发送</Text>
         </Pressable>
       </View>
+      </KeyboardAvoidingView>
     </View>
   );
 }

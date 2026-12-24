@@ -45,7 +45,7 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.hero}>
         <Text style={styles.muted}>净资产</Text>
-        <MoneyText amountMinor={model.netWorthMinor} currency={model.currency} hidden={hidden} />
+        <MoneyText amountMinor={model.netWorthMinor} currency={model.currency} hidden={hidden} size="hero" />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={hidden ? "显示金额" : "隐藏金额"}

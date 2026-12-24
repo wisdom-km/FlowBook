@@ -135,7 +135,12 @@ export async function sendAssistantMessage(input: {
   const prior = deps.chat.getState().book(workspace.id).pendingCards;
   deps.chat.getState().setPendingCards(workspace.id, [
     ...prior,
-    ...cards.map((card) => ({ title: card.title, amountMinor: card.amountMinor, workspaceType: card.workspaceType })),
+    ...cards.map((card) => ({
+      id: card.id,
+      title: card.title,
+      amountMinor: card.amountMinor,
+      workspaceType: card.workspaceType,
+    })),
   ]);
   return show({
     id: deps.entryId(),

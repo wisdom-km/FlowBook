@@ -23,9 +23,10 @@ import { openSqliteLedgerStore, type SqliteLedgerStore } from "../src/adapters/s
 import type { AccountDraft } from "../src/adapters/sqlite/sqliteCatalog";
 import { gatewayOrNull } from "../src/composition/aiAvailability";
 import { createAppController, type AppController } from "../src/composition/appController";
+import { createIdGenerator } from "../src/composition/idGenerator";
 import type { InvoiceConfirmInput } from "../src/composition/invoicePost";
 import { createChatWorkspaceStore } from "../src/state/chatWorkspaceStore";
-import { OFFLINE_AI_MESSAGE, type CalendarScreenModel } from "../src/ui/model/core5Models";
+import { OFFLINE_AI_MESSAGE, buildCalendarModel, type CalendarScreenModel } from "../src/ui/model/core5Models";
 import { MIN_TOUCH_TARGET, color, fontFamilyFor, radius, typeRole } from "../src/ui/tokens/tokens";
 import { openNodeSqlExecutor } from "./nodeSqlExecutor";
 
@@ -88,7 +89,7 @@ function rule(input: Pick<RecurringRule, "id" | "workspaceId" | "name" | "ruleKi
   };
 }
 
-function openBooks(gateway: AiGatewayPort | null = null): { store: SqliteLedgerStore; actor: ActorContext; controller: AppController } {
+function openBooks(gateway: AiGatewayPort | null = null, entryId?: () => string): { store: SqliteLedgerStore; actor: ActorContext; controller: AppController } {
   const dir = mkdtempSync(path.join(tmpdir(), "flowbook-4a-"));
   const store = openSqliteLedgerStore(openNodeSqlExecutor(path.join(dir, "ledger.db")));
   opened.push({ store, dir });
@@ -123,7 +124,7 @@ function openBooks(gateway: AiGatewayPort | null = null): { store: SqliteLedgerS
     actor,
     now: () => NOW,
     requestId: () => `req-${request += 1}`,
-    entryId: () => `ent-${entry += 1}`,
+    entryId: entryId ?? (() => `ent-${(entry += 1)}`),
   });
   return { store, actor, controller };
 }
@@ -306,6 +307,8 @@ describe("phase 4a core 5 contract", () => {
     controller.beginUserDrag();
     controller.noteScroll();
     expect(controller.dismissKeyboard()).toBe(true);
+    controller.clearDismissKeyboard();
+    expect(controller.dismissKeyboard()).toBe(false);
   });
 
   it("forwards stream deltas through the controller", async () => {
@@ -315,7 +318,10 @@ describe("phase 4a core 5 contract", () => {
         request.onDelta?.({ text: "流", reasoningChars: 0, outChars: 1 });
         deltas += 1;
         return ok({
-          text: JSON.stringify({ say: "已记下" }),
+          text: JSON.stringify({
+            say: "已记下",
+            draftCards: [{ title: "发票", amountMinor: 113, workspaceType: "personal" }],
+          }),
           finishReason: "stop",
           reasoningChars: 0,
           outChars: 3,
@@ -331,11 +337,56 @@ describe("phase 4a core 5 contract", () => {
         return err(domainError(REASON.visionRejected, "不用"));
       },
     };
-    const { controller } = openBooks(gateway);
+    const { store, actor, controller } = openBooks(gateway);
     const sent = await controller.sendMessage("请记一笔", (delta) => {
       expect(delta.text).toBe("流");
     });
     expect(deltas).toBeGreaterThan(0);
     expect("text" in sent && sent.text).toBe("已记下");
+    expect(controller.homeStrip().confirmCount).toBe(1);
+    const cardId = controller.messages().find((item) => item.role === "assistant")?.cards[0]?.id ?? "";
+    expect(cardId.length).toBeGreaterThan(0);
+    const posted = controller.confirmInvoice(invoice({ cardId }));
+    expect(posted.posted).toBe(true);
+    expect(controller.homeStrip().confirmCount).toBe(0);
+    expect(controller.suggestion(cardId)).toBeNull();
+    const again = controller.confirmInvoice(invoice({ cardId }));
+    expect(again.posted).toBe(false);
+    expect(must(store.listEntries(actor, "ws-p"))).toHaveLength(1);
+  });
+
+  it("sizes a six-week month at 42 cells and December at 35", () => {
+    const grid = (month: number) => buildCalendarModel({
+      board: { year: 2026, month, cells: {} }, type: "personal", filter: "all",
+      today: "2026-08-01", selectedDate: "2026-08-01", hidden: false, currency: "CNY",
+    });
+    const august = grid(8);
+    expect(august.cells).toHaveLength(42);
+    expect(august.cells.find((cell) => cell.date === "2026-08-31")?.inMonth).toBe(true);
+    expect(grid(12).cells).toHaveLength(35);
+  });
+
+  it("keeps entry ids unique inside one millisecond and posts both advance books", () => {
+    const now = () => 1_766_500_000_000;
+    const nextId = createIdGenerator("ent", now);
+    const made = [nextId(), nextId(), nextId()];
+    expect(new Set(made).size).toBe(3);
+    const { store, actor, controller } = openBooks(null, nextId);
+    must(store.createAccount(actor, account({ id: "recv", workspaceId: "ws-p", name: "应收", groupKind: "receivable", includeInNetWorth: true, openingBalanceMinor: 0 })));
+    must(store.createAccount(actor, account({ id: "co-spend", workspaceId: "ws-c", name: "公司支出", groupKind: "liquid", includeInNetWorth: false, openingBalanceMinor: 0 })));
+    must(store.createAccount(actor, account({ id: "co-pay", workspaceId: "ws-c", name: "应付", groupKind: "liability", includeInNetWorth: true, openingBalanceMinor: 0 })));
+    expect(controller.requestSwitch("ws-c").ok).toBe(true);
+    expect(controller.confirmSwitch().ok).toBe(true);
+    const posted = controller.confirmInvoice(invoice({
+      paymentAccountId: "co-cash",
+      categoryAccountId: "co-spend",
+      linkPersonalAdvance: true,
+    }));
+    expect(posted.posted).toBe(true);
+    const personal = must(store.listEntries(actor, "ws-p"));
+    const company = must(store.listEntries(actor, "ws-c"));
+    expect(personal).toHaveLength(1);
+    expect(company).toHaveLength(1);
+    expect(personal[0]?.id).not.toBe(company[0]?.id);
   });
 });

@@ -56,6 +56,7 @@ export function createAppController(deps: AppControllerDeps) {
   let currentId: string | null = null;
   let pendingSwitchId: string | null = null;
   let hidden = false;
+  const confirmedCards = new Set<string>();
 
   function workspaces(): readonly Workspace[] {
     const listed = deps.store.listWorkspaces(deps.actor);
@@ -76,6 +77,20 @@ export function createAppController(deps: AppControllerDeps) {
   }
 
   boot();
+
+  function forgetCard(workspaceId: string, cardId: string): void {
+    suggestions.delete(cardId);
+    const pending = deps.chat.getState().book(workspaceId).pendingCards;
+    deps.chat.getState().setPendingCards(
+      workspaceId,
+      pending.filter((card) => card.id !== cardId),
+    );
+    const thread = threads.get(workspaceId) ?? [];
+    threads.set(
+      workspaceId,
+      thread.map((turn) => ({ ...turn, cards: turn.cards.filter((card) => card.id !== cardId) })),
+    );
+  }
 
   return {
     aiAvailable(): boolean {
@@ -202,6 +217,9 @@ export function createAppController(deps: AppControllerDeps) {
     dismissKeyboard(): boolean {
       return deps.chat.getState().dismissKeyboard;
     },
+    clearDismissKeyboard(): void {
+      deps.chat.getState().clearDismissKeyboard();
+    },
     homeStrip(): HomeStrip {
       const workspace = current();
       if (workspace === null) {
@@ -300,12 +318,21 @@ export function createAppController(deps: AppControllerDeps) {
       if (workspace === null) {
         return notPosted(id, "not_found", "还没有账本。");
       }
-      return confirmInvoice(
+      const cardId = input.cardId;
+      if (cardId !== undefined && cardId.length > 0 && confirmedCards.has(cardId)) {
+        return notPosted(id, "already_confirmed", "这张确认卡已经入账，不能再记一次。");
+      }
+      const posted = confirmInvoice(
         { store: deps.store, actor: deps.actor, logger: deps.logger, requestId: id, nowIso: deps.now(), entryId: deps.entryId },
         workspace,
         workspaces(),
         input,
       );
+      if (posted.posted && cardId !== undefined && cardId.length > 0) {
+        confirmedCards.add(cardId);
+        forgetCard(workspace.id, cardId);
+      }
+      return posted;
     },
     sendMessage(text: string, onDelta?: (delta: StreamDelta) => void): Promise<ChatMessageModel | ScreenFailure> {
       const workspace = current();

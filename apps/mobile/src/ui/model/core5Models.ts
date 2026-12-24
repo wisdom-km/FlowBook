@@ -1,5 +1,6 @@
 import {
   addMinor,
+  daysInMonth,
   foldDraftCards,
   formatMinor,
   parseReplyBlocks,
@@ -158,8 +159,9 @@ export function buildCalendarModel(input: {
   const prefix = `${input.board.year}-${pad(input.board.month)}`;
   const first = `${prefix}-01`;
   const start = isoShift(first, -mondayOffset(first));
+  const span = Math.ceil((mondayOffset(first) + daysInMonth(input.board.year, input.board.month)) / 7) * 7;
   const cells: CalendarCellModel[] = [];
-  for (let offset = 0; offset < 35; offset += 1) {
+  for (let offset = 0; offset < span; offset += 1) {
     const date = isoShift(start, offset);
     const dayCell = input.board.cells[date];
     const marked = dayCell !== undefined && dayCell.items.length > 0;

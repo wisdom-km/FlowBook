@@ -73,7 +73,7 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
             <SemanticBadge tone="warning" label="临期" dot />
             <SemanticBadge tone="info" label="计划" dot />
           </View>
-          <Pressable accessibilityRole="button" onPress={() => setExportNote("导出日历将在 Phase 4C 接入。")} style={styles.hit}>
+          <Pressable accessibilityRole="button" onPress={() => setExportNote("导出日历抽屉将在 Phase 4B 接入（15 屏）")} style={styles.hit}>
             <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>导出日历</Text>
           </Pressable>
           {exportNote !== null ? <Text style={styles.note}>{exportNote}</Text> : null}

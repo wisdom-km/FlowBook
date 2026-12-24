@@ -29,6 +29,7 @@ export interface AppLedger extends LedgerStore {
 }
 
 export interface PendingCard {
+  readonly id?: string;
   readonly title: string;
   readonly amountMinor: number | null;
   readonly workspaceType: WorkspaceType | null;
@@ -51,6 +52,7 @@ export interface ChatPort {
     beginUserDrag(): void;
     endUserDrag(): void;
     noteScroll(): void;
+    clearDismissKeyboard(): void;
     readonly dismissKeyboard: boolean;
   };
 }

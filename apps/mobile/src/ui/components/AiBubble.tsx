@@ -55,10 +55,8 @@ export function ReplyBlocks(props: { readonly blocks: readonly FormatBlock[] }) 
         if (block.kind === "ul") {
           return (
             <View key={`u-${index}`}>
-              {block.items.map((item) => (
-                <Text key={item} style={styles.body}>
-                  {`· ${item}`}
-                </Text>
+              {block.items.map((item, step) => (
+                <RichLine key={`${index}-${step}`} text={`· ${item}`} />
               ))}
             </View>
           );
@@ -67,9 +65,7 @@ export function ReplyBlocks(props: { readonly blocks: readonly FormatBlock[] }) 
           return (
             <View key={`o-${index}`}>
               {block.items.map((item, step) => (
-                <Text key={item} style={styles.body}>
-                  {`${step + 1}. ${item}`}
-                </Text>
+                <RichLine key={`${index}-${step}`} text={`${step + 1}. ${item}`} />
               ))}
             </View>
           );

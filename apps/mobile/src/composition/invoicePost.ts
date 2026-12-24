@@ -20,6 +20,7 @@ export interface InvoiceConfirmInput {
   readonly grossMinor: number;
   readonly taxRateBps?: number;
   readonly linkPersonalAdvance: boolean;
+  readonly cardId?: string;
 }
 
 export interface ManualPostInput {
