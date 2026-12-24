@@ -71,9 +71,12 @@ export function FinanceHubCompanyScreen(props: FinanceHubCompanyScreenProps) {
           <ListRow onPress={props.onOpenAdvances}>
             <Text style={styles.name}>公私垫付核销（13）</Text>
           </ListRow>
-          <ListRow last onPress={() => setNote("一键打包给会计将在 Phase 4C 接入。这不是报错。")}>
+          <ListRow last onPress={() => {
+            void props.controller.shareAccountantPack().then((packed) => {
+              setNote(packed.ok ? packed.message : `${packed.message} ${packed.requestId}`);
+            });
+          }}>
             <Text style={styles.name}>一键打包给会计</Text>
-            <Text style={styles.muted}>Phase 4C</Text>
           </ListRow>
         </GroupedCard>
         {note !== null ? <Text style={styles.muted}>{note}</Text> : null}

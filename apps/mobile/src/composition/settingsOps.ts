@@ -119,9 +119,11 @@ export async function savePreferenceStatus(host: UtilityHost, input: PreferenceI
   if (input.fontPreference !== "system_inter" && input.fontPreference !== "noto_sans_sc") {
     return fail(requestId, "字体偏好不正确。");
   }
+  const current = await readPreferences(device.fs, joinPath(device.filesRoot, "preferences.json"), { logger: host.deps.logger, requestId });
   await writePreferences(device.fs, joinPath(device.filesRoot, "preferences.json"), {
     fontPreference: input.fontPreference,
     privacyHidden: input.privacyHidden,
+    biometricLock: current.biometricLock === true,
   });
   host.setPrivacy(input.privacyHidden);
   host.deps.logger.info("settings_saved", requestId, "mobile.settings", {

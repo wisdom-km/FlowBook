@@ -13,6 +13,8 @@ const SKIP_DIRS = new Set([
   ".gradle",
   ".git",
   "Pods",
+  ".cxx",
+  "cxx-staging",
 ]);
 const MAX_LINES = 400;
 const fetchCall = new RegExp(String.raw`\bfetch\s*\(`);

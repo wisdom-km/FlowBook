@@ -11,6 +11,7 @@ import { AiConfirmInvoiceScreen } from "./AiConfirmInvoiceScreen";
 import { AiHomeScreen } from "./AiHomeScreen";
 import { AssetsOverviewScreen } from "./AssetsOverviewScreen";
 import { BankAccountPickerScreen } from "./BankAccountPickerScreen";
+import { BiometricGate } from "./BiometricGate";
 import { BillImportPreviewScreen } from "./BillImportPreviewScreen";
 import { CalendarExportSheet } from "./CalendarExportSheet";
 import { EntryDetailScreen } from "./EntryDetailScreen";
@@ -69,12 +70,15 @@ export function FlowShell(props: FlowShellProps) {
   }, [tab, tick, props.controller]);
   if (props.controller.workspaceCount() === 0) {
     return (
-      <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
-        <OnboardingColdStartScreen controller={props.controller} mode="cold" onDone={bump} />
-      </SafeAreaView>
+      <BiometricGate controller={props.controller}>
+        <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
+          <OnboardingColdStartScreen controller={props.controller} mode="cold" onDone={bump} />
+        </SafeAreaView>
+      </BiometricGate>
     );
   }
   return (
+    <BiometricGate controller={props.controller}>
     <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
       <View style={styles.body}>
         {tab === "ai" ? (
@@ -204,6 +208,7 @@ export function FlowShell(props: FlowShellProps) {
         </View>
       ) : null}
     </SafeAreaView>
+    </BiometricGate>
   );
 }
 

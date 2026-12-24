@@ -46,7 +46,29 @@ export function BillImportPreviewScreen(props: BillImportPreviewScreenProps) {
           <Text style={{ color: theme.primary }}>返回</Text>
         </Pressable>
       </View>
-      <Text style={styles.muted}>粘贴微信或支付宝 CSV。外部表格字节可先交给导入钩子，再点预览。</Text>
+      <Text style={styles.muted}>粘贴微信或支付宝 CSV，或从手机里选择 CSV / XLSX 文件。</Text>
+      <SecondaryButton kind={kind} label="选择本地 CSV / XLSX 文件" onPress={() => {
+        void props.controller.pickBillFile().then((picked) => {
+          if (!picked.ok) {
+            setFailure(picked);
+            return;
+          }
+          setFailure(null);
+          if (picked.csvText !== null) {
+            setCsvText(picked.csvText);
+          }
+          if (picked.xlsxBytes !== null) {
+            setBusy(true);
+            const result = props.controller.previewImport({ csvText, fundingAccountId: funding, xlsxBytes: picked.xlsxBytes });
+            setBusy(false);
+            if (!result.ok) {
+              setFailure(result);
+              return;
+            }
+            setPreview(result);
+          }
+        });
+      }} />
       {busy ? <ScreenNotice title="正在解析账单" /> : null}
       {failure !== null ? <ScreenNotice title="账单没有导入" detail={failure.message} requestId={failure.requestId} /> : null}
       <TextInput

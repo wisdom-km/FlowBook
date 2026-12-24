@@ -177,7 +177,7 @@ describe("phase 4a core 5 contract", () => {
     expect(MIN_TOUCH_TARGET).toBe(44);
     expect(typeRole.emphasis).toBe("700");
     expect(source.includes("600")).toBe(false);
-    expect(fontFamilyFor("system_inter")).toBeUndefined();
+    expect(fontFamilyFor("system_inter")).toBe("Inter");
     expect(fontFamilyFor("noto_sans_sc")).toBeUndefined();
     const grid = readFileSync(path.join(HERE, "../src/ui/components/CalendarGrid.tsx"), "utf8");
     expect(grid.includes("radius.calendarDay")).toBe(true);
