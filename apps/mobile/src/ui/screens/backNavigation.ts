@@ -1,6 +1,7 @@
 export type FlowTab = "ai" | "ledger" | "books" | "assets";
 
 export interface BackNavState {
+  readonly drawerOpen?: boolean;
   readonly cardOpen: boolean;
   readonly switchOpen: boolean;
   readonly calendarOpen: boolean;
@@ -11,6 +12,7 @@ export interface BackNavState {
 }
 
 export type BackNavEffect =
+  | { readonly type: "close-drawer" }
   | { readonly type: "close-card" }
   | { readonly type: "close-switch" }
   | { readonly type: "close-calendar" }
@@ -29,6 +31,9 @@ export interface BackNavDecision {
 export const EXIT_WINDOW_MS = 2000;
 
 export function decideHardwareBack(state: BackNavState, now: number): BackNavDecision {
+  if (state.drawerOpen === true) {
+    return { handled: true, effect: { type: "close-drawer" }, exitArmedAt: null };
+  }
   if (state.cardOpen) {
     return { handled: true, effect: { type: "close-card" }, exitArmedAt: null };
   }

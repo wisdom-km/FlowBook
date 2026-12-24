@@ -1,5 +1,6 @@
 import {
   correctOpeningBalance,
+  crossRateE6,
   minorScale,
   monthlyEquivalentMinor,
   nativeBalance,
@@ -143,50 +144,79 @@ function parsedBalance(env: AccountEnv, accountId: string, amountText: string): 
   return parseMinor(amountText, minorScale(account.value.currency), true);
 }
 
+function rejectCalibrate(env: AccountEnv, currency: string, reasonCode: string, message: string): PostOutcome {
+  env.logger.warn("account_calibrate_failed", env.requestId, "mobile.ledger", { reason_code: reasonCode, currency });
+  return notPosted(env.requestId, reasonCode, message);
+}
+
 export function calibrateAccount(env: AccountEnv, workspace: Workspace, accountId: string, amountText: string): PostOutcome {
   const account = env.store.getAccount(env.actor, accountId);
   if (!account.ok) {
-    return notPosted(env.requestId, account.error.reasonCode, account.error.message);
+    return rejectCalibrate(env, "UNKNOWN", account.error.reasonCode, account.error.message);
   }
+  const currency = account.value.currency;
   const amount = parsedBalance(env, accountId, amountText);
   if (!amount.ok) {
-    return notPosted(env.requestId, amount.error.reasonCode, amount.error.message);
+    return rejectCalibrate(env, currency, amount.error.reasonCode, amount.error.message);
   }
   const ctx = commandOf(env.actor, env.logger, env.requestId, env.nowIso);
   if (account.value.groupKind === "valuation") {
     const saved = updateValuationBalance(env.store, ctx, { accountId, balanceMinor: amount.value });
     if (!saved.ok) {
-      return notPosted(env.requestId, saved.error.reasonCode, saved.error.message);
+      return rejectCalibrate(env, currency, saved.error.reasonCode, saved.error.message);
     }
     return postedOutcome(env.requestId, "已更新最新估值");
   }
   if (account.value.groupKind !== "liquid") {
     const saved = correctOpeningBalance(env.store, ctx, { accountId, openingBalanceMinor: amount.value });
     if (!saved.ok) {
-      return notPosted(env.requestId, saved.error.reasonCode, saved.error.message);
+      return rejectCalibrate(env, currency, saved.error.reasonCode, saved.error.message);
     }
     return postedOutcome(env.requestId, "已修正期初余额");
   }
   const listed = env.store.listAccounts(env.actor, workspace.id);
   if (!listed.ok) {
-    return notPosted(env.requestId, listed.error.reasonCode, listed.error.message);
+    return rejectCalibrate(env, currency, listed.error.reasonCode, listed.error.message);
   }
-  const offset = listed.value.find((item) => item.id !== accountId && item.archivedAt === null && item.currency === account.value.currency && !item.includeInNetWorth);
-  if (offset === undefined) {
-    return notPosted(env.requestId, "not_found", "校准需要同一个币种、且不计入净资产的调整账户。没有改动任何账户。");
+  const existing = listed.value.find(
+    (item) => item.archivedAt === null && item.currency === currency && !item.includeInNetWorth && item.name === "校准调整",
+  );
+  let offsetId = existing?.id;
+  if (offsetId === undefined) {
+    const created = env.store.createAccount(env.actor, {
+      id: env.entryId(),
+      workspaceId: workspace.id,
+      groupKind: "liquid",
+      name: "校准调整",
+      currency,
+      includeInNetWorth: false,
+      openingBalanceMinor: 0,
+      openingRateE6: crossRateE6(currency, workspace.baseCurrency),
+      billingDay: null,
+      dueDay: null,
+      archivedAt: null,
+      subtype: null,
+      bankPresetCode: null,
+      cardLast4: null,
+      creditLimitMinor: null,
+    });
+    if (!created.ok) {
+      return rejectCalibrate(env, currency, created.error.reasonCode, created.error.message);
+    }
+    offsetId = created.value.id;
   }
   const saved = reconcileBalance(env.store, ctx, {
     entryId: env.entryId(),
     workspaceId: workspace.id,
     accountId,
-    offsetAccountId: offset.id,
+    offsetAccountId: offsetId,
     txDate: env.nowIso.slice(0, 10),
     accrualPeriod: env.nowIso.slice(0, 7),
     description: "余额校准",
     actualBalanceMinor: amount.value,
   });
   if (!saved.ok) {
-    return notPosted(env.requestId, saved.error.reasonCode, saved.error.message);
+    return rejectCalibrate(env, currency, saved.error.reasonCode, saved.error.message);
   }
   return postedOutcome(env.requestId, saved.value.changed ? "已按真实余额校准" : "余额已经一致");
 }

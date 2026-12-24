@@ -1,12 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import {
-  MIN_TOUCH_TARGET,
-  color,
-  radius,
-  typeRole,
-  workspaceTheme,
-  type WorkspaceKind,
-} from "../tokens/tokens";
+import { calendarPaint } from "../tokens/themes";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { MIN_TOUCH_TARGET, radius, typeRole, type WorkspaceKind } from "../tokens/tokens";
 
 interface WorkspacePillProps {
   readonly kind: WorkspaceKind;
@@ -15,7 +10,7 @@ interface WorkspacePillProps {
 }
 
 export function WorkspacePill(props: WorkspacePillProps) {
-  const theme = workspaceTheme(props.kind);
+  const theme = useAppTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -24,9 +19,9 @@ export function WorkspacePill(props: WorkspacePillProps) {
       style={[styles.pill, { backgroundColor: theme.wash, minHeight: MIN_TOUCH_TARGET }]}
     >
       <Text style={[styles.name, { color: theme.ink }]}>{props.name}</Text>
-      {theme.goldBg !== null && theme.goldInk !== null ? (
-        <View style={[styles.gold, { backgroundColor: theme.goldBg }]}>
-          <Text style={[styles.goldText, { color: theme.goldInk }]}>公司</Text>
+      {props.kind === "company" ? (
+        <View style={[styles.gold, { backgroundColor: calendarPaint.companyGoldBg }]}>
+          <Text style={[styles.goldText, { color: calendarPaint.companyGoldInk }]}>公司</Text>
         </View>
       ) : null}
     </Pressable>

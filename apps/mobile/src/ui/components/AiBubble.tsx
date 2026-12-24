@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { FormatBlock } from "@flowbook/core";
-import { MIN_TOUCH_TARGET, color, radius, typeRole, workspaceTheme, type WorkspaceKind } from "../tokens/tokens";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { MIN_TOUCH_TARGET, color, radius, typeRole, type WorkspaceKind } from "../tokens/tokens";
 
 interface DraftChip {
   readonly id: string;
@@ -86,11 +87,11 @@ export function ReplyBlocks(props: { readonly blocks: readonly FormatBlock[] }) 
 export function AiBubble(props: AiBubbleProps) {
   const [openThinking, setOpenThinking] = useState(false);
   const [openCards, setOpenCards] = useState(false);
-  const theme = workspaceTheme(props.kind);
+  const theme = useAppTheme();
   const user = props.role === "user";
   const visible = openCards ? props.cards : props.cards.slice(0, props.hiddenCount > 0 ? 4 : props.cards.length);
   return (
-    <View style={[styles.bubble, user ? { backgroundColor: theme.wash } : styles.assistant]}>
+    <View style={[styles.bubble, { backgroundColor: theme.card, borderColor: theme.border }, user ? null : styles.assistant]}>
       {props.thinking !== null && props.thinking.length > 0 ? (
         <Pressable accessibilityRole="button" onPress={() => setOpenThinking((value) => !value)} style={styles.hit}>
           <Text style={styles.thinkingTitle}>{openThinking ? "收起思考" : "展开思考"}</Text>

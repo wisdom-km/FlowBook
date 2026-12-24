@@ -8,9 +8,11 @@ import {
   type CurrencyCode,
   type FormatBlock,
   type GroupKind,
+  type CnyPerUnitE6,
   type MonthBoard,
   type WorkspaceType,
 } from "@flowbook/core";
+import { currencyTotalsOf, fxNoteFor, hideTransitionAccount, type CurrencyTotal } from "./assetView";
 import { HIDDEN_AMOUNT, moneyLabel, radius } from "../tokens/tokens";
 
 export interface ScreenFailure {
@@ -58,6 +60,7 @@ export interface AssetAccountModel {
   readonly tail: string;
   readonly amountMinor: number;
   readonly amountLabel: string;
+  readonly baseEquivalentMinor: number;
 }
 
 export interface AssetGroupModel {
@@ -87,6 +90,8 @@ export interface AssetsScreenModel {
   readonly receivableMinor: number;
   readonly groups: readonly AssetGroupModel[];
   readonly labels: readonly string[];
+  readonly currencyTotals: readonly CurrencyTotal[];
+  readonly fxNote: string;
 }
 
 export interface ChatCardModel {
@@ -202,8 +207,8 @@ export function buildCalendarModel(input: {
 const GROUP_TITLES: readonly { readonly kind: GroupKind; readonly title: string }[] = [
   { kind: "liquid", title: "流动资金" },
   { kind: "valuation", title: "估值/定期资产" },
-  { kind: "receivable", title: "别人欠我的" },
-  { kind: "liability", title: "我的负债" },
+  { kind: "receivable", title: "借出" },
+  { kind: "liability", title: "负债" },
 ];
 
 export interface AssetProfile {
@@ -215,6 +220,7 @@ export interface AssetProfile {
   readonly bankPresetCode: string | null;
   readonly cardLast4: string | null;
   readonly amountMinor: number;
+  readonly baseEquivalentMinor: number;
 }
 
 function layerMinor(kind: GroupKind, layers: AssetLayers): number {
@@ -235,10 +241,13 @@ export function buildAssetsModel(input: {
   readonly profiles: readonly AssetProfile[];
   readonly currency: CurrencyCode;
   readonly hidden: boolean;
+  readonly rateTable: CnyPerUnitE6 | null;
+  readonly offlineFx: boolean;
 }): AssetsScreenModel {
   const assetMinor = addMinor(addMinor(input.layers.liquidMinor, input.layers.valuationMinor), input.layers.receivableMinor);
   const paint = (amount: number) => moneyLabel(amount, input.currency, input.hidden);
-  const accounts = input.profiles.map((profile) => ({
+  const visible = input.profiles.filter((profile) => !hideTransitionAccount(profile.name, profile.included));
+  const accounts = visible.map((profile) => ({
     id: profile.id,
     name: profile.name,
     groupKind: profile.groupKind,
@@ -248,6 +257,7 @@ export function buildAssetsModel(input: {
     tail: profile.cardLast4 === null || profile.cardLast4.length === 0 ? profile.currency : `尾号 ${profile.cardLast4} · ${profile.currency}`,
     amountMinor: profile.amountMinor,
     amountLabel: moneyLabel(profile.amountMinor, profile.currency, input.hidden),
+    baseEquivalentMinor: profile.baseEquivalentMinor,
   }));
   const groups = GROUP_TITLES.map((group) => {
     const rows = accounts.filter((account) => account.groupKind === group.kind);
@@ -287,6 +297,21 @@ export function buildAssetsModel(input: {
     receivableMinor: input.layers.receivableMinor,
     groups,
     labels,
+    currencyTotals: currencyTotalsOf(
+      input.profiles.map((profile) => ({
+        currency: profile.currency,
+        nativeMinor: profile.amountMinor,
+        baseEquivalentMinor: profile.baseEquivalentMinor,
+        included: profile.included,
+      })),
+      input.currency,
+    ),
+    fxNote: fxNoteFor(
+      input.profiles.filter((profile) => profile.included).map((profile) => profile.currency),
+      input.currency,
+      input.rateTable,
+      input.offlineFx,
+    ),
   };
 }
 

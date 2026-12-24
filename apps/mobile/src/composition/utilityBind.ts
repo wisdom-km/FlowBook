@@ -36,6 +36,8 @@ import {
   savePreferenceStatus,
   testModelConnection as probeModelConnection,
 } from "./settingsOps";
+import { readAppearance, saveAppearance, type AppearancePatch } from "./appearanceOps";
+import { createChatSession, deleteChatSession, listChatSessions, selectChatSession, togglePinChatSession } from "./chatHistory";
 import type { UtilityHost } from "./utilityHost";
 
 export function bindUtility(host: UtilityHost) {
@@ -171,6 +173,67 @@ export function bindUtility(host: UtilityHost) {
     },
     shareLogFile() {
       return shareLogFile(host);
+    },
+    readAppearance() {
+      return readAppearance(host);
+    },
+    saveAppearance(patch: AppearancePatch) {
+      return saveAppearance(host, patch);
+    },
+    listChatSessions(query = "") {
+      const workspace = host.current();
+      const device = host.deps.device;
+      if (workspace === null || device === undefined) {
+        return Promise.resolve({ ok: true as const, selectedId: null, pinned: [], recent: [] });
+      }
+      return listChatSessions(device.fs, device.filesRoot, workspace.id, query, { logger: host.deps.logger, requestId: host.deps.requestId() });
+    },
+    createChatSession() {
+      const workspace = host.current();
+      const device = host.deps.device;
+      const requestId = host.deps.requestId();
+      if (workspace === null || device === undefined) {
+        return Promise.resolve({ ok: false as const, requestId, message: "还没有账本。" });
+      }
+      return createChatSession(device.fs, device.filesRoot, workspace.id, host.deps.entryId(), host.deps.now(), {
+        logger: host.deps.logger,
+        requestId,
+      });
+    },
+    selectChatSession(id: string) {
+      const workspace = host.current();
+      const device = host.deps.device;
+      const requestId = host.deps.requestId();
+      if (workspace === null || device === undefined) {
+        return Promise.resolve({ ok: false as const, requestId, message: "还没有账本。" });
+      }
+      return selectChatSession(device.fs, device.filesRoot, workspace.id, id, { logger: host.deps.logger, requestId }).then((found) => {
+        if ("turns" in found) {
+          host.replaceThread(workspace.id, found.turns);
+        }
+        return found;
+      });
+    },
+    togglePinChatSession(id: string) {
+      const workspace = host.current();
+      const device = host.deps.device;
+      const requestId = host.deps.requestId();
+      if (workspace === null || device === undefined) {
+        return Promise.resolve({ ok: false as const, requestId, message: "还没有账本。" });
+      }
+      return togglePinChatSession(device.fs, device.filesRoot, workspace.id, id, host.deps.now(), {
+        logger: host.deps.logger,
+        requestId,
+      });
+    },
+    deleteChatSession(id: string) {
+      const workspace = host.current();
+      const device = host.deps.device;
+      const requestId = host.deps.requestId();
+      if (workspace === null || device === undefined) {
+        return Promise.resolve({ ok: false as const, requestId, message: "还没有账本。" });
+      }
+      return deleteChatSession(device.fs, device.filesRoot, workspace.id, id, { logger: host.deps.logger, requestId });
     },
   };
 }

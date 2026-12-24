@@ -13,6 +13,7 @@ export function wireUtility(input: {
   forgetCard(workspaceId: string, cardId: string): void;
   confirmCard(input: InvoiceConfirmInput): PostOutcome;
   setPrivacy(value: boolean): void;
+  replaceThread(workspaceId: string, turns: readonly { readonly role: string; readonly text: string }[]): void;
 }) {
   let database = input.deps.device?.db ?? null;
   return bindUtility({
@@ -35,5 +36,6 @@ export function wireUtility(input: {
       Object.assign(input.deps, { gateway });
     },
     setPrivacy: input.setPrivacy,
+    replaceThread: input.replaceThread,
   });
 }

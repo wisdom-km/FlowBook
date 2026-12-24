@@ -1,0 +1,64 @@
+import { addMinor, crossRateE6, FALLBACK_CNY_PER_UNIT_E6, type CnyPerUnitE6, type CurrencyCode } from "@flowbook/core";
+
+export interface CurrencyTotal {
+  readonly currency: CurrencyCode;
+  readonly nativeMinor: number;
+}
+
+export function hideTransitionAccount(name: string, included: boolean): boolean {
+  return !included && (name === "校准调整" || name === "日常支出" || name === "日常收入");
+}
+
+export function currencyTotalsOf(
+  rows: readonly { readonly currency: CurrencyCode; readonly nativeMinor: number; readonly baseEquivalentMinor: number; readonly included: boolean }[],
+  base: CurrencyCode,
+): readonly CurrencyTotal[] {
+  const native = new Map<string, number>();
+  const equated = new Map<string, number>();
+  for (const row of rows) {
+    if (!row.included) {
+      continue;
+    }
+    native.set(row.currency, addMinor(native.get(row.currency) ?? 0, row.nativeMinor));
+    equated.set(row.currency, addMinor(equated.get(row.currency) ?? 0, row.baseEquivalentMinor));
+  }
+  const ranked = [...native.keys()].map((currency) => ({
+    currency: currency as CurrencyCode,
+    nativeMinor: native.get(currency) ?? 0,
+    equated: equated.get(currency) ?? 0,
+  }));
+  ranked.sort((left, right) => {
+    if (left.currency === base) {
+      return -1;
+    }
+    if (right.currency === base) {
+      return 1;
+    }
+    return right.equated - left.equated;
+  });
+  return ranked.map((row) => ({ currency: row.currency, nativeMinor: row.nativeMinor }));
+}
+
+function rateText(rateE6: number): string {
+  const abs = Math.abs(rateE6);
+  const whole = Math.trunc(abs / 1_000_000);
+  const frac = String(abs % 1_000_000).padStart(6, "0").replace(/0+$/, "");
+  const shown = frac.length < 2 ? frac.padEnd(2, "0") : frac;
+  return `${rateE6 < 0 ? "-" : ""}${whole}.${shown}`;
+}
+
+export function fxNoteFor(currencies: readonly CurrencyCode[], base: CurrencyCode, table: CnyPerUnitE6 | null, offline: boolean): string {
+  const foreign = [...new Set(currencies.filter((currency) => currency !== base))];
+  if (foreign.length === 0) {
+    return "";
+  }
+  if (offline || table === null) {
+    return "参考汇率 · 离线估算";
+  }
+  const parts = foreign.map((currency) => `1 ${currency} ≈ ${rateText(crossRateE6(currency, base, table))} ${base}`);
+  return `参考汇率 · ${parts.join(" · ")}`;
+}
+
+export function fallbackTable(): CnyPerUnitE6 {
+  return FALLBACK_CNY_PER_UNIT_E6;
+}

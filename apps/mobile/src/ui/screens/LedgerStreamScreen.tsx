@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
+import { BankBadge } from "../components/BankBadge";
+import { ChoiceChip } from "../components/ChoiceChip";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
 import { MoneyText } from "../components/MoneyText";
 import { ScreenNotice } from "../components/ScreenNotice";
 import { SemanticBadge } from "../components/SemanticBadge";
-import type { EntryBadge, StreamFilter, StreamModel } from "../model/dailyModels";
+import type { EntryBadge, StreamFilter, StreamModel, StreamRowModel } from "../model/dailyModels";
 import type { ScreenFailure } from "../model/core5Models";
-import { MIN_TOUCH_TARGET, color, moneyLabel, radius, typeRole, workspaceTheme } from "../tokens/tokens";
+import { formatDisplayMoney } from "../tokens/moneyFormat";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 
 const FILTERS: readonly { id: StreamFilter; label: string }[] = [
   { id: "all", label: "全部" },
@@ -29,8 +33,18 @@ interface LedgerStreamScreenProps {
   readonly onOpenEntry: (entryId: string) => void;
 }
 
+function amountColor(row: StreamRowModel): string {
+  if (row.flowSign === "expense") {
+    return color.danger;
+  }
+  if (row.flowSign === "income") {
+    return color.success;
+  }
+  return color.ink;
+}
+
 export function LedgerStreamScreen(props: LedgerStreamScreenProps) {
-  const theme = workspaceTheme(props.controller.currentWorkspace()?.type ?? "personal");
+  const theme = useAppTheme();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StreamFilter>("all");
   const [model, setModel] = useState<StreamModel | ScreenFailure | null>(null);
@@ -45,43 +59,35 @@ export function LedgerStreamScreen(props: LedgerStreamScreenProps) {
   }
   const hidden = props.controller.privacyHidden();
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView style={[styles.screen, { backgroundColor: theme.canvas }]} contentContainerStyle={styles.content}>
       <TextInput
         value={query}
         onChangeText={setQuery}
         placeholder="搜索描述"
-        placeholderTextColor={color.inkSubtle}
-        style={styles.search}
+        placeholderTextColor={theme.inkSubtle}
+        style={[styles.search, { backgroundColor: theme.card, borderColor: theme.border, color: theme.ink }]}
       />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pills}>
         {FILTERS.map((item) => (
-          <Pressable
-            key={item.id}
-            accessibilityRole="button"
-            onPress={() => setFilter(item.id)}
-            style={[styles.pill, filter === item.id ? { backgroundColor: theme.wash } : null]}
-          >
-            <Text style={[styles.pillText, { color: filter === item.id ? theme.ink : color.inkMuted }]}>{item.label}</Text>
-          </Pressable>
+          <ChoiceChip key={item.id} label={item.label} selected={filter === item.id} onPress={() => setFilter(item.id)} />
         ))}
       </ScrollView>
       {model.days.length === 0 ? <ScreenNotice title="还没有符合条件的流水" detail="换个关键词，或改成「全部」。" /> : null}
       {model.days.map((day) => (
         <View key={day.date} style={styles.day}>
-          <Text style={styles.dayTitle}>{day.date}</Text>
+          <Text style={[styles.dayTitle, { color: theme.ink }]}>{day.date}</Text>
           <GroupedCard>
             {day.rows.map((row, index) => (
               <ListRow key={row.entryId} last={index === day.rows.length - 1} onPress={() => props.onOpenEntry(row.entryId)}>
                 <View style={styles.row}>
+                  <BankBadge bankPresetCode={row.bankPresetCode} />
                   <View style={styles.rowText}>
-                    <Text style={styles.name}>{row.description}</Text>
-                    <Text style={styles.muted}>{`${row.kindLabel} · 汇率 ${row.rateLabel}`}</Text>
-                    {row.currency !== row.baseCurrency ? (
-                      <Text style={styles.muted}>{`折合 ${moneyLabel(row.baseMinor, row.baseCurrency, hidden)}`}</Text>
-                    ) : null}
+                    <Text style={[styles.name, { color: theme.ink }]}>{row.description}</Text>
+                    <Text style={{ color: theme.inkMuted }}>{row.crossCurrency ? `${row.accountName} · 锁汇 ${row.rateLabel}` : `${row.accountName} · ${row.kindLabel}`}</Text>
+                    {row.crossCurrency ? <Text style={{ color: theme.inkMuted }}>{`≈ ${formatDisplayMoney(row.baseMinor, row.baseCurrency, hidden, row.flowSign)}`}</Text> : null}
                     {row.badge !== null ? <SemanticBadge tone={BADGE[row.badge].tone} label={BADGE[row.badge].label} /> : null}
                   </View>
-                  <MoneyText amountMinor={row.amountMinor} currency={row.currency} hidden={hidden} />
+                  <MoneyText amountMinor={row.amountMinor} currency={row.currency} hidden={hidden} sign={row.flowSign} toneColor={amountColor(row)} />
                 </View>
               </ListRow>
             ))}
@@ -93,24 +99,13 @@ export function LedgerStreamScreen(props: LedgerStreamScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: color.canvas, flex: 1 },
-  content: { paddingBottom: 24 },
-  search: {
-    borderColor: color.border,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    color: color.ink,
-    marginBottom: 8,
-    minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: 14,
-  },
+  screen: { flex: 1 },
+  content: { paddingBottom: 24, paddingHorizontal: 12 },
+  search: { borderRadius: radius.pill, borderWidth: 1, marginBottom: 8, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 14 },
   pills: { gap: 8, paddingBottom: 8 },
-  pill: { borderRadius: radius.pill, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
-  pillText: { fontWeight: typeRole.emphasis },
   day: { marginTop: 12 },
-  dayTitle: { color: color.ink, fontWeight: typeRole.emphasis, marginBottom: 8 },
+  dayTitle: { fontWeight: typeRole.emphasis, marginBottom: 8 },
   row: { alignItems: "center", flexDirection: "row", gap: 10 },
   rowText: { flex: 1, gap: 4 },
-  name: { color: color.ink, fontWeight: typeRole.emphasis },
-  muted: { color: color.inkMuted },
+  name: { fontWeight: typeRole.emphasis },
 });

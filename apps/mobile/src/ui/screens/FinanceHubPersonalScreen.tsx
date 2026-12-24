@@ -7,7 +7,8 @@ import { ScreenNotice } from "../components/ScreenNotice";
 import { SemanticBadge } from "../components/SemanticBadge";
 import type { PersonalHubModel } from "../model/dailyModels";
 import type { ScreenFailure } from "../model/core5Models";
-import { color, typeRole, workspaceTheme } from "../tokens/tokens";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { color, typeRole } from "../tokens/tokens";
 
 interface FinanceHubPersonalScreenProps {
   readonly controller: AppController;
@@ -17,7 +18,7 @@ interface FinanceHubPersonalScreenProps {
 }
 
 export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
-  const theme = workspaceTheme("personal");
+  const theme = useAppTheme();
   const [model, setModel] = useState<PersonalHubModel | ScreenFailure | null>(null);
   useEffect(() => {
     setModel(props.controller.personalHub());
@@ -30,8 +31,9 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
   }
   const hidden = props.controller.privacyHidden();
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView style={[styles.screen, { backgroundColor: theme.canvas }]} contentContainerStyle={styles.content}>
       <Text style={[styles.title, { color: theme.ink }]}>账务 · 个人</Text>
+      <Text style={styles.muted}>{`单位 ${model.currency}`}</Text>
       <GroupedCard>
         <View style={styles.columns}>
           <Metric label="支出" amountMinor={model.expenseMinor} currency={model.currency} hidden={hidden} />
@@ -51,7 +53,7 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
             <View style={styles.row}>
               <View style={styles.rowText}>
                 <Text style={styles.name}>{item.name}</Text>
-                <MoneyText amountMinor={item.monthlyMinor} currency={model.currency} hidden={hidden} />
+                <MoneyText amountMinor={item.monthlyMinor} currency={model.currency} hidden={hidden} showCurrency={false} />
               </View>
               {item.trialEnding ? <SemanticBadge tone="danger" label="试用截止" /> : null}
               {item.toCancel ? <SemanticBadge tone="danger" label="To Cancel" /> : null}
@@ -61,10 +63,10 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
       </GroupedCard>
       <GroupedCard>
         <ListRow onPress={props.onOpenCalendar}>
-          <Text style={styles.name}>日历导出</Text>
+          <Text style={styles.name}>日历导出 ›</Text>
         </ListRow>
         <ListRow last onPress={props.onOpenImport}>
-          <Text style={styles.name}>账单导入</Text>
+          <Text style={styles.name}>账单导入 ›</Text>
         </ListRow>
       </GroupedCard>
     </ScrollView>
@@ -75,14 +77,14 @@ function Metric(props: { readonly label: string; readonly amountMinor: number; r
   return (
     <View style={styles.metric}>
       <Text style={styles.muted}>{props.label}</Text>
-      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} />
+      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} showCurrency={false} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { backgroundColor: color.canvas, flex: 1 },
-  content: { padding: 16, gap: 12 },
+  content: { padding: 12, gap: 12 },
   title: { fontSize: 22, fontWeight: typeRole.emphasis },
   section: { color: color.ink, fontWeight: typeRole.emphasis },
   columns: { flexDirection: "row" },

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { color, radius, semanticTone, typeRole, type SemanticTone } from "../tokens/tokens";
+import { radius, semanticTone, typeRole, type SemanticTone } from "../tokens/tokens";
 
 interface SemanticBadgeProps {
   readonly tone: SemanticTone;
@@ -36,7 +36,6 @@ const styles = StyleSheet.create({
     width: 6,
   },
   label: {
-    color: color.ink,
     fontWeight: typeRole.emphasis,
   },
 });

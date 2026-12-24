@@ -9,6 +9,7 @@ import { FlowTextField } from "../components/FlowTextField";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenNotice } from "../components/ScreenNotice";
 import type { ScreenFailure } from "../model/core5Models";
+import { useAppTheme } from "../tokens/ThemeContext";
 import { ICON_STROKE, MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 
 const PRESETS = [
@@ -29,6 +30,7 @@ interface OnboardingColdStartScreenProps {
 }
 
 export function OnboardingColdStartScreen(props: OnboardingColdStartScreenProps) {
+  const theme = useAppTheme();
   const [step, setStep] = useState(1);
   const [name, setName] = useState("个人账本");
   const [company, setCompany] = useState(props.mode === "company");
@@ -60,7 +62,7 @@ export function OnboardingColdStartScreen(props: OnboardingColdStartScreenProps)
     props.onDone();
   };
   return (
-    <KeyboardSafeView style={styles.screen}>
+    <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.kicker}>{props.mode === "cold" ? `${step} / 2` : "公司账本"}</Text>
         <Text style={styles.title}>开始记账</Text>
@@ -73,15 +75,15 @@ export function OnboardingColdStartScreen(props: OnboardingColdStartScreenProps)
               {SUPPORTED_CURRENCIES.map((item) => {
                 const on = currency === item;
                 return (
-                  <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setCurrency(item)} style={[styles.coin, on ? styles.coinOn : null]}>
-                    <Text style={[styles.name, on ? styles.coinText : null]}>{item}</Text>
+                  <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setCurrency(item)} style={[styles.coin, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}>
+                    <Text style={[styles.name, { color: on ? theme.onPrimary : theme.ink }]}>{item}</Text>
                   </Pressable>
                 );
               })}
             </View>
             <View style={styles.switchRow}>
               <Text style={styles.name}>同时开通公司账本</Text>
-              <Switch value={company} onValueChange={setCompany} trackColor={{ false: color.border, true: color.personalPrimary }} />
+              <Switch value={company} onValueChange={setCompany} trackColor={{ false: color.border, true: theme.primary }} />
             </View>
             {company ? <FlowTextField label="公司账本" value={companyName} onChangeText={setCompanyName} placeholder="公司账本名称" /> : null}
             <PrimaryButton kind="personal" label="下一步" onPress={() => setStep(2)} />
@@ -95,10 +97,10 @@ export function OnboardingColdStartScreen(props: OnboardingColdStartScreenProps)
             {PRESETS.map((item) => {
               const on = picked.includes(item.code);
               return (
-                <Pressable key={item.code} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => toggle(item.code)} style={[styles.bank, on ? styles.bankOn : null]}>
+                <Pressable key={item.code} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => toggle(item.code)} style={[styles.bank, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}>
                   <BankBadge bankPresetCode={item.code} />
-                  <Text style={styles.name}>{item.name}</Text>
-                  {on ? <Check color={color.personalPrimary} size={18} strokeWidth={ICON_STROKE} /> : <View style={styles.checkGap} />}
+                  <Text style={[styles.name, { color: on ? theme.onPrimary : theme.ink }]}>{item.name}</Text>
+                  {on ? <Check color={theme.onPrimary} size={18} strokeWidth={ICON_STROKE} /> : <View style={styles.checkGap} />}
                 </Pressable>
               );
             })}
@@ -116,21 +118,17 @@ export function OnboardingColdStartScreen(props: OnboardingColdStartScreenProps)
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              const bytes = props.controller.stagedBackupBytes();
-              if (bytes === null) {
-                setFailure(props.controller.localFailure("还没有可读的备份字节。"));
-                return;
-              }
-              const restored = props.controller.restoreBackup(bytes);
-              if (!restored.ok) {
-                setFailure(restored);
-                return;
-              }
-              props.onDone();
+              void props.controller.restoreBackupFromFile().then((restored) => {
+                if (!restored.ok) {
+                  setFailure(restored);
+                  return;
+                }
+                props.onDone();
+              });
             }}
-            style={styles.restore}
+            style={[styles.restore, { backgroundColor: theme.card, borderColor: theme.border }]}
           >
-            <Text style={styles.name}>从 .flowbook 换机恢复旧账本</Text>
+            <Text style={[styles.name, { color: theme.ink }]}>从 .flowbook 恢复旧账本</Text>
             <Text style={styles.muted}>用已经导出的备份包换到这台手机。</Text>
           </Pressable>
         ) : null}

@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Eye, EyeOff } from "lucide-react-native";
+import { Eye, EyeOff, Plus } from "lucide-react-native";
 import type { AppController } from "../../composition/appController";
 import { BankBadge } from "../components/BankBadge";
+import { ChoiceChip } from "../components/ChoiceChip";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
 import { MoneyText } from "../components/MoneyText";
 import type { AssetGroupModel, AssetsScreenModel, ScreenFailure } from "../model/core5Models";
-import { ICON_STROKE, MIN_TOUCH_TARGET, color, typeRole, workspaceTheme } from "../tokens/tokens";
+import { formatDisplayMoney } from "../tokens/moneyFormat";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { ICON_STROKE, MIN_TOUCH_TARGET, color, typeRole } from "../tokens/tokens";
 
 interface AssetsOverviewScreenProps {
   readonly controller: AppController;
@@ -14,30 +17,20 @@ interface AssetsOverviewScreenProps {
   readonly onChange: () => void;
   readonly onOpenAccount: (accountId: string) => void;
   readonly onOpenLending: () => void;
-  readonly onOpenSettings: () => void;
   readonly onOpenAdd: () => void;
 }
 
 export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
-  const workspace = props.controller.currentWorkspace();
-  const theme = workspaceTheme(workspace?.type ?? "personal");
-  const [open, setOpen] = useState<Readonly<Record<string, boolean>>>({
-    liquid: true,
-    valuation: true,
-    receivable: true,
-    liability: true,
-  });
+  const theme = useAppTheme();
+  const [open, setOpen] = useState<Readonly<Record<string, boolean>>>({ liquid: true, valuation: true, receivable: true, liability: true });
+  const [split, setSplit] = useState(false);
   if (props.model === null) {
-    return (
-      <View style={styles.screen}>
-        <Text style={styles.muted}>正在读取资产</Text>
-      </View>
-    );
+    return <View style={[styles.screen, { backgroundColor: theme.canvas }]}><Text style={{ color: theme.inkMuted }}>正在读取资产</Text></View>;
   }
   if (!props.model.ok) {
     return (
-      <View style={styles.screen}>
-        <Text style={styles.title}>资产没有打开</Text>
+      <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
+        <Text style={[styles.title, { color: theme.ink }]}>资产没有打开</Text>
         <Text selectable style={styles.warn}>{`${props.model.message} ${props.model.requestId}`}</Text>
       </View>
     );
@@ -45,27 +38,32 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
   const model = props.model;
   const hidden = props.controller.privacyHidden();
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView style={[styles.screen, { backgroundColor: theme.canvas }]} contentContainerStyle={styles.content}>
       <View style={styles.toolbar}>
-        <Pressable accessibilityRole="button" accessibilityLabel="设置" onPress={props.onOpenSettings} style={styles.eye}>
-          <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>设置</Text>
-        </Pressable>
+        <View style={styles.eye} />
+        <Text style={[styles.title, { color: theme.ink }]}>资产</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="添加账户" onPress={props.onOpenAdd} style={styles.eye}>
-          <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>添加账户</Text>
+          <Plus color={theme.ink} size={22} strokeWidth={ICON_STROKE} />
         </Pressable>
       </View>
-      <View style={styles.hero}>
-        <Text style={styles.muted}>净资产</Text>
-        <MoneyText amountMinor={model.netWorthMinor} currency={model.currency} hidden={hidden} size="hero" />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={hidden ? "显示金额" : "隐藏金额"}
-          onPress={() => {
-            props.controller.setPrivacyHidden(!hidden);
-            props.onChange();
-          }}
-          style={styles.eye}
-        >
+      <View style={styles.segment}>
+        <ChoiceChip label="折合主币" selected={!split} onPress={() => setSplit(false)} />
+        <ChoiceChip label="分币种" selected={split} onPress={() => setSplit(true)} />
+      </View>
+      {model.fxNote.length > 0 ? <Text style={[styles.note, { color: theme.inkMuted }]}>{model.fxNote}</Text> : null}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+        {model.currencyTotals.map((row) => (
+          <View key={row.currency} style={[styles.fxCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <Text style={{ color: theme.inkMuted }}>{row.currency}</Text>
+            <MoneyText amountMinor={row.nativeMinor} currency={row.currency} hidden={hidden} showCurrency={false} />
+          </View>
+        ))}
+      </ScrollView>
+      <View style={[styles.hero, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        <Text style={[styles.note, { color: theme.inkMuted }]}>{`净资产 (折合 ${model.currency})`}</Text>
+        <MoneyText amountMinor={model.netWorthMinor} currency={model.currency} hidden={hidden} size="hero" showCurrency={false} />
+        <Text style={[styles.note, { color: theme.inkSubtle }]}>{`单位 ${model.currency}`}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={hidden ? "显示金额" : "隐藏金额"} onPress={() => { props.controller.setPrivacyHidden(!hidden); props.onChange(); }} style={styles.eye}>
           {hidden ? <EyeOff color={theme.primary} size={22} strokeWidth={ICON_STROKE} /> : <Eye color={theme.primary} size={22} strokeWidth={ICON_STROKE} />}
         </Pressable>
       </View>
@@ -83,11 +81,12 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
           </Pressable>
         </View>
       </GroupedCard>
-      {model.phase === "empty" ? <Text style={styles.muted}>还没有账户。</Text> : null}
+      {model.phase === "empty" ? <Text style={{ color: theme.inkMuted }}>还没有账户。</Text> : null}
       {model.groups.map((group) => (
         <GroupSection
           key={group.kind}
           group={group}
+          base={model.currency}
           expanded={open[group.kind] !== false}
           hidden={hidden}
           onToggle={() => setOpen((value) => ({ ...value, [group.kind]: value[group.kind] === false }))}
@@ -98,47 +97,41 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
   );
 }
 
-function Column(props: {
-  readonly label: string;
-  readonly amountMinor: number;
-  readonly currency: AssetsScreenModel["currency"];
-  readonly hidden: boolean;
-}) {
+function Column(props: { readonly label: string; readonly amountMinor: number; readonly currency: AssetsScreenModel["currency"]; readonly hidden: boolean }) {
+  const theme = useAppTheme();
   return (
     <View style={styles.column}>
-      <Text style={styles.muted}>{props.label}</Text>
-      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} />
+      <Text style={{ color: theme.inkMuted }}>{props.label}</Text>
+      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} showCurrency={false} />
     </View>
   );
 }
 
 function GroupSection(props: {
   readonly group: AssetGroupModel;
+  readonly base: AssetsScreenModel["currency"];
   readonly expanded: boolean;
   readonly hidden: boolean;
   readonly onToggle: () => void;
   readonly onOpenAccount: (accountId: string) => void;
 }) {
+  const theme = useAppTheme();
   return (
     <View style={styles.group}>
       <Pressable accessibilityRole="button" onPress={props.onToggle} style={styles.groupHead}>
-        <Text style={styles.title}>{props.expanded ? props.group.title : `${props.group.title}（已折叠）`}</Text>
-        <Text style={styles.muted}>{props.group.totalLabel}</Text>
+        <Text style={[styles.title, { color: theme.ink }]}>{props.expanded ? props.group.title : `${props.group.title}（已折叠）`}</Text>
       </Pressable>
       {props.expanded ? (
         <GroupedCard>
-          {props.group.accounts.length === 0 ? <Text style={styles.empty}>这一层还没有账户</Text> : null}
+          {props.group.accounts.length === 0 ? <Text style={[styles.empty, { color: theme.inkMuted }]}>这一层还没有账户</Text> : null}
           {props.group.accounts.map((account, index) => (
-            <ListRow
-              key={account.id}
-              last={index === props.group.accounts.length - 1}
-              onPress={() => props.onOpenAccount(account.id)}
-            >
+            <ListRow key={account.id} last={index === props.group.accounts.length - 1} onPress={() => props.onOpenAccount(account.id)}>
               <View style={styles.row}>
                 <BankBadge bankPresetCode={account.bankPresetCode} />
                 <View style={styles.rowText}>
-                  <Text style={styles.name}>{account.name}</Text>
-                  <Text style={styles.muted}>{account.tail}</Text>
+                  <Text style={[styles.name, { color: theme.ink }]}>{account.name}</Text>
+                  <Text style={{ color: theme.inkMuted }}>{account.tail}</Text>
+                  {account.currency !== props.base ? <Text style={{ color: theme.inkMuted }}>{`≈ ${formatDisplayMoney(account.baseEquivalentMinor, props.base, props.hidden, "neutral")}`}</Text> : null}
                 </View>
                 <MoneyText amountMinor={account.amountMinor} currency={account.currency} hidden={props.hidden} />
               </View>
@@ -151,20 +144,23 @@ function GroupSection(props: {
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: color.canvas, flex: 1 },
-  content: { padding: 16 },
-  toolbar: { flexDirection: "row", justifyContent: "space-between" },
-  hero: { alignItems: "center", marginBottom: 12 },
-  title: { color: color.ink, fontSize: 16, fontWeight: typeRole.emphasis },
-  muted: { color: color.inkMuted, marginTop: 4 },
+  screen: { flex: 1 },
+  content: { padding: 12 },
+  toolbar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  title: { fontSize: 18, fontWeight: typeRole.emphasis },
+  segment: { flexDirection: "row", gap: 8, marginTop: 8 },
+  note: { marginTop: 6, textAlign: "center" },
+  chips: { gap: 8, paddingVertical: 8 },
+  fxCard: { borderRadius: 14, borderWidth: 1, minWidth: 120, padding: 10 },
+  hero: { alignItems: "center", borderRadius: 16, borderWidth: 1, marginBottom: 12, paddingVertical: 12 },
   warn: { color: color.danger, marginTop: 8 },
   eye: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
   columns: { flexDirection: "row", marginBottom: 12 },
-  column: { flex: 1, alignItems: "center" },
+  column: { alignItems: "center", flex: 1 },
   group: { marginTop: 12 },
   groupHead: { justifyContent: "center", marginBottom: 8, minHeight: MIN_TOUCH_TARGET },
-  empty: { color: color.inkMuted, padding: 12 },
+  empty: { padding: 12 },
   row: { alignItems: "center", flexDirection: "row", gap: 10 },
   rowText: { flex: 1 },
-  name: { color: color.ink, fontWeight: typeRole.emphasis },
+  name: { fontWeight: typeRole.emphasis },
 });

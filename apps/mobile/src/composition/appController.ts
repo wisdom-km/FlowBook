@@ -2,7 +2,7 @@ import { buildMonthBoard, type StreamDelta, type Workspace, type WorkspaceType }
 import type { PendingCard } from "./appLedger";
 import { readAssets } from "./assetRead";
 import { type AppControllerDeps } from "./appControllerTypes";
-import { presentTurn, sendAssistantMessage, type StoredTurn } from "./chatThread";
+import { presentTurn, sendAssistantMessage, storedTurns, type StoredTurn } from "./chatThread";
 import { calendarQuery, companyFilter, dueCount, personalFilter, shiftMonth, todayOf, totalsMatch } from "./controllerSupport";
 import { bindDaily } from "./dailyBooks";
 import { wireUtility } from "./wireUtility";
@@ -120,6 +120,9 @@ export function createAppController(deps: AppControllerDeps) {
     setPrivacy: (value) => {
       hidden = value;
     },
+    replaceThread: (workspaceId, turns) => {
+      threads.set(workspaceId, storedTurns(turns, deps.entryId));
+    },
   });
 
   function forgetCard(workspaceId: string, cardId: string): void {
@@ -236,6 +239,15 @@ export function createAppController(deps: AppControllerDeps) {
       if (currentId !== null) {
         selected.set(currentId, date);
       }
+    },
+    jumpToday(): void {
+      if (currentId === null) {
+        return;
+      }
+      const today = todayOf(deps.now());
+      const calendar = bookCalendar(currentId);
+      deps.chat.getState().setCalendar(currentId, { ...calendar, year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) });
+      selected.set(currentId, today);
     },
     privacyHidden(): boolean {
       return hidden;

@@ -4,6 +4,7 @@ import type { AppController, InvoiceConfirmInput } from "../../composition/appCo
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { SemanticBadge } from "../components/SemanticBadge";
+import { useAppTheme } from "../tokens/ThemeContext";
 import { color, radius, typeRole } from "../tokens/tokens";
 
 interface AiConfirmInvoiceScreenProps {
@@ -37,6 +38,7 @@ function parseMinor(raw: string): number {
 }
 
 export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
+  const theme = useAppTheme();
   const workspace = props.controller.currentWorkspace();
   const kind = workspace?.type ?? "personal";
   const today = new Date().toISOString().slice(0, 10);
@@ -53,30 +55,31 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
     categoryAccountId: draft.categoryAccountId.length > 0 ? draft.categoryAccountId : category,
   };
   const preview = props.controller.previewInvoice(ready);
+  const field = [styles.input, { backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }];
   return (
-    <KeyboardSafeView style={styles.screen}>
+    <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>确认入账</Text>
-      <View style={[styles.preview, zoomed ? styles.previewLarge : null]}>
-        <Text style={styles.previewText}>票据原图不进入对话。放大只扩大这块预览。</Text>
+      <Text style={[styles.title, { color: theme.ink }]}>确认入账</Text>
+      <View style={[styles.preview, { backgroundColor: theme.card, borderColor: theme.border }, zoomed ? styles.previewLarge : null]}>
+        <Text style={{ color: theme.inkMuted }}>票据原图不进入对话。放大只扩大这块预览。</Text>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel="点击放大" onPress={() => setZoomed((value) => !value)} style={styles.zoom}>
         <Text style={styles.zoomText}>点击放大</Text>
       </Pressable>
       <SemanticBadge tone={preview.match ? "success" : "danger"} label={preview.message} dot />
-      <TextInput value={ready.description} onChangeText={(description) => setDraft({ ...ready, description })} placeholder="摘要" placeholderTextColor={color.inkSubtle} style={styles.input} />
-      <TextInput value={String(ready.netMinor)} onChangeText={(text) => setDraft({ ...ready, netMinor: parseMinor(text) })} placeholder="不含税（分）" placeholderTextColor={color.inkSubtle} style={styles.input} />
-      <TextInput value={String(ready.taxMinor)} onChangeText={(text) => setDraft({ ...ready, taxMinor: parseMinor(text) })} placeholder="税额（分）" placeholderTextColor={color.inkSubtle} style={styles.input} />
-      <TextInput value={String(ready.grossMinor)} onChangeText={(text) => setDraft({ ...ready, grossMinor: parseMinor(text), amountMinor: parseMinor(text) })} placeholder="价税合计（分）" placeholderTextColor={color.inkSubtle} style={styles.input} />
+      <TextInput value={ready.description} onChangeText={(description) => setDraft({ ...ready, description })} placeholder="摘要" placeholderTextColor={theme.inkSubtle} style={field} />
+      <TextInput value={String(ready.netMinor)} onChangeText={(text) => setDraft({ ...ready, netMinor: parseMinor(text) })} placeholder="不含税（分）" placeholderTextColor={theme.inkSubtle} style={field} />
+      <TextInput value={String(ready.taxMinor)} onChangeText={(text) => setDraft({ ...ready, taxMinor: parseMinor(text) })} placeholder="税额（分）" placeholderTextColor={theme.inkSubtle} style={field} />
+      <TextInput value={String(ready.grossMinor)} onChangeText={(text) => setDraft({ ...ready, grossMinor: parseMinor(text), amountMinor: parseMinor(text) })} placeholder="价税合计（分）" placeholderTextColor={theme.inkSubtle} style={field} />
       {kind === "company" ? (
         <View style={styles.linkRow}>
-          <Text style={styles.linkLabel}>公私垫付联动</Text>
+          <Text style={[styles.linkLabel, { color: theme.ink }]}>公私垫付联动</Text>
           <Switch
             accessibilityLabel="公私垫付联动"
             value={ready.linkPersonalAdvance}
             onValueChange={(linkPersonalAdvance) => setDraft({ ...ready, linkPersonalAdvance })}
-            trackColor={{ false: color.border, true: color.companyPrimary }}
-            thumbColor={color.surface}
+            trackColor={{ false: color.border, true: theme.primary }}
+            thumbColor={theme.onPrimary}
           />
         </View>
       ) : null}
@@ -111,24 +114,21 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: color.canvas, flex: 1 },
-  content: { padding: 16 },
-  title: { color: color.ink, fontSize: 20, fontWeight: typeRole.emphasis, marginBottom: 8 },
+  screen: { flex: 1 },
+  content: { padding: 12 },
+  title: { fontSize: 20, fontWeight: typeRole.emphasis, marginBottom: 8 },
   preview: {
-    backgroundColor: color.surface,
-    borderColor: color.border,
     borderRadius: radius.thumb,
     borderWidth: 1,
     minHeight: 140,
     padding: 12,
   },
   previewLarge: { minHeight: 280 },
-  previewText: { color: color.inkMuted },
   zoom: { alignSelf: "flex-end", minHeight: 44, justifyContent: "center" },
   zoomText: { color: color.info, fontWeight: typeRole.emphasis },
-  input: { backgroundColor: color.canvas, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, marginTop: 8, minHeight: 44, paddingHorizontal: 12 },
+  input: { borderRadius: radius.thumb, borderWidth: 1, marginTop: 8, minHeight: 44, paddingHorizontal: 12 },
   linkRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginVertical: 12, minHeight: 44 },
-  linkLabel: { color: color.ink, fontWeight: typeRole.emphasis },
+  linkLabel: { fontWeight: typeRole.emphasis },
   warn: { color: color.danger, marginBottom: 8 },
   gap: { height: 8 },
 });

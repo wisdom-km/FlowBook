@@ -9,7 +9,8 @@ import { FlowTextField } from "../components/FlowTextField";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenNotice } from "../components/ScreenNotice";
 import type { EntryKindName } from "../model/dailyModels";
-import { ICON_STROKE, MIN_TOUCH_TARGET, OPEN_FONT, color, radius, tabularNums, typeRole, workspaceTheme } from "../tokens/tokens";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { ICON_STROKE, MIN_TOUCH_TARGET, OPEN_FONT, color, radius, tabularNums, typeRole } from "../tokens/tokens";
 
 const KINDS: readonly { id: EntryKindName; label: string }[] = [
   { id: "expense", label: "支出" },
@@ -34,8 +35,7 @@ interface ManualEntryFormScreenProps {
 
 export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
   const workspace = props.controller.currentWorkspace();
-  const kindTheme = workspace?.type ?? "personal";
-  const theme = workspaceTheme(kindTheme);
+  const theme = useAppTheme();
   const choices = props.controller.accountChoices();
   const funding = fundingChoices(choices);
   const [kind, setKind] = useState<EntryKindName>("expense");
@@ -85,8 +85,8 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
                 } else if (item.id === "expense") {
                   setChip("餐饮");
                 }
-              }} style={[styles.segmentItem, on ? { backgroundColor: theme.wash } : null]}>
-                <Text style={[styles.segmentText, on ? { color: theme.ink } : null]}>{item.label}</Text>
+              }} style={[styles.segmentItem, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border, borderWidth: 1 }]}>
+                <Text style={[styles.segmentText, { color: on ? theme.onPrimary : theme.ink }]}>{item.label}</Text>
               </Pressable>
             );
           })}
@@ -136,8 +136,8 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
               {chips.map((item) => {
                 const on = chip === item;
                 return (
-                  <Pressable key={item} accessibilityRole="button" onPress={() => { setChip(item); setDescription(item); }} style={[styles.chip, on ? { backgroundColor: theme.wash, borderColor: theme.primary } : null]}>
-                    <Text style={styles.segmentText}>{item}</Text>
+                  <Pressable key={item} accessibilityRole="button" onPress={() => { setChip(item); setDescription(item); }} style={[styles.chip, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}>
+                    <Text style={[styles.segmentText, { color: on ? theme.onPrimary : theme.ink }]}>{item}</Text>
                   </Pressable>
                 );
               })}
@@ -164,7 +164,7 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
         {notice !== null ? <Text selectable style={styles.warn}>{notice}</Text> : null}
         <View style={styles.submit}>
           <PrimaryButton
-            kind={kindTheme}
+            kind={workspace?.type ?? "personal"}
             label="确认入账"
             onPress={() => {
               if ((kind === "expense" || kind === "income") && resolvedOther.length === 0) {
@@ -200,18 +200,19 @@ function AccountRow(props: {
   readonly tint: string;
   readonly onPress: () => void;
 }) {
+  const theme = useAppTheme();
   return (
     <Pressable
       accessibilityRole="button"
       onPress={props.onPress}
-      style={[styles.account, props.selected ? { borderColor: props.tint, backgroundColor: color.surface } : null]}
+      style={[styles.account, props.selected ? { borderColor: props.tint, backgroundColor: props.tint } : { backgroundColor: theme.card, borderColor: theme.border }]}
     >
       <BankBadge bankPresetCode={props.item.bankPresetCode} />
       <View style={styles.accountText}>
-        <Text style={styles.accountName}>{props.item.name}</Text>
-        <Text style={styles.muted}>{props.item.currency}</Text>
+        <Text style={[styles.accountName, { color: props.selected ? theme.onPrimary : theme.ink }]}>{props.item.name}</Text>
+        <Text style={[styles.muted, { color: props.selected ? theme.onPrimary : theme.inkMuted }]}>{props.item.currency}</Text>
       </View>
-      {props.selected ? <Check color={props.tint} size={18} strokeWidth={ICON_STROKE} /> : null}
+      {props.selected ? <Check color={theme.onPrimary} size={18} strokeWidth={ICON_STROKE} /> : null}
     </Pressable>
   );
 }

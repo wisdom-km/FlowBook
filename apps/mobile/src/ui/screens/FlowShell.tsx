@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { BackHandler, Keyboard, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { decideHardwareBack } from "./backNavigation";
+import { SidebarDrawer } from "./SidebarDrawer";
 import type { AppController } from "../../composition/appController";
 import { FlowTabBar, type FlowTabId } from "../components/FlowTabBar";
 import type { AssetsScreenModel, ScreenFailure } from "../model/core5Models";
+import { ThemeScope, useResolvedTheme } from "../tokens/ThemeContext";
 import { color } from "../tokens/tokens";
 import { AccountDetailScreen } from "./AccountDetailScreen";
 import { AiBatchConfirmSheet } from "./AiBatchConfirmSheet";
@@ -48,8 +50,11 @@ export function FlowShell(props: FlowShellProps) {
   const [assets, setAssets] = useState<AssetsScreenModel | ScreenFailure | null>(null);
   const [exitArmedAt, setExitArmedAt] = useState<number | null>(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const navRef = useRef({ cardOpen: false, switchOpen: false, calendarOpen: false, overlayDepth: 0, stackDepth: 0, tab, exitArmedAt });
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const theme = useResolvedTheme(props.controller, tick);
+  const navRef = useRef({ drawerOpen: false, cardOpen: false, switchOpen: false, calendarOpen: false, overlayDepth: 0, stackDepth: 0, tab, exitArmedAt });
   navRef.current = {
+    drawerOpen,
     cardOpen: cardId !== null,
     switchOpen,
     calendarOpen,
@@ -63,7 +68,9 @@ export function FlowShell(props: FlowShellProps) {
       const decision = decideHardwareBack(navRef.current, Date.now());
       setExitArmedAt(decision.exitArmedAt);
       const effect = decision.effect.type;
-      if (effect === "close-card") {
+      if (effect === "close-drawer") {
+        setDrawerOpen(false);
+      } else if (effect === "close-card") {
         setCardId(null);
       } else if (effect === "close-switch") {
         setSwitchOpen(false);
@@ -124,17 +131,20 @@ export function FlowShell(props: FlowShellProps) {
   }, [tab, tick, props.controller]);
   if (props.controller.workspaceCount() === 0) {
     return (
-      <BiometricGate controller={props.controller}>
-        <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
-          <OnboardingColdStartScreen controller={props.controller} mode="cold" onDone={bump} />
-          <ExitHint visible={exitArmedAt !== null} />
-        </SafeAreaView>
-      </BiometricGate>
+      <ThemeScope theme={theme}>
+        <BiometricGate controller={props.controller}>
+          <SafeAreaView edges={["top", "left", "right"]} style={[styles.screen, { backgroundColor: theme.canvas }]}>
+            <OnboardingColdStartScreen controller={props.controller} mode="cold" onDone={bump} />
+            <ExitHint visible={exitArmedAt !== null} />
+          </SafeAreaView>
+        </BiometricGate>
+      </ThemeScope>
     );
   }
   return (
+    <ThemeScope theme={theme}>
     <BiometricGate controller={props.controller}>
-    <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
+    <SafeAreaView edges={["top", "left", "right"]} style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <View style={styles.body}>
         {tab === "ai" ? (
           <AiHomeScreen
@@ -142,7 +152,7 @@ export function FlowShell(props: FlowShellProps) {
             onOpenSwitch={() => setSwitchOpen(true)}
             onOpenManual={() => push({ kind: "manual" })}
             onOpenCard={(id) => setCardId(id)}
-            onOpenSettings={() => open("settings")}
+            onOpenMenu={() => setDrawerOpen(true)}
             onOpenBatch={() => open("batch")}
             onChange={bump}
           />
@@ -179,7 +189,6 @@ export function FlowShell(props: FlowShellProps) {
             onChange={bump}
             onOpenAccount={(accountId) => push({ kind: "account", accountId })}
             onOpenLending={() => push({ kind: "lending", focus: "loans" })}
-            onOpenSettings={() => open("settings")}
             onOpenAdd={() => open("banks")}
           />
         ) : null}
@@ -229,6 +238,7 @@ export function FlowShell(props: FlowShellProps) {
             <SettingsDiagnosticsScreen
               controller={props.controller}
               onClose={closeOverlay}
+              onChange={bump}
               onOpenImport={() => open("import")}
               onOpenCompany={() => open("company")}
             />
@@ -262,9 +272,41 @@ export function FlowShell(props: FlowShellProps) {
           />
         </SafeAreaView>
       ) : null}
+      <SidebarDrawer
+        open={drawerOpen}
+        controller={props.controller}
+        reloadKey={tick}
+        onClose={() => setDrawerOpen(false)}
+        onNewChat={() => {
+          setDrawerOpen(false);
+          setTab("ai");
+        }}
+        onManual={() => {
+          setDrawerOpen(false);
+          push({ kind: "manual" });
+        }}
+        onScan={() => {
+          setDrawerOpen(false);
+          open("batch");
+        }}
+        onImport={() => {
+          setDrawerOpen(false);
+          open("import");
+        }}
+        onOpenSwitch={() => {
+          setDrawerOpen(false);
+          setSwitchOpen(true);
+        }}
+        onOpenSettings={() => {
+          setDrawerOpen(false);
+          open("settings");
+        }}
+        onChanged={bump}
+      />
       <ExitHint visible={exitArmedAt !== null} />
     </SafeAreaView>
     </BiometricGate>
+    </ThemeScope>
   );
 }
 

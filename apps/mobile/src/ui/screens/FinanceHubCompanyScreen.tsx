@@ -9,7 +9,9 @@ import { ScreenNotice } from "../components/ScreenNotice";
 import { SemanticBadge } from "../components/SemanticBadge";
 import type { CompanyHubModel } from "../model/dailyModels";
 import type { ScreenFailure } from "../model/core5Models";
-import { MIN_TOUCH_TARGET, color, typeRole, workspaceTheme } from "../tokens/tokens";
+import { calendarPaint } from "../tokens/themes";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { MIN_TOUCH_TARGET, color, typeRole } from "../tokens/tokens";
 
 interface FinanceHubCompanyScreenProps {
   readonly controller: AppController;
@@ -19,7 +21,7 @@ interface FinanceHubCompanyScreenProps {
 }
 
 export function FinanceHubCompanyScreen(props: FinanceHubCompanyScreenProps) {
-  const theme = workspaceTheme("company");
+  const theme = useAppTheme();
   const [model, setModel] = useState<CompanyHubModel | ScreenFailure | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [confirmLock, setConfirmLock] = useState(false);
@@ -37,12 +39,12 @@ export function FinanceHubCompanyScreen(props: FinanceHubCompanyScreenProps) {
   }
   const hidden = props.controller.privacyHidden();
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.head}>
           <Text style={[styles.title, { color: theme.ink }]}>账务 · 公司</Text>
-          <View style={[styles.gold, { backgroundColor: theme.goldBg ?? color.surface }]}>
-            <Text style={{ color: theme.goldInk ?? theme.ink, fontWeight: typeRole.emphasis }}>公司</Text>
+          <View style={[styles.gold, { backgroundColor: calendarPaint.companyGoldBg }]}>
+            <Text style={{ color: calendarPaint.companyGoldInk, fontWeight: typeRole.emphasis }}>公司</Text>
           </View>
         </View>
         <GroupedCard>
@@ -64,19 +66,19 @@ export function FinanceHubCompanyScreen(props: FinanceHubCompanyScreenProps) {
             <ListRow key={item.id} last={index === model.openItems.length - 1}>
               <View style={styles.row}>
                 <Text style={styles.name}>{`${item.kind === "receivable" ? "应收" : "应付"} · ${item.title}`}</Text>
-                <MoneyText amountMinor={item.amountMinor} currency={model.currency} hidden={hidden} />
+                <MoneyText amountMinor={item.amountMinor} currency={model.currency} hidden={hidden} showCurrency={false} />
               </View>
             </ListRow>
           ))}
           <ListRow onPress={props.onOpenAdvances}>
-            <Text style={styles.name}>公私垫付核销（13）</Text>
+            <Text style={styles.name}>公私垫付核销 ›</Text>
           </ListRow>
           <ListRow last onPress={() => {
             void props.controller.shareAccountantPack().then((packed) => {
               setNote(packed.ok ? packed.message : `${packed.message} ${packed.requestId}`);
             });
           }}>
-            <Text style={styles.name}>一键打包给会计</Text>
+            <Text style={styles.name}>一键打包给会计 ›</Text>
           </ListRow>
         </GroupedCard>
         {note !== null ? <Text style={styles.muted}>{note}</Text> : null}
@@ -106,14 +108,14 @@ function Metric(props: { readonly label: string; readonly amountMinor: number; r
   return (
     <View style={styles.metric}>
       <Text style={styles.muted}>{props.label}</Text>
-      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} />
+      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} showCurrency={false} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { backgroundColor: color.canvas, flex: 1 },
-  content: { padding: 16, gap: 12 },
+  content: { padding: 12, gap: 12 },
   head: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   title: { fontSize: 22, fontWeight: typeRole.emphasis },
   gold: { borderRadius: 999, minHeight: MIN_TOUCH_TARGET, justifyContent: "center", paddingHorizontal: 12 },

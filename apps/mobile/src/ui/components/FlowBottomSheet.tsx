@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Keyboard, Pressable, StyleSheet, View, type KeyboardEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { MIN_TOUCH_TARGET, color, radius } from "../tokens/tokens";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { MIN_TOUCH_TARGET, radius } from "../tokens/tokens";
 
 interface FlowBottomSheetProps {
   readonly visible: boolean;
@@ -10,6 +11,7 @@ interface FlowBottomSheetProps {
 }
 
 export function FlowBottomSheet(props: FlowBottomSheetProps) {
+  const theme = useAppTheme();
   const insets = useSafeAreaInsets();
   const [pad, setPad] = useState(0);
   useEffect(() => {
@@ -28,8 +30,8 @@ export function FlowBottomSheet(props: FlowBottomSheetProps) {
   const bottom = pad > 0 ? 16 : Math.max(insets.bottom, 16);
   return (
     <View style={[styles.fill, { paddingBottom: pad }]}>
-      <Pressable accessibilityLabel="关闭抽屉" onPress={props.onClose} style={styles.scrim} />
-      <View style={styles.sheet}>
+      <Pressable accessibilityLabel="关闭抽屉" onPress={props.onClose} style={[styles.scrim, { backgroundColor: theme.ink }]} />
+      <View style={[styles.sheet, { backgroundColor: theme.card }]}>
         <View style={[styles.inner, { paddingBottom: bottom }]}>{props.children}</View>
       </View>
     </View>
@@ -43,17 +45,15 @@ const styles = StyleSheet.create({
   },
   scrim: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: color.ink,
     minHeight: MIN_TOUCH_TARGET,
     opacity: 0.35,
   },
   sheet: {
-    backgroundColor: color.surface,
     borderTopLeftRadius: radius.sheetTop,
     borderTopRightRadius: radius.sheetTop,
   },
   inner: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
     paddingTop: 16,
   },
 });

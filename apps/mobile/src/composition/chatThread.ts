@@ -8,6 +8,8 @@ import {
 import { moneyLabel } from "../ui/tokens/tokens";
 import { OFFLINE_AI_MESSAGE, chatMessage, type ChatMessageModel, type ScreenFailure } from "../ui/model/core5Models";
 import type { ChatSlice } from "./appLedger";
+import { thinkGearOf } from "./appearanceOps";
+import { recordChatTurn } from "./chatHistory";
 import type { AppControllerDeps } from "./appControllerTypes";
 import { calendarQuery, todayOf } from "./controllerSupport";
 import type { InvoiceConfirmInput } from "./invoicePost";
@@ -30,6 +32,20 @@ export interface StoredTurn {
 
 function fail(requestId: string, message: string): ScreenFailure {
   return { ok: false, requestId, message };
+}
+
+export function storedTurns(
+  turns: readonly { readonly role: string; readonly text: string }[],
+  entryId: () => string,
+): StoredTurn[] {
+  const stored: StoredTurn[] = [];
+  for (const turn of turns) {
+    if (turn.role !== "user" && turn.role !== "assistant") {
+      continue;
+    }
+    stored.push({ id: entryId(), role: turn.role, text: turn.text, alert: null, cards: [], degraded: false });
+  }
+  return stored;
 }
 
 export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspace["baseCurrency"]): ChatMessageModel {
@@ -62,16 +78,20 @@ export async function sendAssistantMessage(input: {
   const history = (input.threads.get(workspace.id) ?? []).map((turn) => ({ role: turn.role, text: turn.text }));
   const thread = input.threads.get(workspace.id) ?? [];
   thread.push({ id: deps.entryId(), role: "user", text: input.text, alert: null, cards: [], degraded: false });
+  await recordChatTurn(deps, workspace.id, "user", input.text);
   deps.chat.getState().setDraft(workspace.id, "");
-  const show = (turn: StoredTurn): ChatMessageModel => {
+  const show = async (turn: StoredTurn): Promise<ChatMessageModel> => {
     thread.push(turn);
     input.threads.set(workspace.id, thread);
+    await recordChatTurn(deps, workspace.id, "assistant", turn.text);
     return presentTurn(turn, input.hidden, workspace.baseCurrency);
   };
   const quick = chatQuickReply(input.text);
   if (quick !== null) {
     return show({ id: deps.entryId(), role: "assistant", text: quick, alert: null, cards: [], degraded: false });
   }
+  const storedGear = await thinkGearOf(deps);
+  const gear = storedGear === "mid" ? "medium" : storedGear;
   if (deps.gateway === null) {
     return show({
       id: deps.entryId(),
@@ -92,7 +112,7 @@ export async function sendAssistantMessage(input: {
   }
   const turned = await runAssistantTurn({
     requestId,
-    gear: "low",
+    gear,
     gateway: deps.gateway,
     logger: deps.logger,
     onDelta: input.onDelta,

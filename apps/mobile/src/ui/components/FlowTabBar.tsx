@@ -2,14 +2,8 @@ import { useEffect, useState } from "react";
 import { Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Layers, ReceiptText, Sparkles, Wallet } from "lucide-react-native";
-import {
-  ICON_STROKE,
-  MIN_TOUCH_TARGET,
-  color,
-  typeRole,
-  workspaceTheme,
-  type WorkspaceKind,
-} from "../tokens/tokens";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { ICON_STROKE, MIN_TOUCH_TARGET, typeRole, type WorkspaceKind } from "../tokens/tokens";
 
 export type FlowTabId = "ai" | "ledger" | "books" | "assets";
 
@@ -32,6 +26,7 @@ const TABS: readonly {
 
 export function FlowTabBar(props: FlowTabBarProps) {
   const insets = useSafeAreaInsets();
+  const theme = useAppTheme();
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", () => setHidden(true));
@@ -44,12 +39,11 @@ export function FlowTabBar(props: FlowTabBarProps) {
   if (hidden) {
     return null;
   }
-  const theme = workspaceTheme(props.kind);
   return (
-    <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+    <View style={[styles.bar, { backgroundColor: theme.dock, borderTopColor: theme.border, borderTopWidth: 0.8, paddingBottom: insets.bottom }]}>
       {TABS.map((tab) => {
         const active = tab.id === props.selected;
-        const tint = active ? theme.primary : color.inkMuted;
+        const tint = active ? theme.primary : theme.inkMuted;
         const Icon = tab.Icon;
         return (
           <Pressable
@@ -71,9 +65,6 @@ export function FlowTabBar(props: FlowTabBarProps) {
 
 const styles = StyleSheet.create({
   bar: {
-    backgroundColor: color.surface,
-    borderTopColor: color.border,
-    borderTopWidth: 1,
     flexDirection: "row",
   },
   tab: {
