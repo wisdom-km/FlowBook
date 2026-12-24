@@ -12,7 +12,8 @@ interface AssetsOverviewScreenProps {
   readonly controller: AppController;
   readonly model: AssetsScreenModel | ScreenFailure | null;
   readonly onChange: () => void;
-  readonly onOpenAccount: (name: string) => void;
+  readonly onOpenAccount: (accountId: string) => void;
+  readonly onOpenLending: () => void;
 }
 
 export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
@@ -64,8 +65,12 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
       </View>
       <GroupedCard>
         <View style={styles.columns}>
-          <Column label="总借入" amountMinor={model.borrowedMinor} currency={model.currency} hidden={hidden} />
-          <Column label="总借出" amountMinor={model.lentMinor} currency={model.currency} hidden={hidden} />
+          <Pressable accessibilityRole="button" accessibilityLabel="总借入" onPress={props.onOpenLending} style={styles.column}>
+            <Column label="总借入" amountMinor={model.borrowedMinor} currency={model.currency} hidden={hidden} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="总借出" onPress={props.onOpenLending} style={styles.column}>
+            <Column label="总借出" amountMinor={model.lentMinor} currency={model.currency} hidden={hidden} />
+          </Pressable>
         </View>
       </GroupedCard>
       {model.phase === "empty" ? <Text style={styles.muted}>还没有账户。</Text> : null}
@@ -102,7 +107,7 @@ function GroupSection(props: {
   readonly expanded: boolean;
   readonly hidden: boolean;
   readonly onToggle: () => void;
-  readonly onOpenAccount: (name: string) => void;
+  readonly onOpenAccount: (accountId: string) => void;
 }) {
   return (
     <View style={styles.group}>
@@ -117,7 +122,7 @@ function GroupSection(props: {
             <ListRow
               key={account.id}
               last={index === props.group.accounts.length - 1}
-              onPress={() => props.onOpenAccount(account.name)}
+              onPress={() => props.onOpenAccount(account.id)}
             >
               <View style={styles.row}>
                 <BankBadge bankPresetCode={account.bankPresetCode} />

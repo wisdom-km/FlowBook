@@ -4,10 +4,13 @@ import type { AppController } from "../../composition/appController";
 import { CalendarGrid } from "../components/CalendarGrid";
 import { SemanticBadge } from "../components/SemanticBadge";
 import { MIN_TOUCH_TARGET, color, radius, typeRole, workspaceTheme } from "../tokens/tokens";
+import { LedgerStreamScreen } from "./LedgerStreamScreen";
 
 interface LedgerCalendarScreenProps {
   readonly controller: AppController;
   readonly onChange: () => void;
+  readonly reloadKey: number;
+  readonly onOpenEntry: (entryId: string) => void;
 }
 
 export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
@@ -26,7 +29,7 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
     );
   }
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <View style={styles.screen}>
       <View style={styles.top}>
         <Pressable accessibilityRole="button" accessibilityLabel="上个月" onPress={() => { props.controller.shiftMonth(-1); props.onChange(); }} style={styles.hit}>
           <Text style={{ color: theme.primary }}>上月</Text>
@@ -44,6 +47,10 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
           <Text style={styles.segmentText}>日历</Text>
         </Pressable>
       </View>
+      {mode === "detail" ? (
+        <LedgerStreamScreen controller={props.controller} reloadKey={props.reloadKey} onOpenEntry={props.onOpenEntry} />
+      ) : (
+        <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.filters}>
         {model.filters.map((filter) => (
           <Pressable
@@ -78,9 +85,7 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
           </Pressable>
           {exportNote !== null ? <Text style={styles.note}>{exportNote}</Text> : null}
         </View>
-      ) : (
-        <Text style={styles.note}>明细列表与月历共用这一组筛选。逐笔明细页将在 Phase 4B 接入。</Text>
-      )}
+      ) : null}
       <Text style={styles.dayTitle}>{model.dayTitle}</Text>
       {model.dayEmpty !== null ? <Text style={styles.note}>{model.dayEmpty}</Text> : null}
       {model.dayItems.map((item) => (
@@ -88,17 +93,19 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
           {item.amountLabel === null ? item.title : `${item.title}  ${item.amountLabel}`}
         </Text>
       ))}
-    </ScrollView>
+        </ScrollView>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { backgroundColor: color.canvas, flex: 1 },
   content: { padding: 16 },
-  top: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  top: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 16 },
+  segment: { backgroundColor: color.surface, borderRadius: radius.pill, flexDirection: "row", marginHorizontal: 16, marginVertical: 8, padding: 4 },
   title: { color: color.ink, fontSize: 18, fontWeight: typeRole.emphasis },
   hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
-  segment: { backgroundColor: color.surface, borderRadius: radius.pill, flexDirection: "row", marginVertical: 8, padding: 4 },
   segmentItem: { borderRadius: radius.pill, flex: 1, minHeight: MIN_TOUCH_TARGET, justifyContent: "center" },
   segmentText: { color: color.ink, fontWeight: typeRole.emphasis, textAlign: "center" },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

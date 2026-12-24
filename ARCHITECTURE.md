@@ -84,8 +84,8 @@ D:\FlowBook
 │  │  ├─ src/adapters/secrets/ # expo-secure-store 与双模型配置（Phase 3）
 │  │  ├─ src/adapters/fx/     # 当日 fx_rates_cache，失败回退内置汇率（Phase 3）
 │  │  ├─ src/state/          # zustand 跨页状态（按 workspace_id 隔离草稿、待确认卡、月历筛选与滚动状态机；只依赖 @flowbook/core 与 zustand）
-│  │  ├─ src/ui/             # tokens/ 语义色与字阶；components/ 10 个共享组件；screens/ 核心 5 屏（01–05）。除 tokens 外禁止散落十六进制和 fontWeight 600。06–18 未做
-│  │  └─ src/composition/    # appGraph 装配 SqliteLedgerStore、RollingFileLogger、网关、汇率和聊天状态。未配置 Key 时网关为 null。控制器与它同目录
+│  │  ├─ src/ui/             # tokens/ 语义色与字阶；components/ 10 个共享组件加 ScreenNotice；screens/ 01–05 与 06、07、08、09、10、12、13。11、14–18 未做。除 tokens 外禁止散落十六进制和 fontWeight 600
+│  │  └─ src/composition/    # appGraph 装配根。流水、纠偏、账务读模型、手动入账、账户校准、借贷核销分模块。未配置 Key 时网关为 null。单文件不超过 400 行
 │  └─ web/                   # V2 预留目录（V1 不初始化业务代码）
 ├─ scripts/check.ps1         # 一条命令本地全量门禁（Phase 0 已落地）
 ├─ .github/workflows/ci.yml  # PR 自动检查（Phase 0 已落地）
@@ -205,7 +205,7 @@ D:\FlowBook
 
 | 编号 | 工具 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志 / AI 网关 / 汇率 / 状态 / 核心 5 屏契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip）。Phase 3 本地 2026-12-24 退出码 0（34 test files，122 tests，0 skip）。Phase 4A `pnpm test` 与 `.\scripts\check.ps1` 2026-12-24 退出码 0（35 test files，129 tests，0 skip；core 24/85，mobile 11/44） |
+| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志 / AI 网关 / 汇率 / 状态 / 核心 5 屏与日常 7 屏契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip）。Phase 3 本地 2026-12-24 退出码 0（34 test files，122 tests，0 skip）。Phase 4A 审查修复后 2026-12-24 退出码 0（35 test files，131 tests，0 skip；core 24/85，mobile 11/46）。首交曾记 129 tests / mobile 11/44，以审查修复后的 131 为准。Phase 4B-1 首交 2026-12-24 退出码 0（36 test files，136 tests，0 skip；core 24/85，mobile 12/51）。审查修复后同日退出码 0（36 test files，137 tests，0 skip；core 24/85，mobile 12/52） |
 | C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **已通过**于 `f962c81`（run `51333518114`）和 `014bb79`（run `51337975066`，9 tests，0 skip）。其后的文档提交以它自己的 PR `check` 为准 |
 | C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **已落地**（2026-12-23 `PUT repos/wisdom-km/FlowBook/branches/main/protection` 退出码 0：必须经 PR，必需检查 `check`（GitHub Actions app_id 15368，strict），禁止 force push，禁止删除分支，管理员不可绕过。核准人数为 0） |
 

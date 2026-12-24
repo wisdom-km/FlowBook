@@ -26,6 +26,8 @@ export interface AppLedger extends LedgerStore {
   listWorkspaces(actor: ActorContext): Result<readonly Workspace[], DomainError>;
   listRecurringRules(actor: ActorContext, workspaceId: string): Result<readonly RecurringRule[], DomainError>;
   readAccountProfile(actor: ActorContext, accountId: string): Result<AccountProfile, DomainError>;
+  listAttachmentEntryIds(actor: ActorContext, workspaceId: string): Result<readonly string[], DomainError>;
+  listCategories(actor: ActorContext, workspaceId: string): Result<readonly { readonly id: string }[], DomainError>;
 }
 
 export interface PendingCard {
