@@ -184,7 +184,7 @@ export function FlowShell(props: FlowShellProps) {
             <AiBatchConfirmSheet controller={props.controller} onClose={closeOverlay} onPosted={() => { closeOverlay(); bump(); }} />
           ) : null}
           {overlay === "company" ? (
-            <OnboardingColdStartScreen controller={props.controller} mode="company" onDone={() => { closeOverlay(); bump(); }} />
+            <OnboardingColdStartScreen controller={props.controller} mode="company" onCancel={closeOverlay} onDone={() => { closeOverlay(); bump(); }} />
           ) : null}
         </View>
       ) : null}

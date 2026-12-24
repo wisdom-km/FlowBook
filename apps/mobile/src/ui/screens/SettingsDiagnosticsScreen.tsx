@@ -31,6 +31,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
   const [privacy, setPrivacy] = useState(false);
   const [logs, setLogs] = useState("");
   const [logId, setLogId] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void Promise.all([props.controller.readDualModel(), props.controller.readPreferenceStatus()]).then(([ai, pref]) => {
@@ -71,6 +72,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
         </Pressable>
       </View>
       {failure !== null ? <ScreenNotice title="设置没有完成" detail={failure.message} requestId={failure.requestId} /> : null}
+      {notice !== null ? <Text style={styles.flag}>{notice}</Text> : null}
       <Text style={styles.section}>AI 双模型</Text>
       <GroupedCard>
         <Field label="对话 BaseURL" value={chatUrl} onChange={setChatUrl} secret={false} />
@@ -93,12 +95,11 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
               visionModel,
               visionApiKey: visionKey,
             }).then((saved) => {
-              if (!saved.ok) {
-                setFailure(saved);
+              if (!markSaved(setFailure, setNotice, saved, "已保存模型配置。")) {
                 return;
               }
-              setChatOn(chatKey.trim().length > 0);
-              setVisionOn(visionKey.trim().length > 0);
+              setChatOn(saved.chatConfigured);
+              setVisionOn(saved.visionConfigured);
               setChatKey("");
               setVisionKey("");
             });
@@ -120,9 +121,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
           label="保存偏好"
           onPress={() => {
             void props.controller.savePreferenceStatus({ fontPreference: font, privacyHidden: privacy }).then((saved) => {
-              if (!saved.ok) {
-                setFailure(saved);
-              }
+              markSaved(setFailure, setNotice, saved, "已保存偏好。");
             });
           }}
         />
@@ -131,27 +130,22 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
       <GroupedCard>
         <ListRow onPress={() => {
           const packed = props.controller.exportBackup();
-          if (!packed.ok) {
-            setFailure(packed);
-          }
+          markSaved(setFailure, setNotice, packed, "已导出备份。");
         }}><Text style={styles.name}>导出 .flowbook 瘦身备份</Text></ListRow>
         <ListRow onPress={() => {
           const bytes = props.controller.stagedBackupBytes();
           if (bytes === null) {
+            setNotice(null);
             setFailure(props.controller.localFailure("还没有可读的备份字节。"));
             return;
           }
           const restored = props.controller.restoreBackup(bytes);
-          if (!restored.ok) {
-            setFailure(restored);
-          }
+          markSaved(setFailure, setNotice, restored, "已按备份恢复账本。");
         }}><Text style={styles.name}>按魔数恢复 .flowbook</Text></ListRow>
         {props.controller.currentWorkspace()?.type === "company" ? (
           <ListRow onPress={() => {
             const imported = props.controller.importStagedClaim();
-            if (!imported.ok) {
-              setFailure(imported);
-            }
+            markSaved(setFailure, setNotice, imported, "已导入报销包，等待审核。");
           }}><Text style={styles.name}>导入 .flowclaim</Text></ListRow>
         ) : null}
         <ListRow onPress={props.onOpenImport}><Text style={styles.name}>账单导入</Text></ListRow>
@@ -179,6 +173,22 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
       </GroupedCard>
     </ScrollView>
   );
+}
+
+function markSaved<T extends { readonly ok: true }>(
+  setFailure: (value: ScreenFailure | null) => void,
+  setNotice: (value: string | null) => void,
+  saved: T | ScreenFailure,
+  message: string,
+): saved is T {
+  if (!saved.ok) {
+    setNotice(null);
+    setFailure(saved);
+    return false;
+  }
+  setFailure(null);
+  setNotice(message);
+  return true;
 }
 
 function Field(props: { readonly label: string; readonly value: string; readonly onChange: (value: string) => void; readonly secret: boolean }) {

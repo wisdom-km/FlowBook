@@ -126,7 +126,7 @@ export function confirmBatchCards(
       return notPosted(requestId, "not_found", "找不到这张待确认草稿。");
     }
     const paymentAccountId = overrides?.paymentAccountId ?? suggestion.paymentAccountId;
-    const categoryAccountId = overrides?.categoryAccountId ?? suggestion.categoryAccountId;
+    const categoryAccountId = categoryForBatch(host, workspace.id, suggestion.categoryAccountId, overrides?.categoryAccountId);
     if (paymentAccountId.length === 0 || categoryAccountId.length === 0) {
       return notPosted(requestId, "rejected", "请先选择支付账户和分类账户。");
     }
@@ -157,7 +157,26 @@ export function transferCardToWorkspace(host: UtilityHost, cardId: string, targe
   host.deps.chat.getState().setPendingCards(workspace.id, pending.filter((item) => item.id !== cardId));
   const dest = host.deps.chat.getState().book(target.id).pendingCards;
   host.deps.chat.getState().setPendingCards(target.id, [...dest, { ...card, workspaceType: target.type }]);
+  const suggestion = host.suggestions.get(cardId);
+  if (suggestion !== undefined) {
+    host.suggestions.set(cardId, { ...suggestion, paymentAccountId: "", categoryAccountId: "" });
+  }
   return { ok: true, requestId, message: "已转到另一账本的待确认队列，没有切换当前账本。" };
+}
+
+function categoryForBatch(host: UtilityHost, workspaceId: string, suggested: string, override: string | undefined): string {
+  if (override !== undefined) {
+    return override;
+  }
+  if (suggested !== "") {
+    return suggested;
+  }
+  const listed = host.deps.store.listAccounts(host.deps.actor, workspaceId);
+  if (!listed.ok) {
+    return "";
+  }
+  const open = listed.value.filter((item) => item.archivedAt === null && !item.includeInNetWorth);
+  return open.find((item) => item.name === "日常支出")?.id ?? open[0]?.id ?? "";
 }
 
 export function exportCalendarRange(host: UtilityHost, months: 1 | 3, channel: "ics" | "gemini_prompt"): CalendarExportView | ScreenFailure {

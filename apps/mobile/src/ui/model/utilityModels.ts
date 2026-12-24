@@ -117,6 +117,14 @@ export interface AiSaveInput {
   readonly visionApiKey: string;
 }
 
+export interface AiSaveResult {
+  readonly ok: true;
+  readonly requestId: string;
+  readonly message: string;
+  readonly chatConfigured: boolean;
+  readonly visionConfigured: boolean;
+}
+
 export interface PreferenceView {
   readonly ok: true;
   readonly fontPreference: FontPreference;

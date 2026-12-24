@@ -3,16 +3,17 @@ import { exportFlowbook } from "../adapters/backup/flowbookExport";
 import { importFlowclaim } from "../adapters/backup/flowclaimArchive";
 import { restoreFlowbook } from "../adapters/backup/flowbookRestore";
 import { loadAiConfig, saveAiConfig } from "../adapters/secrets/aiConfigStore";
+import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
+import { readWorkspaceKeys } from "../adapters/sqlite/workspaceKeys";
 import { joinPath } from "../adapters/storage/pathJoin";
 import { readPreferences, writePreferences } from "../adapters/storage/sidecarJson";
 import type { ScreenFailure } from "../ui/model/core5Models";
-import type { AiPublicView, AiSaveInput, BytesView, DoneView, LogView, PreferenceInput, PreferenceView } from "../ui/model/utilityModels";
+import type { AiPublicView, AiSaveInput, AiSaveResult, BytesView, DoneView, LogView, PreferenceInput, PreferenceView } from "../ui/model/utilityModels";
 import type { FontPreference } from "../ui/tokens/tokens";
 import { gatewayOrNull } from "./aiAvailability";
 import { commandOf } from "./controllerSupport";
 import { grantWorkspace } from "./onboardingOps";
 import type { UtilityHost } from "./utilityHost";
-import { readWorkspaceKeys } from "../adapters/sqlite/workspaceKeys";
 
 function fail(requestId: string, message: string): ScreenFailure {
   return { ok: false, requestId, message };
@@ -66,22 +67,37 @@ export async function readDualModel(host: UtilityHost): Promise<AiPublicView | S
   };
 }
 
-export async function saveDualModel(host: UtilityHost, input: AiSaveInput): Promise<DoneView | ScreenFailure> {
+function keptKey(typed: string, stored: string | undefined): string {
+  return typed.trim().length === 0 ? (stored ?? "") : typed;
+}
+
+export async function saveDualModel(host: UtilityHost, input: AiSaveInput): Promise<AiSaveResult | ScreenFailure> {
   const device = host.deps.device;
   const requestId = host.deps.requestId();
   if (device === undefined) {
     return fail(requestId, "当前环境没有密钥端口。");
   }
+  const loaded = await loadAiConfig(device.secrets);
+  if (!loaded.ok) {
+    return fail(requestId, loaded.error.message);
+  }
+  const prior = loaded.value;
   const config = {
-    chat: { baseUrl: input.chatBaseUrl.trim(), model: input.chatModel.trim(), apiKey: input.chatApiKey },
-    vision: { baseUrl: input.visionBaseUrl.trim(), model: input.visionModel.trim(), apiKey: input.visionApiKey },
+    chat: { baseUrl: input.chatBaseUrl.trim(), model: input.chatModel.trim(), apiKey: keptKey(input.chatApiKey, prior?.chat.apiKey) },
+    vision: { baseUrl: input.visionBaseUrl.trim(), model: input.visionModel.trim(), apiKey: keptKey(input.visionApiKey, prior?.vision.apiKey) },
   };
   if (config.chat.baseUrl.length === 0 || config.chat.model.length === 0 || config.vision.baseUrl.length === 0 || config.vision.model.length === 0) {
     return fail(requestId, "请填写两个模型的地址和模型名。");
   }
   await saveAiConfig(device.secrets, config, host.deps.logger, requestId);
   host.adoptGateway(gatewayOrNull(config, device.openGateway));
-  return { ok: true, requestId, message: "已保存模型配置。" };
+  return {
+    ok: true,
+    requestId,
+    message: "已保存模型配置。",
+    chatConfigured: config.chat.apiKey.trim().length > 0,
+    visionConfigured: config.vision.apiKey.trim().length > 0,
+  };
 }
 
 export async function readPreferenceStatus(host: UtilityHost): Promise<PreferenceView | ScreenFailure> {
@@ -147,41 +163,63 @@ export function restoreBackup(host: UtilityHost, bytes: Uint8Array): DoneView | 
   const pack = joinPath(device.filesRoot, "restore-pack.flowbook");
   device.fs.writeBytes(pack, bytes);
   let closed = false;
-  const restored = restoreFlowbook({
-    fs: device.fs,
-    packagePath: pack,
-    dbPath: device.dbPath,
-    filesRoot: device.filesRoot,
-    snapshotDir: joinPath(device.filesRoot, "snapshots"),
-    now: () => new Date(host.deps.now()),
-    prepareDatabase: (temp) => {
-      const header = device.fs.readBytes(temp);
-      const text = header === null ? "" : new TextDecoder().decode(header.slice(0, 15));
-      if (text !== "SQLite format 3") {
-        throw new Error("SqliteHeader");
+  try {
+    const restored = restoreFlowbook({
+      fs: device.fs,
+      packagePath: pack,
+      dbPath: device.dbPath,
+      filesRoot: device.filesRoot,
+      snapshotDir: joinPath(device.filesRoot, "snapshots"),
+      now: () => new Date(host.deps.now()),
+      prepareDatabase: (temp) => {
+        const opened = device.openAt(temp);
+        try {
+          assertWorkspacesReadable(opened.db);
+        } finally {
+          opened.close();
+        }
+      },
+      onBeforeSnapshot: () => {
+        const db = host.database();
+        if (db === null) {
+          throw new Error("NoDatabase");
+        }
+        db.execSync("PRAGMA wal_checkpoint(TRUNCATE);");
+      },
+      onBeforeReplace: () => {
+        host.deps.store.close?.();
+        closed = true;
+      },
+      logger: host.deps.logger,
+      requestId,
+    });
+    const reopen = (): void => {
+      const opened = device.openAt(device.dbPath);
+      host.adoptStore(opened.store);
+      host.setDatabase(opened.db);
+    };
+    if (!restored.ok) {
+      if (closed) {
+        reopen();
       }
-    },
-    onBeforeReplace: () => {
-      host.deps.store.close?.();
-      closed = true;
-    },
-    logger: host.deps.logger,
-    requestId,
-  });
-  const reopen = (): void => {
-    const opened = device.openAt(device.dbPath);
-    host.adoptStore(opened.store);
-    host.setDatabase(opened.db);
-  };
-  if (!restored.ok) {
-    if (closed) {
-      reopen();
+      return fail(requestId, restored.error.message);
     }
-    return fail(requestId, restored.error.message);
+    reopen();
+    refreshSession(host);
+    return { ok: true, requestId, message: "已按备份恢复账本。" };
+  } finally {
+    device.fs.remove(pack);
   }
-  reopen();
-  refreshSession(host);
-  return { ok: true, requestId, message: "已按备份恢复账本。" };
+}
+
+function assertWorkspacesReadable(db: SqlExecutor): void {
+  const row = db.getFirstSync("SELECT COUNT(*) AS n FROM workspaces");
+  const count = typeof row === "object" && row !== null && "n" in row ? row.n : null;
+  if (typeof count !== "number" && typeof count !== "bigint") {
+    const error = new Error("workspaces");
+    error.name = "WorkspacesUnreadable";
+    throw error;
+  }
 }
 
 export function importClaim(host: UtilityHost, bytes: Uint8Array): DoneView | ScreenFailure {

@@ -110,14 +110,18 @@ function openEnv(): Env {
     device: {
       fs, db, dbPath, filesRoot, secrets, openGateway: () => gateway,
       openAt: (target) => {
-        if (target !== dbPath) {
-          throw new Error("恢复路径不一致");
-        }
         const nextDb = openNodeSqlExecutor(target);
-        const store = openSqliteLedgerStore(nextDb);
-        live.store = store;
-        live.db = nextDb;
-        return { store, db: nextDb, close: () => store.close() };
+        try {
+          const store = openSqliteLedgerStore(nextDb);
+          if (target === dbPath) {
+            live.store = store;
+            live.db = nextDb;
+          }
+          return { store, db: nextDb, close: () => store.close() };
+        } catch (error) {
+          nextDb.closeSync();
+          throw error;
+        }
       },
     },
   });

@@ -7,6 +7,7 @@ import {
   minorScale,
   ok,
   searchBankPresets,
+  SUPPORTED_CURRENCIES,
   type ActorContext,
   type BankRegion,
   type CurrencyCode,
@@ -21,7 +22,6 @@ import type { AppLedger } from "./appLedger";
 import { parseMinor } from "./manualEntry";
 import type { UtilityHost } from "./utilityHost";
 
-const CURRENCIES: readonly CurrencyCode[] = ["CNY", "HKD", "USD", "EUR", "GBP", "SGD", "JPY"];
 const GROUPS: readonly GroupKind[] = ["liquid", "valuation", "receivable", "liability"];
 const INTERNAL = [
   { name: "校准调整", kind: "liquid" },
@@ -34,7 +34,7 @@ function fail(requestId: string, message: string): ScreenFailure {
 }
 
 function currencyOf(value: string): CurrencyCode | null {
-  return CURRENCIES.find((item) => item === value) ?? null;
+  return SUPPORTED_CURRENCIES.find((item) => item === value) ?? null;
 }
 
 export function grantWorkspace(actor: ActorContext, id: string, type: WorkspaceType): Result<true, DomainError> {

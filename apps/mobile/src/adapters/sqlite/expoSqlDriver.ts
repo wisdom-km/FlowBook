@@ -33,6 +33,12 @@ function wrap(db: SQLiteDatabase): SqlExecutor {
   };
 }
 
-export function openExpoSqlExecutor(databaseName: string): SqlExecutor {
-  return wrap(openDatabaseSync(databaseName));
+export function openExpoSqlExecutor(databasePath: string): SqlExecutor {
+  const slash = Math.max(databasePath.lastIndexOf("/"), databasePath.lastIndexOf("\\"));
+  if (slash < 0) {
+    return wrap(openDatabaseSync(databasePath));
+  }
+  const directory = databasePath.slice(0, slash);
+  const name = databasePath.slice(slash + 1);
+  return wrap(openDatabaseSync(name, {}, directory));
 }

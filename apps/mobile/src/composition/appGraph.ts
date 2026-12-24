@@ -99,10 +99,15 @@ export async function createAppGraph(): Promise<AppGraph> {
         filesRoot,
         secrets,
         openGateway: (config) => createOpenAiGateway({ chat: config.chat, vision: config.vision, logger }),
-        openAt: () => {
-          const next = openExpoSqlExecutor("flowbook.db");
-          const reopened = openSqliteLedgerStore(next);
-          return { store: reopened, db: next, close: () => reopened.close() };
+        openAt: (targetPath) => {
+          const next = openExpoSqlExecutor(targetPath);
+          try {
+            const reopened = openSqliteLedgerStore(next);
+            return { store: reopened, db: next, close: () => reopened.close() };
+          } catch (error) {
+            next.closeSync();
+            throw error;
+          }
         },
       },
     });

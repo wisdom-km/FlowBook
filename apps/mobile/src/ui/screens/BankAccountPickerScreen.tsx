@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
-import type { CurrencyCode, GroupKind } from "@flowbook/core";
+import { SUPPORTED_CURRENCIES, type CurrencyCode, type GroupKind } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
 import { BankBadge } from "../components/BankBadge";
 import { PrimaryButton } from "../components/FlowButtons";
@@ -22,8 +22,6 @@ const GROUPS: readonly { id: GroupKind; label: string }[] = [
   { id: "receivable", label: "应收" },
   { id: "liability", label: "负债" },
 ];
-
-const COINS: readonly CurrencyCode[] = ["CNY", "HKD", "USD", "JPY"];
 
 interface BankAccountPickerScreenProps {
   readonly controller: AppController;
@@ -83,7 +81,7 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
       <TextInput value={last4} onChangeText={setLast4} placeholder="4 位尾号，可空" placeholderTextColor={color.inkSubtle} keyboardType="number-pad" style={styles.input} />
       <TextInput value={opening} onChangeText={setOpening} placeholder="期初余额，例如 88.00" placeholderTextColor={color.inkSubtle} style={styles.input} />
       <View style={styles.row}>
-        {COINS.map((item) => (
+        {SUPPORTED_CURRENCIES.map((item) => (
           <Pressable key={item} accessibilityRole="button" onPress={() => setCurrency(item)} style={[styles.pill, currency === item ? { backgroundColor: theme.wash } : null]}>
             <Text style={styles.name}>{item}</Text>
           </Pressable>

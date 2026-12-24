@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
-import type { CurrencyCode } from "@flowbook/core";
+import { SUPPORTED_CURRENCIES, type CurrencyCode } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
 import { BankBadge } from "../components/BankBadge";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
@@ -18,12 +18,11 @@ const PRESETS = [
   { code: "chase", name: "Chase" },
 ] as const;
 
-const COINS: readonly CurrencyCode[] = ["CNY", "HKD", "USD"];
-
 interface OnboardingColdStartScreenProps {
   readonly controller: AppController;
   readonly mode: "cold" | "company";
   readonly onDone: () => void;
+  readonly onCancel?: () => void;
 }
 
 export function OnboardingColdStartScreen(props: OnboardingColdStartScreenProps) {
@@ -33,10 +32,12 @@ export function OnboardingColdStartScreen(props: OnboardingColdStartScreenProps)
   const [companyName, setCompanyName] = useState("公司账本");
   const [currency, setCurrency] = useState<CurrencyCode>("CNY");
   const [picked, setPicked] = useState<readonly string[]>(["wechat-balance", "alipay", "cmb"]);
+  const [baseUrl, setBaseUrl] = useState("");
+  const [modelName, setModelName] = useState("");
   const [chatKey, setChatKey] = useState("");
   const [failure, setFailure] = useState<ScreenFailure | null>(null);
   const toggle = (code: string) => setPicked((value) => (value.includes(code) ? value.filter((item) => item !== code) : [...value, code]));
-  const finish = (withKey: boolean) => {
+  const finish = async (withKey: boolean) => {
     if (props.mode === "company") {
       const added = props.controller.addCompanyBook(companyName);
       if (!added.ok) {
@@ -56,15 +57,22 @@ export function OnboardingColdStartScreen(props: OnboardingColdStartScreenProps)
       setFailure(started);
       return;
     }
-    if (withKey && chatKey.trim().length > 0) {
-      void props.controller.saveDualModel({
-        chatBaseUrl: "https://api.openai.com/v1",
-        chatModel: "gpt",
-        chatApiKey: chatKey,
-        visionBaseUrl: "https://api.openai.com/v1",
-        visionModel: "gpt",
-        visionApiKey: chatKey,
+    const url = baseUrl.trim();
+    const model = modelName.trim();
+    const key = chatKey.trim();
+    if (withKey && url.length > 0 && model.length > 0 && key.length > 0) {
+      const saved = await props.controller.saveDualModel({
+        chatBaseUrl: url,
+        chatModel: model,
+        chatApiKey: key,
+        visionBaseUrl: url,
+        visionModel: model,
+        visionApiKey: key,
       });
+      if (!saved.ok) {
+        setFailure(saved);
+        return;
+      }
     }
     props.onDone();
   };
@@ -78,7 +86,7 @@ export function OnboardingColdStartScreen(props: OnboardingColdStartScreenProps)
           <Text style={styles.name}>第 1 步 · 个人账本</Text>
           <TextInput value={name} onChangeText={setName} placeholder="个人账本名称" placeholderTextColor={color.inkSubtle} style={styles.input} />
           <View style={styles.row}>
-            {COINS.map((item) => (
+            {SUPPORTED_CURRENCIES.map((item) => (
               <Pressable key={item} accessibilityRole="button" onPress={() => setCurrency(item)} style={styles.hit}>
                 <Text style={styles.name}>{currency === item ? `已选 ${item}` : item}</Text>
               </Pressable>
@@ -108,7 +116,9 @@ export function OnboardingColdStartScreen(props: OnboardingColdStartScreenProps)
       {props.mode === "cold" && step === 3 ? (
         <View style={styles.card}>
           <Text style={styles.name}>第 3 步 · AI 或离线</Text>
-          <TextInput value={chatKey} onChangeText={setChatKey} secureTextEntry placeholder="可选 AI Key" placeholderTextColor={color.inkSubtle} style={styles.input} />
+          <TextInput value={baseUrl} onChangeText={setBaseUrl} autoCapitalize="none" placeholder="可选 BaseURL" placeholderTextColor={color.inkSubtle} style={styles.input} />
+          <TextInput value={modelName} onChangeText={setModelName} autoCapitalize="none" placeholder="可选 Model" placeholderTextColor={color.inkSubtle} style={styles.input} />
+          <TextInput value={chatKey} onChangeText={setChatKey} autoCapitalize="none" secureTextEntry placeholder="可选 API Key" placeholderTextColor={color.inkSubtle} style={styles.input} />
           <PrimaryButton kind="personal" label="保存并进入" onPress={() => finish(true)} />
           <SecondaryButton kind="personal" label="跳过，进入离线手动模式" onPress={() => finish(false)} />
         </View>
@@ -117,7 +127,8 @@ export function OnboardingColdStartScreen(props: OnboardingColdStartScreenProps)
         <View style={styles.card}>
           <Text style={styles.name}>添加公司账本</Text>
           <TextInput value={companyName} onChangeText={setCompanyName} placeholder="公司账本名称" placeholderTextColor={color.inkSubtle} style={styles.input} />
-          <PrimaryButton kind="company" label="开通公司账本" onPress={() => finish(false)} />
+          <PrimaryButton kind="company" label="开通公司账本" onPress={() => { void finish(false); }} />
+          <SecondaryButton kind="company" label="返回" onPress={() => props.onCancel?.()} />
         </View>
       ) : null}
       <Pressable
@@ -151,7 +162,7 @@ const styles = StyleSheet.create({
   muted: { color: color.inkMuted },
   card: { backgroundColor: color.surface, borderColor: color.border, borderRadius: radius.card, borderWidth: 1, gap: 8, padding: 12 },
   input: { color: color.ink, minHeight: MIN_TOUCH_TARGET },
-  row: { flexDirection: "row", gap: 8 },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 8 },
   switchRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: MIN_TOUCH_TARGET },
   bank: { alignItems: "center", flexDirection: "row", gap: 8, minHeight: MIN_TOUCH_TARGET },

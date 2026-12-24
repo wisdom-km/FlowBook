@@ -1,0 +1,239 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  REASON,
+  domainError,
+  err,
+  type ActorContext,
+  type AiGatewayPort,
+  type AppLogger,
+  type SecretStorePort,
+} from "@flowbook/core";
+import { afterEach, describe, expect, it } from "vitest";
+import { packZip, unpackZip } from "../src/adapters/backup/zipArchive";
+import { RollingFileLogger } from "../src/adapters/logging/rollingFileLogger";
+import { loadAiConfig } from "../src/adapters/secrets/aiConfigStore";
+import { joinPath } from "../src/adapters/storage/pathJoin";
+import type { FileSystemPort } from "../src/adapters/storage/fileSystemPort";
+import type { SqlExecutor } from "../src/adapters/sqlite/sqlDriver";
+import { openSqliteLedgerStore, type SqliteLedgerStore } from "../src/adapters/sqlite/sqliteLedgerStore";
+import { createAppController, type AppController } from "../src/composition/appController";
+import { createChatWorkspaceStore } from "../src/state/chatWorkspaceStore";
+import { nodeFileSystem } from "./nodeFileSystem";
+import { openNodeSqlExecutor } from "./nodeSqlExecutor";
+
+const NOW = "2026-12-10T08:00:00.000Z";
+const SENTINEL = "fixture-sentinel-key-value";
+const gateway: AiGatewayPort = {
+  async streamChat() {
+    return err(domainError(REASON.gatewayFailed, "离线"));
+  },
+  async extractVision() {
+    return err(domainError(REASON.gatewayFailed, "离线"));
+  },
+};
+
+interface Live { store: SqliteLedgerStore; db: SqlExecutor }
+interface Env {
+  readonly dir: string;
+  readonly fs: FileSystemPort;
+  readonly filesRoot: string;
+  readonly actor: ActorContext;
+  readonly controller: AppController;
+  readonly secrets: SecretStorePort;
+  readonly live: Live;
+}
+const opened: Env[] = [];
+
+function mustOk<T extends { ok: boolean }>(value: T): asserts value is T & { ok: true } {
+  if (!value.ok) {
+    throw new Error("message" in value && typeof value.message === "string" ? value.message : "失败");
+  }
+}
+
+function journalCount(db: SqlExecutor): number {
+  const row = db.getFirstSync("SELECT COUNT(*) AS n FROM journal_entries");
+  const value = typeof row === "object" && row !== null && "n" in row ? row.n : null;
+  if (typeof value === "number" || typeof value === "bigint") {
+    return Number(value);
+  }
+  throw new Error("分录计数失败");
+}
+
+function memorySecrets(): SecretStorePort {
+  const map = new Map<string, string>();
+  return {
+    async getSecret(key) { return map.get(key) ?? null; },
+    async setSecret(key, value) { map.set(key, value); },
+    async deleteSecret(key) { map.delete(key); },
+  };
+}
+
+function logging(fs: FileSystemPort, logsDir: string): AppLogger {
+  const file = new RollingFileLogger({ fs, logsDir, now: () => new Date(NOW) });
+  return {
+    info: (event, requestId, module, fields) => file.info(event, requestId, module, fields),
+    warn: (event, requestId, module, fields) => file.warn(event, requestId, module, fields),
+    error: (event, requestId, module, fields) => file.error(event, requestId, module, fields),
+  };
+}
+
+function openEnv(): Env {
+  const dir = mkdtempSync(path.join(tmpdir(), "flowbook-4b2-fix-"));
+  const dbPath = path.join(dir, "ledger.db");
+  const filesRoot = path.join(dir, "files");
+  const fs = nodeFileSystem();
+  const db = openNodeSqlExecutor(dbPath);
+  const live: Live = { store: openSqliteLedgerStore(db), db };
+  const actor: ActorContext = { userId: "owner-1", role: "owner", authorizedWorkspaceIds: [] };
+  const secrets = memorySecrets();
+  let seq = 0;
+  const controller = createAppController({
+    store: live.store,
+    logger: logging(fs, path.join(dir, "logs")),
+    gateway: null,
+    fx: null,
+    chat: createChatWorkspaceStore(),
+    actor,
+    now: () => NOW,
+    requestId: () => `req_${++seq}`,
+    entryId: () => `id_${++seq}`,
+    device: {
+      fs, db, dbPath, filesRoot, secrets, openGateway: () => gateway,
+      openAt: (target) => {
+        const nextDb = openNodeSqlExecutor(target);
+        try {
+          const store = openSqliteLedgerStore(nextDb);
+          if (target === dbPath) {
+            live.store = store;
+            live.db = nextDb;
+          }
+          return { store, db: nextDb, close: () => store.close() };
+        } catch (error) {
+          nextDb.closeSync();
+          throw error;
+        }
+      },
+    },
+  });
+  const env = { dir, fs, filesRoot, actor, controller, secrets, live };
+  opened.push(env);
+  return env;
+}
+
+function boot(): Env {
+  const env = openEnv();
+  const started = env.controller.completeColdStart({
+    personalName: "个人日常", baseCurrency: "CNY", companyName: "公司日常", presetCodes: ["wechat-balance"],
+  });
+  mustOk(started);
+  return env;
+}
+
+afterEach(() => {
+  for (const env of opened) {
+    env.live.store.close();
+    rmSync(env.dir, { recursive: true, force: true });
+  }
+  opened.length = 0;
+});
+
+describe("phase 4b2 review fixes", () => {
+  it("keeps stored api keys when a later model save sends empty key fields", async () => {
+    const env = boot();
+    mustOk(await env.controller.saveDualModel({
+      chatBaseUrl: "https://example.invalid/v1", chatModel: "fixture", chatApiKey: SENTINEL,
+      visionBaseUrl: "https://example.invalid/v1", visionModel: "fixture", visionApiKey: SENTINEL,
+    }));
+    const saved = await env.controller.saveDualModel({
+      chatBaseUrl: "https://example.invalid/v1", chatModel: "fixture-next", chatApiKey: "",
+      visionBaseUrl: "https://example.invalid/v1", visionModel: "fixture", visionApiKey: "",
+    });
+    mustOk(saved);
+    expect(saved.chatConfigured).toBe(true);
+    expect(saved.visionConfigured).toBe(true);
+    const loaded = await loadAiConfig(env.secrets);
+    if (!loaded.ok || loaded.value === null) {
+      throw new Error("密钥没有读回");
+    }
+    expect(loaded.value.chat.apiKey).toBe(SENTINEL);
+    expect(loaded.value.vision.apiKey).toBe(SENTINEL);
+    expect(loaded.value.chat.model).toBe("fixture-next");
+    expect(env.controller.aiAvailable()).toBe(true);
+  });
+
+  it("rejects a header-only corrupt ledger and deletes the temp pack", () => {
+    const env = boot();
+    const beforeNames = env.controller.accountChoices().map((item) => item.name);
+    const beforeJournal = journalCount(env.live.db);
+    const packed = env.controller.exportBackup();
+    mustOk(packed);
+    const unpacked = unpackZip(packed.bytes);
+    if (!unpacked.ok) {
+      throw new Error(unpacked.error.message);
+    }
+    const header = new TextEncoder().encode("SQLite format 3");
+    const junk = new Uint8Array(64);
+    junk.set(header, 0);
+    junk.fill(0xff, header.length);
+    const corrupt = packZip({ ...unpacked.value, "ledger.db": junk });
+    const restored = env.controller.restoreBackup(corrupt);
+    expect(restored.ok).toBe(false);
+    if (restored.ok) {
+      throw new Error("损坏账本不应恢复");
+    }
+    expect(restored.message).toContain("无法打开");
+    expect(restored.message).toContain("现有账本没有改动");
+    expect(env.controller.accountChoices().map((item) => item.name)).toEqual(beforeNames);
+    expect(journalCount(env.live.db)).toBe(beforeJournal);
+    expect(env.fs.exists(joinPath(env.filesRoot, "restore-pack.flowbook"))).toBe(false);
+    expect(env.fs.list(env.filesRoot)).not.toContain("restore-pack.flowbook");
+  });
+
+  it("posts a transferred draft on the company book without a hand-picked category", () => {
+    const env = boot();
+    const personal = env.controller.accountChoices();
+    const pay = personal.find((item) => item.includeInNetWorth);
+    const cat = personal.find((item) => item.name === "日常支出");
+    const company = env.controller.otherWorkspaces().find((item) => item.type === "company");
+    if (pay === undefined || cat === undefined || company === undefined) {
+      throw new Error("个人账户或公司账本不齐");
+    }
+    mustOk(env.controller.stageDraftCards([{
+      id: "c-cross", title: "跨账本午餐", amountMinor: 2000, workspaceType: "personal",
+      paymentAccountId: pay.id, categoryAccountId: cat.id,
+    }]));
+    mustOk(env.controller.transferCardToWorkspace("c-cross", "company"));
+    expect(env.controller.suggestion("c-cross")).toMatchObject({ paymentAccountId: "", categoryAccountId: "" });
+    mustOk(env.controller.requestSwitch(company.id));
+    expect(env.controller.confirmSwitch().ok).toBe(true);
+    const companyPay = env.controller.createAccountFromPicker({
+      name: "公司现金", last4: "", currency: "CNY", groupKind: "liquid", openingBalanceText: "0.00", includeInNetWorth: true, presetCode: null,
+    });
+    mustOk(companyPay);
+    const posted = env.controller.confirmBatchCards(["c-cross"], { paymentAccountId: companyPay.accountId });
+    expect(posted.posted).toBe(true);
+    expect(env.controller.pendingDrafts()).toEqual([]);
+    const entries = env.live.store.listEntries(env.actor, company.id);
+    if (!entries.ok) {
+      throw new Error(entries.error.message);
+    }
+    expect(entries.value.some((item) => item.description === "跨账本午餐")).toBe(true);
+  });
+
+  it("opens EUR, GBP, and SGD accounts and shows them on the assets page", async () => {
+    const env = boot();
+    for (const coin of ["EUR", "GBP", "SGD"] as const) {
+      mustOk(env.controller.createAccountFromPicker({
+        name: `${coin} 账户`, last4: "1001", currency: coin, groupKind: "liquid", openingBalanceText: "3.00", includeInNetWorth: true, presetCode: null,
+      }));
+    }
+    const assets = await env.controller.assets();
+    mustOk(assets);
+    const cards = assets.groups.flatMap((group) => group.accounts);
+    for (const coin of ["EUR", "GBP", "SGD"] as const) {
+      expect(cards.find((item) => item.name === `${coin} 账户`)).toMatchObject({ currency: coin, tail: `尾号 1001 · ${coin}` });
+    }
+  });
+});
