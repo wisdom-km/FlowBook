@@ -18,6 +18,9 @@ export interface ChatTurn {
 export interface ChatSession {
   readonly id: string;
   readonly turns: readonly ChatTurn[];
+  readonly title?: string;
+  readonly pinned?: boolean;
+  readonly updatedAt?: string;
 }
 
 export interface SessionFile {
@@ -100,6 +103,9 @@ function trimSessions(file: SessionFile): SessionFile {
   return {
     sessions: file.sessions.slice(-SESSION_CAP).map((session) => ({
       id: session.id,
+      title: session.title && session.title.length > 0 ? session.title : "主对话",
+      pinned: session.pinned === true,
+      updatedAt: session.updatedAt ?? "",
       turns: session.turns.slice(-TURN_CAP),
     })),
   };
@@ -124,7 +130,13 @@ function parseSessions(json: string): SessionFile | null {
       }
       turns.push({ role: cell.role, text: cell.text });
     }
-    sessions.push({ id: session.id, turns });
+    sessions.push({
+      id: session.id,
+      title: typeof session.title === "string" && session.title.length > 0 ? session.title : "主对话",
+      pinned: session.pinned === true,
+      updatedAt: typeof session.updatedAt === "string" ? session.updatedAt : "",
+      turns,
+    });
   }
   return trimSessions({ sessions });
 }

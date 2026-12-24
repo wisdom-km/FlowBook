@@ -12,7 +12,7 @@
 
 ## 2. 部署与进程拓扑
 
-- **V1（当前）**：单个 React Native（Expo Prebuild / Dev Client）移动进程，无自有服务器。本地持久化在 SQLite、`files/receipts/`、`files/thumbs/`、`files/chats/sessions.json`、`files/preferences.json`、`files/logs/` 与系统安全区 `expo-secure-store`。
+- **V1（当前）**：单个 React Native（Expo Prebuild / Dev Client）移动进程，无自有服务器。本地持久化在 SQLite、`files/receipts/`、`files/thumbs/`、`files/chats/sessions.json`、`files/chats/chat-sessions-${workspaceId}.json`、`files/preferences.json`、`files/logs/` 与系统安全区 `expo-secure-store`。`sessions.json` 与 `chat-sessions-*.json` 都不进 `.flowbook`。
 - **V2（预留）**：新增 `apps/web`（PC Web 财务大屏）与轻量云端代理网关（AI 代理 + 同步服务 + 多角色鉴权），通过替换 `SyncPort` / `AuthPort` / `AiGatewayPort` 适配器接入，业务核心零改动。
 
 ## 3. 分层与依赖规则
@@ -152,7 +152,7 @@ D:\FlowBook
 
 ### 9.3 旁路文件与备份安全
 - **旁路 JSON（不进 SQLite，原子 `.tmp` 替换，损坏移 `.bad`，互斥锁）**：
-  - `files/chats/sessions.json`：AI 对话历史（上限 30 会话 × 60 轮），**不进 `.flowbook` 备份**。
+  - `files/chats/sessions.json` 与 `files/chats/chat-sessions-${workspaceId}.json`：AI 对话历史（上限 30 会话 × 60 轮）。`archiveContract` 拒绝把 `sessions.json` 和 `chat-sessions-*.json` 打进 `.flowbook` 备份。
   - `files/preferences.json`：字体选择、默认隐藏金额、返回按钮开关等轻量偏好。
 - **密钥隔离**：AI BaseURL / Model / API Key 仅存 `expo-secure-store`，不进 Git、不进日志、不进备份包。
 - **备份与报销包（`.flowbook` / `.flowclaim`）**：
@@ -160,7 +160,7 @@ D:\FlowBook
   - 仅打包被引用的原票据文件。单张图片 > 512 KB 时，适配器**不解码图片**，只把压缩包内的副本交给注入的 `ImageCompressor`；本机原图字节不动。长边 1600px / JPEG 82 是压缩器约定，不是本适配器内置编码器。PDF 原件完整保留，字节一致。
   - 恢复前在互斥锁内自动生成 `before-restore-YYYYMMDD-HHmmss-SSS.db` 安全快照（留最近 5 份）。读取现有账本前可调用 `onBeforeSnapshot`。若旁边已有 `-wal` / `-shm`，先读入内存；替换失败时连同数据库一起回写。临时库的 `-wal` / `-shm` 不留在快照目录。包内引用的票据按相对路径写回目标 `files/`。
   - `.flowclaim` 导入前确认目标工作区是 `company`，且清单里的附件都在包内。个人账本记 `backup_failed`，`cause` 为 `workspace_not_company`，不写分录。通过后只进待审队列（`approval_status = pending`），不静默 `posted`。当前入账只接受已锁定汇率的 CNY。
-- **会计包（仅公司账本）**：文件名 `FlowBook-Accountant-<账本名>-<YYYY-MM>.zip`，前 4 字节仍是 ZIP 魔数。当前身份的 `authorizedWorkspaceIds` 不含该账本时直接拒绝。`workspace.type !== company` 时装配层与 `accountantPackager` 都拒绝，个人账本数据不进包。包内只有 `ledger-<period>.xlsx`（流水明细、应收应付、项目毛利、报销清单四张表，金额用 `formatMinor`）、`manifest.json`（`kind: accountant_pack`，含 `entriesCount` 与相对路径，不含金额）和该公司账本 `attachments` 引用的原文件。PDF 以存储方式放入（压缩级别 0）。路径必须是安全相对路径，且不得是 `sessions.json`、`logs/`、`secrets.json` 或 `.env`。成功记 `backup_exported`，`kind` 为 `accountant_pack`，只带 `entries`。
+- **会计包（仅公司账本）**：文件名 `FlowBook-Accountant-<账本名>-<YYYY-MM>.zip`，前 4 字节仍是 ZIP 魔数。当前身份的 `authorizedWorkspaceIds` 不含该账本时直接拒绝。`workspace.type !== company` 时装配层与 `accountantPackager` 都拒绝，个人账本数据不进包。包内只有 `ledger-<period>.xlsx`（流水明细、应收应付、项目毛利、报销清单四张表，金额用 `formatMinor`）、`manifest.json`（`kind: accountant_pack`，含 `entriesCount` 与相对路径，不含金额）和该公司账本 `attachments` 引用的原文件。PDF 以存储方式放入（压缩级别 0）。路径必须是安全相对路径，且不得是 `sessions.json`、`chat-sessions-*.json`、`logs/`、`secrets.json` 或 `.env`。成功记 `backup_exported`，`kind` 为 `accountant_pack`，只带 `entries`。
 - **旁路损坏**：读到非法 JSON 时把原文件改名为 `.bad`，返回安全默认值，并记 `sidecar_json_unreadable`（WARN，`cause=invalid_json`，带 `request_id`，不记录文件正文）。
 
 ## 10. AI 原生底座（AI Harness）
@@ -187,6 +187,7 @@ D:\FlowBook
 | --- | --- | --- |
 | `entry_saved` / `entry_voided` / `entry_rejected` | INFO / ERROR | 入账、红字冲销、规则拒绝（`entry_kind`, `reason_code`） |
 | `reconcile_done` / `settlement_done` | INFO | 余额校准、多笔核销（`count`） |
+| `account_calibrate_failed` | WARN | 余额校准失败。字段只有 `reason_code` 与 `currency`。找不到账户时 `currency` 为 `UNKNOWN`。不记金额、余额或账户名 |
 | `period_locked` | INFO | 月份封账成功（`count`：被打上 `locked_at` 的分录数）。拒绝仍走 `entry_rejected` |
 | `bill_import_done` / `bill_import_failed` | INFO / ERROR | 账单导入汇总（`added`, `transfer`, `skipped`, `cause`） |
 | `backup_exported` / `backup_restored` / `backup_failed` | INFO / ERROR | `.flowbook` / `.flowclaim` / `accountant_pack`（`kind`, `entries`, `cause`）。`accountant_pack` 只出现在导出和失败，不出现在恢复 |
@@ -205,26 +206,27 @@ D:\FlowBook
 - **Phase 4B-2 已记的事件**：没有新事件名。偏好保存的 `settings_saved` 只有 `font_preference`（`system_inter` 或 `noto_sans_sc`）和 `privacy_hidden`。日历导出仍只有 `channel` 与 `item_count`。双模型保存仍只有 `chat_configured` 与 `vision_configured`。界面和日志不回显明文 `apiKey`。
 - **Phase 4C 已记的事件**：`backup_exported` / `backup_failed` 的 `kind` 增加 `accountant_pack`（只带 `entries` 或 `cause`，不带金额、账本名、描述）。生物识别开关的 `settings_saved` 只有 `biometric_lock`。字体加载失败记 `font_load_failed`，只有 `reason_code`。
 - **Phase 5A 已记的事件**：没有新事件名。模型探活复用 `ai_request_done` / `ai_request_failed`，字段仍是上表那一组。`in_chars` 为探活词长度。不记 `apiKey`、授权头或响应正文。汇率失败仍只记一次 `fx_rate_fallback`，不记 `rate_e6` 和响应正文。
+- **Phase 6 已记的事件**：新增 `account_calibrate_failed`。只在 `calibrateAccount` 失败时记一次。流动资金缺少同账本、同币种、未归档且 `includeInNetWorth === false`、名为「校准调整」的账户时，先按需创建这条隐藏户，再调用 `reconcileBalance`。成功不记该事件。主题 id、公司独立主题开关和思考档只写入 `preferences.json`，不新增 `settings_saved` 字段。对话历史按账本写在 `files/chats/chat-sessions-${workspaceId}.json`。`isForbiddenArchivePath` 同时拒绝 `sessions.json` 与 `chat-sessions-*.json`，两者都不进 `.flowbook` 或会计包。`degraded: true` 的失败句不写入该文件，也不进入下一轮 `history`。
 - **绝对禁止写入日志**：`apiKey`、`api_key`、`authorization`、`token`、`password`、`secret`、具体金额、账户余额、卡号、商户/客户/联系人姓名、票据原图、用户提示词正文、AI 回复正文、AI 思维链。`LogSanitizer` 按拆词丢掉含 `amount`、`balance`、`card`、`merchant`、`counterparty`、`prompt`、`content`、`reasoning`、`thought`、`image` 的键。最后一个词是 `chars` 或 `count` 的计数键保留，例如 `in_chars`、`out_chars`、`reasoning_chars`、`selected_count`、`item_count`。`reason_code` 保留。
 - **指标与链路**：未落地（V1 纯本地离线）。
 
 ## 12. 测试策略与 CI 门禁
 
-- **测试层级**：① `packages/core` 单测与 `architecture.test.ts`（Vitest，毫秒级免真机）；② `apps/mobile/tests` 适配器契约（Phase 2A 起用 Node 内置 `node:sqlite` 打开真实文件库；Phase 2B 增加 XLSX 导入、`.flowbook`/`.flowclaim`、旁路 JSON 与滚动日志；Phase 3 增加注入 `fetchFn` 的 AI 网关、汇率缓存、内存密钥配置和 Zustand 状态；Phase 4C 增加会计包、内存生物识别端口、内存分享端口和开源字体名。Phase 5A 增加 `phase5aUiPolishContract.test.ts`（侧滑返回、模型探活、收付账户过滤、公开汇率整数和 34 个银行矢量标）。这些测试不 import Expo 原生模块。真机 Expo 驱动不在这组测试里跑）；③ 真机手测与截图核对（未测写「未核实」）。
+- **测试层级**：① `packages/core` 单测与 `architecture.test.ts`（Vitest，毫秒级免真机）；② `apps/mobile/tests` 适配器契约（Phase 2A 起用 Node 内置 `node:sqlite` 打开真实文件库；Phase 2B 增加 XLSX 导入、`.flowbook`/`.flowclaim`、旁路 JSON 与滚动日志；Phase 3 增加注入 `fetchFn` 的 AI 网关、汇率缓存、内存密钥配置和 Zustand 状态；Phase 4C 增加会计包、内存生物识别端口、内存分享端口和开源字体名。Phase 5A 增加 `phase5aUiPolishContract.test.ts`（侧滑返回、模型探活、收付账户过滤、公开汇率整数和 34 个银行简称）。Phase 6 增加 `phase6UiV2AndFixesContract.test.ts`（外币校准懒建隐藏户、资产页隐藏过渡户、后置币种格式、10 套主题与偏好不覆盖、按账本隔离的会话和侧边栏返回）。这些测试不 import Expo 原生模块。真机 Expo 驱动不在这组测试里跑）；③ 真机手测与截图核对（未测写「未核实」）。
 - **门禁状态**：
 
 | 编号 | 工具 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志 / AI 网关 / 汇率 / 状态 / 核心 5 屏、日常 7 屏与工具冷启动 6 屏契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip）。Phase 3 本地 2026-12-24 退出码 0（34 test files，122 tests，0 skip）。Phase 4A 审查修复后 2026-12-24 退出码 0（35 test files，131 tests，0 skip；core 24/85，mobile 11/46）。首交曾记 129 tests / mobile 11/44，以审查修复后的 131 为准。Phase 4B-1 首交 2026-12-24 退出码 0（36 test files，136 tests，0 skip；core 24/85，mobile 12/51）。审查修复后同日退出码 0（36 test files，137 tests，0 skip；core 24/85，mobile 12/52）。Phase 4B-2 首交 2026-12-24 退出码 0（37 test files，143 tests，0 skip；core 24/85，mobile 13/58）。审查修复后同日退出码 0（38 test files，147 tests，0 skip；core 24/85，mobile 14/62）。Phase 4C 同日退出码 0（39 test files，151 tests，0 skip；core 24/85，mobile 15/66）。审查修复后同日退出码 0（39 test files，153 tests，0 skip；core 24/85，mobile 15/68）。Phase 5A 同日退出码 0（40 test files，161 tests，0 skip；core 24/85，mobile 16/76） |
+| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志 / AI 网关 / 汇率 / 状态 / 核心 5 屏、日常 7 屏与工具冷启动 6 屏契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip）。Phase 3 本地 2026-12-24 退出码 0（34 test files，122 tests，0 skip）。Phase 4A 审查修复后 2026-12-24 退出码 0（35 test files，131 tests，0 skip；core 24/85，mobile 11/46）。首交曾记 129 tests / mobile 11/44，以审查修复后的 131 为准。Phase 4B-1 首交 2026-12-24 退出码 0（36 test files，136 tests，0 skip；core 24/85，mobile 12/51）。审查修复后同日退出码 0（36 test files，137 tests，0 skip；core 24/85，mobile 12/52）。Phase 4B-2 首交 2026-12-24 退出码 0（37 test files，143 tests，0 skip；core 24/85，mobile 13/58）。审查修复后同日退出码 0（38 test files，147 tests，0 skip；core 24/85，mobile 14/62）。Phase 4C 同日退出码 0（39 test files，151 tests，0 skip；core 24/85，mobile 15/66）。审查修复后同日退出码 0（39 test files，153 tests，0 skip；core 24/85，mobile 15/68）。Phase 5A 同日退出码 0（40 test files，161 tests，0 skip；core 24/85，mobile 16/76）。Phase 6 同日退出码 0（41 test files，166 tests，0 skip；core 24/85，mobile 17/81）。Phase 6 审查修复 2026-12-25 退出码 0（42 test files，171 tests，0 skip；core 24/85，mobile 18/86） |
 | C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **已通过**于 `f962c81`（run `51333518114`）和 `014bb79`（run `51337975066`，9 tests，0 skip）。其后的文档提交以它自己的 PR `check` 为准 |
 | C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **已落地**（2026-12-23 `PUT repos/wisdom-km/FlowBook/branches/main/protection` 退出码 0：必须经 PR，必需检查 `check`（GitHub Actions app_id 15368，strict），禁止 force push，禁止删除分支，管理员不可绕过。核准人数为 0） |
 
 ## 13. 开发环境与构建说明
 
 - **Monorepo 包管理**：`pnpm` workspace（提交 `pnpm-lock.yaml`）。
-- **移动端构建**：Expo Prebuild / Dev Client，本地 Android Studio 打开 `apps/mobile/android` 编译装机；复用本机 JDK `D:\Andiord\jbr` 与 Android SDK `D:\DevAndroidSdk`（写入本地 `local.properties`，不入 Git）。Debug APK 在该目录执行 `.\gradlew.bat assembleDebug`，产物在 `app/build/outputs/apk/debug/`。本地安装包再复制到仓库根目录 `apk/FlowBook-debug.apk`。根 `.gitignore` 同时忽略 `*.apk` 与 `/apk/`，两处都不提交。Debug 变体不内嵌 JS bundle。Phase 5A 另编 Release：`JAVA_HOME=D:\Andiord\jbr`，在 `apps/mobile/android` 执行 `.\gradlew.bat assembleRelease`，产物在 `app/build/outputs/apk/release/`，本地安装包复制到 `apk/FlowBook-release.apk`。Release 变体内嵌 `assets/index.android.bundle`。Windows 上 pnpm 路径会超过 260 字符。`apps/mobile/android/build.gradle` 把库模块的 CMake 暂存目录改到同级 `cxx-staging/`（已 gitignore）。SDK 自带 Ninja 1.10.2 仍无法 stat 超长目标文件；本机已换成官方 Ninja 1.13.1，原件备份为 `cmake\3.22.1\bin\ninja-1.10.2.exe`。
+- **移动端构建**：Expo Prebuild / Dev Client，本地 Android Studio 打开 `apps/mobile/android` 编译装机；复用本机 JDK `D:\Andiord\jbr` 与 Android SDK `D:\DevAndroidSdk`（写入本地 `local.properties`，不入 Git）。Debug APK 在该目录执行 `.\gradlew.bat assembleDebug`，产物在 `app/build/outputs/apk/debug/`。本地安装包再复制到仓库根目录 `apk/FlowBook-debug.apk`。根 `.gitignore` 同时忽略 `*.apk` 与 `/apk/`，两处都不提交。Debug 变体不内嵌 JS bundle。Phase 5A 另编 Release：`JAVA_HOME=D:\Andiord\jbr`，在 `apps/mobile/android` 执行 `.\gradlew.bat assembleRelease`，产物在 `app/build/outputs/apk/release/`，本地安装包复制到 `apk/FlowBook-release.apk`。Release 变体内嵌 `assets/index.android.bundle`。Phase 6 起本地安装包改复制到 `apk/流记-release.apk`，并删除旧的 `apk/FlowBook-release.apk`。字节数记在 `docs/exec-plans/phase-6-ui-v2-themes-and-fixes.md`。两处都不提交。Windows 上 pnpm 路径会超过 260 字符。`apps/mobile/android/build.gradle` 把库模块的 CMake 暂存目录改到同级 `cxx-staging/`（已 gitignore）。SDK 自带 Ninja 1.10.2 仍无法 stat 超长目标文件；本机已换成官方 Ninja 1.13.1，原件备份为 `cmake\3.22.1\bin\ninja-1.10.2.exe`。
 - **Android 包名**：`io.github.wisdomkm.flowbook`。
-- **桌面显示名**：`FlowBook`。
+- **桌面显示名**：`流记`。仓库名、slug 与包名仍是 `FlowBook` / `flowbook` / `io.github.wisdomkm.flowbook`。Phase 6 自适应图标是 `drawable/ic_liuqi_bg.xml` 与 `drawable/ic_liuqi_fg.xml`。
 
 ## 14. 质量属性场景
 

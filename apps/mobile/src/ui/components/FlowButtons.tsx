@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text } from "react-native";
-import { BUTTON_MIN_HEIGHT, color, radius, typeRole, workspaceTheme, type WorkspaceKind } from "../tokens/tokens";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { BUTTON_MIN_HEIGHT, color, radius, typeRole, type WorkspaceKind } from "../tokens/tokens";
 
 interface ButtonProps {
   readonly label: string;
@@ -9,10 +10,10 @@ interface ButtonProps {
 }
 
 export function PrimaryButton(props: ButtonProps) {
+  const theme = useAppTheme();
   if (props.label.trim().length === 0) {
     return null;
   }
-  const theme = workspaceTheme(props.kind);
   return (
     <Pressable
       accessibilityRole="button"
@@ -20,22 +21,22 @@ export function PrimaryButton(props: ButtonProps) {
       onPress={props.onPress}
       style={[styles.primary, { backgroundColor: theme.primary, opacity: props.disabled === true ? 0.45 : 1 }]}
     >
-      <Text style={styles.primaryLabel}>{props.label}</Text>
+      <Text style={[styles.primaryLabel, { color: theme.onPrimary }]}>{props.label}</Text>
     </Pressable>
   );
 }
 
 export function SecondaryButton(props: ButtonProps) {
+  const theme = useAppTheme();
   if (props.label.trim().length === 0) {
     return null;
   }
-  const theme = workspaceTheme(props.kind);
   return (
     <Pressable
       accessibilityRole="button"
       disabled={props.disabled === true}
       onPress={props.onPress}
-      style={[styles.secondary, { borderColor: theme.primary, opacity: props.disabled === true ? 0.45 : 1 }]}
+      style={[styles.secondary, { backgroundColor: theme.card, borderColor: theme.border, opacity: props.disabled === true ? 0.45 : 1 }]}
     >
       <Text style={[styles.secondaryLabel, { color: theme.ink }]}>{props.label}</Text>
     </Pressable>

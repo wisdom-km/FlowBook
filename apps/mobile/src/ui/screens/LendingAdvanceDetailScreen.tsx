@@ -9,7 +9,9 @@ import { MoneyText } from "../components/MoneyText";
 import { ScreenNotice } from "../components/ScreenNotice";
 import type { LendingBoardModel } from "../model/dailyModels";
 import type { ScreenFailure } from "../model/core5Models";
-import { MIN_TOUCH_TARGET, color, moneyLabel, radius, typeRole, workspaceTheme } from "../tokens/tokens";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { formatDisplayMoney } from "../tokens/moneyFormat";
+import { MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 
 interface LendingAdvanceDetailScreenProps {
   readonly controller: AppController;
@@ -20,8 +22,8 @@ interface LendingAdvanceDetailScreenProps {
 }
 
 export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProps) {
+  const theme = useAppTheme();
   const kind = props.controller.currentWorkspace()?.type ?? "personal";
-  const theme = workspaceTheme(kind);
   const [mode, setMode] = useState(props.focus);
   const [model, setModel] = useState<LendingBoardModel | ScreenFailure | null>(null);
   const [amounts, setAmounts] = useState<Readonly<Record<string, string>>>({});
@@ -37,23 +39,32 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
     reload();
   }, [props.controller, props.reloadKey]);
   if (model === null) {
-    return <ScreenNotice title="正在读取借贷与垫付" />;
+    return (
+      <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
+        <ScreenNotice title="正在读取借贷与垫付" />
+      </View>
+    );
   }
   if (!model.ok) {
-    return <ScreenNotice title="借贷与垫付没有打开" detail={model.message} requestId={model.requestId} />;
+    return (
+      <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
+        <ScreenNotice title="借贷与垫付没有打开" detail={model.message} requestId={model.requestId} />
+      </View>
+    );
   }
   const hidden = props.controller.privacyHidden();
   const choices = props.controller.accountChoices();
+  const field = [styles.input, { backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }];
   return (
-    <KeyboardSafeView style={styles.screen}>
+    <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>借贷与垫付</Text>
+        <Text style={[styles.title, { color: theme.ink }]}>借贷与垫付</Text>
         <View style={styles.pills}>
-          <Pressable accessibilityRole="button" onPress={() => setMode("loans")} style={[styles.pill, mode === "loans" ? { backgroundColor: theme.wash } : null]}>
-            <Text style={styles.pillText}>借贷</Text>
+          <Pressable accessibilityRole="button" onPress={() => setMode("loans")} style={[styles.pill, { backgroundColor: mode === "loans" ? theme.primary : theme.card, borderColor: mode === "loans" ? theme.primary : theme.border }]}>
+            <Text style={[styles.pillText, { color: mode === "loans" ? theme.onPrimary : theme.ink }]}>借贷</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => setMode("advances")} style={[styles.pill, mode === "advances" ? { backgroundColor: theme.wash } : null]}>
-            <Text style={styles.pillText}>垫付核销</Text>
+          <Pressable accessibilityRole="button" onPress={() => setMode("advances")} style={[styles.pill, { backgroundColor: mode === "advances" ? theme.primary : theme.card, borderColor: mode === "advances" ? theme.primary : theme.border }]}>
+            <Text style={[styles.pillText, { color: mode === "advances" ? theme.onPrimary : theme.ink }]}>垫付核销</Text>
           </Pressable>
         </View>
         {notice !== null ? <Text selectable style={styles.warn}>{notice}</Text> : null}
@@ -62,16 +73,16 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
             <GroupedCard>
               {model.loans.map((loan, index) => (
                 <ListRow key={loan.entryId} last={index === model.loans.length - 1}>
-                  <Text style={styles.name}>{`${loan.kind === "lending" ? "借出" : "借入"} · ${loan.description}`}</Text>
-                  <Text style={styles.muted}>{`本金 ${moneyLabel(loan.principalMinor, loan.currency, hidden)} · 已还 ${moneyLabel(loan.repaidMinor, loan.currency, hidden)}`}</Text>
+                  <Text style={[styles.name, { color: theme.ink }]}>{`${loan.kind === "lending" ? "借出" : "借入"} · ${loan.description}`}</Text>
+                  <Text style={{ color: theme.inkMuted }}>{`本金 ${formatDisplayMoney(loan.principalMinor, loan.currency, hidden)} · 已还 ${formatDisplayMoney(loan.repaidMinor, loan.currency, hidden)}`}</Text>
                   <MoneyText amountMinor={loan.openMinor} currency={loan.currency} hidden={hidden} />
                   <TextInput
                     value={amounts[loan.entryId] ?? ""}
                     onChangeText={(value) => setAmounts((current) => ({ ...current, [loan.entryId]: value }))}
                     keyboardType="decimal-pad"
                     placeholder="分批还款金额"
-                    placeholderTextColor={color.inkSubtle}
-                    style={styles.input}
+                    placeholderTextColor={theme.inkSubtle}
+                    style={field}
                   />
                   <SecondaryButton
                     kind={kind}
@@ -121,7 +132,7 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
                     });
                   }}
                 >
-                  <Text style={styles.name}>{`${on ? "已选" : "未选"} · ${item.description}`}</Text>
+                  <Text style={[styles.name, { color: theme.ink }]}>{`${on ? "已选" : "未选"} · ${item.description}`}</Text>
                   <MoneyText amountMinor={item.amountMinor} currency={item.currency} hidden={hidden} />
                 </ListRow>
               );
@@ -130,11 +141,14 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
         )}
         {mode === "loans" ? (
           <View style={styles.pills}>
-            {choices.filter((item) => item.groupKind === "liquid" && item.includeInNetWorth).map((item) => (
-              <Pressable key={item.id} accessibilityRole="button" onPress={() => setCashId(item.id)} style={[styles.pill, cashId === item.id ? { backgroundColor: theme.wash } : null]}>
-                <Text style={styles.pillText}>{item.name}</Text>
-              </Pressable>
-            ))}
+            {choices.filter((item) => item.groupKind === "liquid" && item.includeInNetWorth).map((item) => {
+              const on = cashId === item.id;
+              return (
+                <Pressable key={item.id} accessibilityRole="button" onPress={() => setCashId(item.id)} style={[styles.pill, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}>
+                  <Text style={[styles.pillText, { color: on ? theme.onPrimary : theme.ink }]}>{item.name}</Text>
+                </Pressable>
+              );
+            })}
           </View>
         ) : (
           <PrimaryButton
@@ -154,15 +168,15 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
         )}
       </ScrollView>
       <FlowBottomSheet visible={badDebtId !== null} onClose={() => setBadDebtId(null)}>
-        <Text style={styles.title}>确认转坏账</Text>
-        <Text style={styles.muted}>未结部分转出净资产。原借出分录保留。</Text>
+        <Text style={[styles.title, { color: theme.ink }]}>确认转坏账</Text>
+        <Text style={{ color: theme.inkMuted }}>未结部分转出净资产。原借出分录保留。</Text>
         <TextInput
           value={badDebtText}
           onChangeText={setBadDebtText}
           keyboardType="decimal-pad"
           placeholder="坏账金额"
-          placeholderTextColor={color.inkSubtle}
-          style={styles.input}
+          placeholderTextColor={theme.inkSubtle}
+          style={field}
         />
         <PrimaryButton
           kind={kind}
@@ -195,16 +209,15 @@ function openAmountText(minor: number, currency: string): string {
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: color.canvas, flex: 1 },
-  content: { padding: 16, gap: 10 },
+  screen: { flex: 1 },
+  content: { padding: 12, gap: 10 },
   hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET },
-  title: { color: color.ink, fontSize: 22, fontWeight: typeRole.emphasis },
-  name: { color: color.ink, fontWeight: typeRole.emphasis },
-  muted: { color: color.inkMuted },
+  title: { fontSize: 22, fontWeight: typeRole.emphasis },
+  name: { fontWeight: typeRole.emphasis },
   warn: { color: color.danger },
   danger: { color: color.danger, fontWeight: typeRole.emphasis },
   pills: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  pill: { borderRadius: radius.pill, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
-  pillText: { color: color.ink, fontWeight: typeRole.emphasis },
-  input: { backgroundColor: color.canvas, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, marginVertical: 6, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
+  pill: { borderRadius: radius.pill, borderWidth: 1, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
+  pillText: { fontWeight: typeRole.emphasis },
+  input: { borderRadius: radius.thumb, borderWidth: 1, marginVertical: 6, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
 });

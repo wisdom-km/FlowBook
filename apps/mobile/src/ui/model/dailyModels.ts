@@ -17,6 +17,10 @@ export interface StreamRowModel {
   readonly baseCurrency: CurrencyCode;
   readonly rateE6: number;
   readonly rateLabel: string;
+  readonly flowSign: "expense" | "income" | "neutral";
+  readonly accountName: string;
+  readonly bankPresetCode: string | null;
+  readonly crossCurrency: boolean;
 }
 
 export interface StreamDayModel {

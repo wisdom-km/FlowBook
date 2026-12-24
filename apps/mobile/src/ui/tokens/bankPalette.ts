@@ -50,3 +50,47 @@ export function bankToneFor(code: string | null): BankTone | null {
 export function hasBankIcon(code: string): boolean {
   return Object.prototype.hasOwnProperty.call(BANK_PALETTE, code);
 }
+
+export const BANK_SHORT: Readonly<Record<string, string>> = {
+  icbc: "工行",
+  abc: "农行",
+  boc: "中行",
+  ccb: "建行",
+  bocom: "交行",
+  cmb: "招行",
+  spdb: "浦发",
+  citic: "中信",
+  cmbc: "民生",
+  cib: "兴业",
+  pab: "平安",
+  ceb: "光大",
+  cgb: "广发",
+  psbc: "邮储",
+  webank: "微众",
+  mybank: "网商",
+  "hsbc-hk": "汇丰",
+  "za-bank": "众安",
+  bochk: "中银",
+  "scb-hk": "渣打",
+  mox: "Mox",
+  "citi-hk": "花旗",
+  chase: "Chase",
+  bofa: "BoA",
+  amex: "Amex",
+  "capital-one": "C1",
+  "citi-us": "花旗",
+  mercury: "Merc",
+  wise: "Wise",
+  "wechat-balance": "微信",
+  "wechat-lqt": "零钱通",
+  alipay: "支",
+  yuebao: "余额宝",
+  cash: "现金",
+};
+
+export function bankShort(code: string | null): string {
+  if (code === null) {
+    return "户";
+  }
+  return BANK_SHORT[code] ?? "户";
+}

@@ -121,6 +121,7 @@ export async function savePreferenceStatus(host: UtilityHost, input: PreferenceI
   }
   const current = await readPreferences(device.fs, joinPath(device.filesRoot, "preferences.json"), { logger: host.deps.logger, requestId });
   await writePreferences(device.fs, joinPath(device.filesRoot, "preferences.json"), {
+    ...current,
     fontPreference: input.fontPreference,
     privacyHidden: input.privacyHidden,
     biometricLock: current.biometricLock === true,

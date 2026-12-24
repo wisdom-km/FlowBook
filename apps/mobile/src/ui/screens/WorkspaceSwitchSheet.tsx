@@ -5,7 +5,9 @@ import type { AppController, SwitchPreview } from "../../composition/appControll
 import { FlowBottomSheet } from "../components/FlowBottomSheet";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
 import type { ScreenFailure } from "../model/core5Models";
-import { ICON_STROKE, MIN_TOUCH_TARGET, color, radius, typeRole, workspaceTheme, type WorkspaceKind } from "../tokens/tokens";
+import { calendarPaint } from "../tokens/themes";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { ICON_STROKE, MIN_TOUCH_TARGET, color, radius, typeRole, type WorkspaceKind } from "../tokens/tokens";
 
 interface WorkspaceSwitchSheetProps {
   readonly controller: AppController;
@@ -15,6 +17,7 @@ interface WorkspaceSwitchSheetProps {
 }
 
 export function WorkspaceSwitchSheet(props: WorkspaceSwitchSheetProps) {
+  const theme = useAppTheme();
   const current = props.controller.currentWorkspace();
   const targets = props.controller.otherWorkspaces();
   const [targetId, setTargetId] = useState<string | null>(null);
@@ -37,21 +40,21 @@ export function WorkspaceSwitchSheet(props: WorkspaceSwitchSheetProps) {
   const ready = preview !== null && preview.ok ? preview : null;
   return (
     <FlowBottomSheet visible={props.visible} onClose={props.onClose}>
-      <Text style={styles.title}>确认切换账本</Text>
-      {current === null ? <Text style={styles.body}>还没有账本。</Text> : null}
+      <Text style={[styles.title, { color: theme.ink }]}>确认切换账本</Text>
+      {current === null ? <Text style={{ color: theme.ink }}>还没有账本。</Text> : null}
       {current !== null ? (
         <View style={styles.group}>
-          <Text style={styles.label}>当前账本</Text>
+          <Text style={[styles.label, { color: theme.inkMuted }]}>当前账本</Text>
           <BookCard kind={current.type} name={current.name} selected={false} onPress={() => undefined} />
         </View>
       ) : null}
-      {targets.length === 0 ? <Text style={styles.body}>还没有另一个账本。</Text> : null}
-      {targets.length > 0 ? <Text style={styles.label}>目标账本</Text> : null}
+      {targets.length === 0 ? <Text style={{ color: theme.ink }}>还没有另一个账本。</Text> : null}
+      {targets.length > 0 ? <Text style={[styles.label, { color: theme.inkMuted }]}>目标账本</Text> : null}
       {targets.map((target) => (
         <BookCard key={target.id} kind={target.type} name={target.name} selected={target.id === targetId} onPress={() => setTargetId(target.id)} />
       ))}
       {preview !== null && !preview.ok ? <Text selectable style={styles.warn}>{`${preview.message} ${preview.requestId}`}</Text> : null}
-      {ready !== null ? <Text style={styles.note}>{ready.note}</Text> : null}
+      {ready !== null ? <Text style={{ color: theme.inkMuted }}>{ready.note}</Text> : null}
       <View style={styles.actions}>
         <PrimaryButton
           kind={ready?.targetKind ?? current?.type ?? "personal"}
@@ -70,41 +73,38 @@ export function WorkspaceSwitchSheet(props: WorkspaceSwitchSheetProps) {
 }
 
 function BookCard(props: { readonly kind: WorkspaceKind; readonly name: string; readonly selected: boolean; readonly onPress: () => void }) {
-  const theme = workspaceTheme(props.kind);
+  const theme = useAppTheme();
+  const on = props.selected;
   return (
     <Pressable
       accessibilityRole="button"
       onPress={props.onPress}
-      style={[styles.card, props.selected ? { borderColor: theme.primary, backgroundColor: theme.wash } : null]}
+      style={[styles.card, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}
     >
       <View style={[styles.icon, { backgroundColor: theme.wash }]}>
         {props.kind === "company"
           ? <Building2 color={theme.primary} size={18} strokeWidth={ICON_STROKE} />
           : <User color={theme.primary} size={18} strokeWidth={ICON_STROKE} />}
       </View>
-      <Text style={styles.name}>{props.name}</Text>
-      {theme.goldBg !== null && theme.goldInk !== null ? (
-        <View style={[styles.gold, { backgroundColor: theme.goldBg }]}>
-          <Text style={[styles.goldText, { color: theme.goldInk }]}>公司</Text>
+      <Text style={[styles.name, { color: on ? theme.onPrimary : theme.ink }]}>{props.name}</Text>
+      {props.kind === "company" ? (
+        <View style={[styles.gold, { backgroundColor: calendarPaint.companyGoldBg }]}>
+          <Text style={[styles.goldText, { color: calendarPaint.companyGoldInk }]}>公司</Text>
         </View>
       ) : null}
       <View style={styles.spacer} />
-      {props.selected ? <Check color={theme.primary} size={18} strokeWidth={ICON_STROKE} /> : null}
+      {on ? <Check color={theme.onPrimary} size={18} strokeWidth={ICON_STROKE} /> : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  title: { color: color.ink, fontSize: 18, fontWeight: typeRole.emphasis },
-  label: { color: color.inkMuted, marginTop: 8 },
-  body: { color: color.ink },
-  note: { color: color.inkMuted },
+  title: { fontSize: 18, fontWeight: typeRole.emphasis },
+  label: { marginTop: 8 },
   warn: { color: color.danger },
   group: { gap: 8 },
   card: {
     alignItems: "center",
-    backgroundColor: color.surface,
-    borderColor: color.border,
     borderRadius: radius.button,
     borderWidth: 1,
     flexDirection: "row",
@@ -115,7 +115,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   icon: { alignItems: "center", borderRadius: radius.thumb, height: 32, justifyContent: "center", width: 32 },
-  name: { color: color.ink, fontWeight: typeRole.emphasis },
+  name: { fontWeight: typeRole.emphasis },
   gold: { borderRadius: radius.thumb, paddingHorizontal: 6, paddingVertical: 2 },
   goldText: { fontSize: 11, fontWeight: typeRole.emphasis },
   spacer: { flex: 1 },

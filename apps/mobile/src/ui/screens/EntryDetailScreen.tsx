@@ -9,7 +9,9 @@ import { MoneyText } from "../components/MoneyText";
 import { ScreenNotice } from "../components/ScreenNotice";
 import type { EntryDetailModel } from "../model/dailyModels";
 import type { ScreenFailure } from "../model/core5Models";
-import { MIN_TOUCH_TARGET, color, moneyLabel, radius, typeRole } from "../tokens/tokens";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { formatDisplayMoney } from "../tokens/moneyFormat";
+import { MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 
 interface EntryDetailScreenProps {
   readonly controller: AppController;
@@ -19,6 +21,7 @@ interface EntryDetailScreenProps {
 }
 
 export function EntryDetailScreen(props: EntryDetailScreenProps) {
+  const theme = useAppTheme();
   const kind = props.controller.currentWorkspace()?.type ?? "personal";
   const [model, setModel] = useState<EntryDetailModel | ScreenFailure | null>(null);
   const [description, setDescription] = useState("");
@@ -39,33 +42,42 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
     reload();
   }, [props.controller, props.entryId]);
   if (model === null) {
-    return <ScreenNotice title="正在读取账单" />;
+    return (
+      <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
+        <ScreenNotice title="正在读取账单" />
+      </View>
+    );
   }
   if (!model.ok) {
-    return <ScreenNotice title="账单没有打开" detail={model.message} requestId={model.requestId} />;
+    return (
+      <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
+        <ScreenNotice title="账单没有打开" detail={model.message} requestId={model.requestId} />
+      </View>
+    );
   }
   const blocked = model.locked || model.voided;
   const blockReason = model.voided ? "这笔记账已经冲销，不能再改。" : model.locked ? "已封账分录禁止修改。" : null;
+  const field = [styles.input, { backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }];
   return (
-    <KeyboardSafeView style={styles.screen}>
+    <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>{model.description}</Text>
+        <Text style={[styles.title, { color: theme.ink }]}>{model.description}</Text>
         <MoneyText amountMinor={model.amountMinor} currency={model.currency} hidden={hidden} size="section" />
-        <Text style={styles.muted}>{`${model.currency} · 锁定汇率 ${model.rateLabel}`}</Text>
-        <Text style={styles.muted}>{`入账 ${model.txDate} · 账期 ${model.accrualPeriod}`}</Text>
-        <Text style={styles.muted}>{model.voided ? "状态：已冲销" : model.locked ? "状态：已封账" : "状态：可纠偏"}</Text>
+        <Text style={{ color: theme.inkMuted }}>{`${model.currency} · 锁定汇率 ${model.rateLabel}`}</Text>
+        <Text style={{ color: theme.inkMuted }}>{`入账 ${model.txDate} · 账期 ${model.accrualPeriod}`}</Text>
+        <Text style={{ color: theme.inkMuted }}>{model.voided ? "状态：已冲销" : model.locked ? "状态：已封账" : "状态：可纠偏"}</Text>
         <GroupedCard>
           {model.lines.map((line, index) => (
             <ListRow key={`${line.accountName}-${line.direction}-${index}`} last={index === model.lines.length - 1}>
-              <Text style={styles.name}>{`${line.direction === "debit" ? "借" : "贷"} ${line.accountName}`}</Text>
-              <Text style={styles.muted}>{`${moneyLabel(line.amountMinor, line.currency, hidden)} · 汇率 ${line.rateLabel}`}</Text>
+              <Text style={[styles.name, { color: theme.ink }]}>{`${line.direction === "debit" ? "借" : "贷"} ${line.accountName}`}</Text>
+              <Text style={{ color: theme.inkMuted }}>{`${formatDisplayMoney(line.amountMinor, line.currency, hidden)} · 汇率 ${line.rateLabel}`}</Text>
             </ListRow>
           ))}
         </GroupedCard>
-        <Text style={styles.label}>描述</Text>
-        <TextInput value={description} onChangeText={setDescription} editable={!blocked} style={styles.input} />
-        <Text style={styles.label}>分类</Text>
-        <TextInput value={categoryId} onChangeText={setCategoryId} editable={!blocked} placeholder="分类编号" placeholderTextColor={color.inkSubtle} style={styles.input} />
+        <Text style={[styles.label, { color: theme.ink }]}>描述</Text>
+        <TextInput value={description} onChangeText={setDescription} editable={!blocked} placeholderTextColor={theme.inkSubtle} style={field} />
+        <Text style={[styles.label, { color: theme.ink }]}>分类</Text>
+        <TextInput value={categoryId} onChangeText={setCategoryId} editable={!blocked} placeholder="分类编号" placeholderTextColor={theme.inkSubtle} style={field} />
         {blockReason !== null ? <Text style={styles.warn}>{blockReason}</Text> : null}
         {notice !== null ? <Text selectable style={styles.warn}>{notice}</Text> : null}
         <PrimaryButton
@@ -98,8 +110,8 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
             }
           }}
         />
-        <Text style={styles.label}>发起退款 / AA 冲抵</Text>
-        <TextInput value={refundText} onChangeText={setRefundText} editable={!blocked} keyboardType="decimal-pad" placeholder="退款金额" placeholderTextColor={color.inkSubtle} style={styles.input} />
+        <Text style={[styles.label, { color: theme.ink }]}>发起退款 / AA 冲抵</Text>
+        <TextInput value={refundText} onChangeText={setRefundText} editable={!blocked} keyboardType="decimal-pad" placeholder="退款金额" placeholderTextColor={theme.inkSubtle} style={field} />
         <SecondaryButton
           kind={kind}
           label="确认退款"
@@ -114,13 +126,13 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
           }}
         />
         <Pressable accessibilityRole="button" disabled={blocked} onPress={() => setConfirmVoid(true)} style={styles.hit}>
-          <Text style={[styles.voidText, blocked ? styles.voidOff : null]}>红字冲销</Text>
+          <Text style={[styles.voidText, blocked ? { color: theme.inkSubtle } : null]}>红字冲销</Text>
         </Pressable>
         {model.lines.length === 0 ? <ScreenNotice title="这笔记账没有分录行" /> : null}
       </ScrollView>
       <FlowBottomSheet visible={confirmVoid} onClose={() => setConfirmVoid(false)}>
-        <Text style={styles.title}>确认红字冲销</Text>
-        <Text style={styles.muted}>只记一笔相反分录，原账保留。已经冲销或封账的不能再冲。</Text>
+        <Text style={[styles.title, { color: theme.ink }]}>确认红字冲销</Text>
+        <Text style={{ color: theme.inkMuted }}>只记一笔相反分录，原账保留。已经冲销或封账的不能再冲。</Text>
         <PrimaryButton
           kind={kind}
           label="确认冲销"
@@ -140,15 +152,13 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: color.canvas, flex: 1 },
-  content: { padding: 16, gap: 8 },
+  screen: { flex: 1 },
+  content: { padding: 12, gap: 8 },
   hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET },
-  title: { color: color.ink, fontSize: 20, fontWeight: typeRole.emphasis },
-  label: { color: color.ink, fontWeight: typeRole.emphasis, marginTop: 8 },
-  muted: { color: color.inkMuted },
-  name: { color: color.ink, fontWeight: typeRole.emphasis },
-  input: { backgroundColor: color.canvas, borderColor: color.border, borderRadius: radius.thumb, borderWidth: 1, color: color.ink, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
+  title: { fontSize: 20, fontWeight: typeRole.emphasis },
+  label: { fontWeight: typeRole.emphasis, marginTop: 8 },
+  name: { fontWeight: typeRole.emphasis },
+  input: { borderRadius: radius.thumb, borderWidth: 1, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
   warn: { color: color.danger },
   voidText: { color: color.danger, fontWeight: typeRole.emphasis },
-  voidOff: { color: color.inkSubtle },
 });

@@ -4,7 +4,8 @@ import type { AppController } from "../../composition/appController";
 import { shouldRelockOnForeground } from "./biometricRelock";
 import { PrimaryButton } from "../components/FlowButtons";
 import { ScreenNotice } from "../components/ScreenNotice";
-import { color, typeRole } from "../tokens/tokens";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { typeRole } from "../tokens/tokens";
 
 interface BiometricGateProps {
   readonly controller: AppController;
@@ -14,6 +15,7 @@ interface BiometricGateProps {
 type Phase = "checking" | "open" | "locked" | "notice";
 
 export function BiometricGate(props: BiometricGateProps) {
+  const theme = useAppTheme();
   const [phase, setPhase] = useState<Phase>("checking");
   const [detail, setDetail] = useState("请验证指纹或面容后再查看账本。");
   const [requestId, setRequestId] = useState<string | undefined>(undefined);
@@ -59,13 +61,13 @@ export function BiometricGate(props: BiometricGateProps) {
     };
   }, [props.controller]);
   if (phase === "checking") {
-    return <View style={styles.fill}><ActivityIndicator color={color.ink} /></View>;
+    return <View style={[styles.fill, { backgroundColor: theme.canvas }]}><ActivityIndicator color={theme.ink} /></View>;
   }
   if (phase === "locked") {
     return (
-      <View style={styles.fill}>
-        <Text style={styles.title}>账本已锁定</Text>
-        <Text style={styles.muted}>{detail}</Text>
+      <View style={[styles.fill, { backgroundColor: theme.canvas }]}>
+        <Text style={[styles.title, { color: theme.ink }]}>账本已锁定</Text>
+        <Text style={[styles.muted, { color: theme.inkMuted }]}>{detail}</Text>
         <PrimaryButton
           kind="personal"
           label="验证并打开"
@@ -86,7 +88,7 @@ export function BiometricGate(props: BiometricGateProps) {
     );
   }
   return (
-    <View style={styles.fill}>
+    <View style={[styles.fill, { backgroundColor: theme.canvas }]}>
       {phase === "notice" ? <ScreenNotice title="生物识别不可用" detail={detail} /> : null}
       {props.children}
     </View>
@@ -94,7 +96,7 @@ export function BiometricGate(props: BiometricGateProps) {
 }
 
 const styles = StyleSheet.create({
-  fill: { backgroundColor: color.canvas, flex: 1, justifyContent: "center", padding: 16 },
-  title: { color: color.ink, fontSize: 22, fontWeight: typeRole.emphasis, textAlign: "center" },
-  muted: { color: color.inkMuted, marginVertical: 12, textAlign: "center" },
+  fill: { flex: 1, justifyContent: "center", padding: 12 },
+  title: { fontSize: 22, fontWeight: typeRole.emphasis, textAlign: "center" },
+  muted: { marginVertical: 12, textAlign: "center" },
 });

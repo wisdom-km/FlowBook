@@ -5,6 +5,7 @@ import {
   type JournalLine,
 } from "@flowbook/core";
 import type { AppLedger } from "./appLedger";
+import { isTransitionAccount } from "./manualEntryChoices";
 import type { ScreenFailure } from "../ui/model/core5Models";
 import type { EntryBadge, EntryDetailModel, StreamFilter, StreamModel, StreamRowModel } from "../ui/model/dailyModels";
 
@@ -83,6 +84,16 @@ function headline(lines: readonly JournalLine[]): JournalLine | null {
   return lines.find((line) => line.direction === "credit") ?? lines[0] ?? null;
 }
 
+function flowSign(entry: JournalEntry): StreamRowModel["flowSign"] {
+  if (entry.entryKind === "refund" || entry.categoryKind === "income") {
+    return "income";
+  }
+  if (entry.entryKind === "standard" && entry.categoryKind === "expense") {
+    return "expense";
+  }
+  return "neutral";
+}
+
 export function searchLedger(
   store: AppLedger,
   actor: ActorContext,
@@ -96,6 +107,11 @@ export function searchLedger(
   if (!entries.ok) {
     return fail(requestId, entries.error.message);
   }
+  const accounts = store.listAccounts(actor, workspaceId);
+  if (!accounts.ok) {
+    return fail(requestId, accounts.error.message);
+  }
+  const byId = new Map(accounts.value.map((account) => [account.id, account]));
   const needle = query.trim().toLowerCase();
   const rows: StreamRowModel[] = [];
   for (const entry of entries.value) {
@@ -109,10 +125,16 @@ export function searchLedger(
     if (!lines.ok) {
       return fail(requestId, lines.error.message);
     }
-    const line = headline(lines.value);
+    const real = lines.value.find((item) => {
+      const account = byId.get(item.accountId);
+      return account !== undefined && !(isTransitionAccount(account.name) && !account.includeInNetWorth);
+    });
+    const line = real ?? headline(lines.value);
     if (line === null) {
       continue;
     }
+    const account = byId.get(line.accountId);
+    const profile = store.readAccountProfile(actor, line.accountId);
     rows.push({
       entryId: entry.id,
       date: entry.txDate,
@@ -125,6 +147,10 @@ export function searchLedger(
       baseCurrency: base,
       rateE6: line.exchangeRateE6,
       rateLabel: rateLabel(line.exchangeRateE6),
+      flowSign: flowSign(entry),
+      accountName: account?.name ?? "",
+      bankPresetCode: profile.ok ? profile.value.bankPresetCode : null,
+      crossCurrency: line.currency !== base,
     });
   }
   rows.sort((left, right) => (left.date < right.date ? 1 : left.date > right.date ? -1 : left.entryId < right.entryId ? 1 : -1));

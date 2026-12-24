@@ -1,6 +1,7 @@
 import type { Workspace } from "@flowbook/core";
 import type { InvoiceConfirmInput, PostOutcome } from "./invoicePost";
 import type { AppControllerDeps } from "./appControllerTypes";
+import type { ChatSelection } from "./chatHistory";
 import { bindUtility } from "./utilityBind";
 
 export function wireUtility(input: {
@@ -13,6 +14,8 @@ export function wireUtility(input: {
   forgetCard(workspaceId: string, cardId: string): void;
   confirmCard(input: InvoiceConfirmInput): PostOutcome;
   setPrivacy(value: boolean): void;
+  replaceThread(workspaceId: string, turns: readonly { readonly role: string; readonly text: string }[]): void;
+  readonly chats: ChatSelection;
 }) {
   let database = input.deps.device?.db ?? null;
   return bindUtility({
@@ -35,5 +38,6 @@ export function wireUtility(input: {
       Object.assign(input.deps, { gateway });
     },
     setPrivacy: input.setPrivacy,
-  });
+    replaceThread: input.replaceThread,
+  }, input.chats);
 }

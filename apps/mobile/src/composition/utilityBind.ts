@@ -36,9 +36,11 @@ import {
   savePreferenceStatus,
   testModelConnection as probeModelConnection,
 } from "./settingsOps";
+import { readAppearance, saveAppearance, type AppearancePatch } from "./appearanceOps";
+import { createChatSession, deleteChatSession, listChatSessions, selectChatSession, togglePinChatSession, type ChatSelection } from "./chatHistory";
 import type { UtilityHost } from "./utilityHost";
 
-export function bindUtility(host: UtilityHost) {
+export function bindUtility(host: UtilityHost, chats: ChatSelection) {
   const staged: StagedFiles = { importBytes: null };
   let backupBytes: Uint8Array | null = null;
   let claimBytes: Uint8Array | null = null;
@@ -171,6 +173,76 @@ export function bindUtility(host: UtilityHost) {
     },
     shareLogFile() {
       return shareLogFile(host);
+    },
+    readAppearance() {
+      return readAppearance(host);
+    },
+    saveAppearance(patch: AppearancePatch) {
+      return saveAppearance(host, patch);
+    },
+    listChatSessions(query = "") {
+      const workspace = host.current();
+      const device = host.deps.device;
+      if (workspace === null || device === undefined) {
+        return Promise.resolve({ ok: true as const, selectedId: null, pinned: [], recent: [] });
+      }
+      return listChatSessions(device.fs, device.filesRoot, workspace.id, query, { logger: host.deps.logger, requestId: host.deps.requestId() }, chats);
+    },
+    createChatSession() {
+      const workspace = host.current();
+      const device = host.deps.device;
+      const requestId = host.deps.requestId();
+      if (workspace === null || device === undefined) {
+        return Promise.resolve({ ok: false as const, requestId, message: "还没有账本。" });
+      }
+      return createChatSession(device.fs, device.filesRoot, workspace.id, host.deps.entryId(), host.deps.now(), {
+        logger: host.deps.logger,
+        requestId,
+      }, chats).then((created) => {
+        host.replaceThread(workspace.id, []);
+        return created;
+      });
+    },
+    selectChatSession(id: string) {
+      const workspace = host.current();
+      const device = host.deps.device;
+      const requestId = host.deps.requestId();
+      if (workspace === null || device === undefined) {
+        return Promise.resolve({ ok: false as const, requestId, message: "还没有账本。" });
+      }
+      return selectChatSession(device.fs, device.filesRoot, workspace.id, id, { logger: host.deps.logger, requestId }, chats).then((found) => {
+        if ("turns" in found) {
+          host.replaceThread(workspace.id, found.turns);
+        }
+        return found;
+      });
+    },
+    togglePinChatSession(id: string) {
+      const workspace = host.current();
+      const device = host.deps.device;
+      const requestId = host.deps.requestId();
+      if (workspace === null || device === undefined) {
+        return Promise.resolve({ ok: false as const, requestId, message: "还没有账本。" });
+      }
+      return togglePinChatSession(device.fs, device.filesRoot, workspace.id, id, host.deps.now(), {
+        logger: host.deps.logger,
+        requestId,
+      });
+    },
+    deleteChatSession(id: string) {
+      const workspace = host.current();
+      const device = host.deps.device;
+      const requestId = host.deps.requestId();
+      if (workspace === null || device === undefined) {
+        return Promise.resolve({ ok: false as const, requestId, message: "还没有账本。" });
+      }
+      const selected = chats.get(workspace.id) === id;
+      return deleteChatSession(device.fs, device.filesRoot, workspace.id, id, { logger: host.deps.logger, requestId }, chats).then((result) => {
+        if (result.ok === true && selected) {
+          host.replaceThread(workspace.id, []);
+        }
+        return result;
+      });
     },
   };
 }

@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { MIN_TOUCH_TARGET, color, radius } from "../tokens/tokens";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { MIN_TOUCH_TARGET, radius } from "../tokens/tokens";
 
 export function GroupedCard(props: { readonly children: ReactNode }) {
-  return <View style={styles.card}>{props.children}</View>;
+  const theme = useAppTheme();
+  return <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>{props.children}</View>;
 }
 
 interface ListRowProps {
@@ -13,7 +15,8 @@ interface ListRowProps {
 }
 
 export function ListRow(props: ListRowProps) {
-  const row = <View style={[styles.row, props.last ? null : styles.divider]}>{props.children}</View>;
+  const theme = useAppTheme();
+  const row = <View style={[styles.row, props.last ? null : [styles.divider, { borderBottomColor: theme.border }]]}>{props.children}</View>;
   if (!props.onPress) {
     return row;
   }
@@ -26,8 +29,6 @@ export function ListRow(props: ListRowProps) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: color.surface,
-    borderColor: color.border,
     borderRadius: radius.card,
     borderWidth: 1,
     overflow: "hidden",
@@ -42,7 +43,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   divider: {
-    borderBottomColor: color.border,
     borderBottomWidth: 1,
   },
 });

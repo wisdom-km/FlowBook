@@ -1,5 +1,6 @@
 import { StyleSheet, Text, TextInput, View } from "react-native";
-import { MIN_TOUCH_TARGET, color, radius } from "../tokens/tokens";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { MIN_TOUCH_TARGET, radius } from "../tokens/tokens";
 
 interface FlowTextFieldProps {
   readonly label?: string;
@@ -12,33 +13,31 @@ interface FlowTextFieldProps {
 }
 
 export function FlowTextField(props: FlowTextFieldProps) {
+  const theme = useAppTheme();
   return (
     <View>
-      {props.label !== undefined ? <Text style={styles.label}>{props.label}</Text> : null}
+      {props.label !== undefined ? <Text style={[styles.label, { color: theme.inkMuted }]}>{props.label}</Text> : null}
       <TextInput
         value={props.value}
         onChangeText={props.onChangeText}
         placeholder={props.placeholder}
-        placeholderTextColor={color.inkSubtle}
+        placeholderTextColor={theme.inkSubtle}
         secureTextEntry={props.secure === true}
         autoCapitalize="none"
         autoCorrect={false}
         multiline={props.multiline === true}
         keyboardType={props.keyboardType ?? "default"}
-        style={styles.input}
+        style={[styles.input, { backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }]}
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  label: { color: color.inkMuted, marginBottom: 4 },
+  label: { marginBottom: 4 },
   input: {
-    backgroundColor: color.canvas,
-    borderColor: color.border,
     borderRadius: radius.thumb,
     borderWidth: 1,
-    color: color.ink,
     minHeight: MIN_TOUCH_TARGET,
     paddingHorizontal: 12,
     paddingVertical: 8,

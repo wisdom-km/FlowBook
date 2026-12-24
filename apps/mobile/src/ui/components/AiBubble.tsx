@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { FormatBlock } from "@flowbook/core";
-import { MIN_TOUCH_TARGET, color, radius, typeRole, workspaceTheme, type WorkspaceKind } from "../tokens/tokens";
+import { useAppTheme } from "../tokens/ThemeContext";
+import { MIN_TOUCH_TARGET, color, radius, typeRole, type WorkspaceKind } from "../tokens/tokens";
 
 interface DraftChip {
   readonly id: string;
@@ -22,9 +23,10 @@ interface AiBubbleProps {
 }
 
 function RichLine(props: { readonly text: string; readonly bold?: boolean }) {
+  const theme = useAppTheme();
   const parts = props.text.split("**");
   return (
-    <Text style={[styles.body, props.bold ? styles.bold : null]}>
+    <Text style={[styles.body, { color: theme.ink }, props.bold ? styles.bold : null]}>
       {parts.map((part, index) =>
         index % 2 === 1 ? (
           <Text key={`${index}-${part}`} style={styles.bold}>
@@ -39,6 +41,7 @@ function RichLine(props: { readonly text: string; readonly bold?: boolean }) {
 }
 
 export function ReplyBlocks(props: { readonly blocks: readonly FormatBlock[] }) {
+  const theme = useAppTheme();
   return (
     <View style={styles.blocks}>
       {props.blocks.map((block, index) => {
@@ -47,7 +50,7 @@ export function ReplyBlocks(props: { readonly blocks: readonly FormatBlock[] }) 
         }
         if (block.kind === "heading") {
           return (
-            <Text key={`h-${index}`} style={styles.heading}>
+            <Text key={`h-${index}`} style={[styles.heading, { color: theme.ink }]}>
               {block.text}
             </Text>
           );
@@ -77,7 +80,7 @@ export function ReplyBlocks(props: { readonly blocks: readonly FormatBlock[] }) 
             </View>
           );
         }
-        return <View key={`d-${index}`} style={styles.divider} />;
+        return <View key={`d-${index}`} style={[styles.divider, { backgroundColor: theme.border }]} />;
       })}
     </View>
   );
@@ -86,27 +89,30 @@ export function ReplyBlocks(props: { readonly blocks: readonly FormatBlock[] }) 
 export function AiBubble(props: AiBubbleProps) {
   const [openThinking, setOpenThinking] = useState(false);
   const [openCards, setOpenCards] = useState(false);
-  const theme = workspaceTheme(props.kind);
+  const theme = useAppTheme();
   const user = props.role === "user";
   const visible = openCards ? props.cards : props.cards.slice(0, props.hiddenCount > 0 ? 4 : props.cards.length);
+  const bubbleTone = user
+    ? { backgroundColor: theme.wash, borderColor: theme.border, borderWidth: 1 }
+    : { backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1 };
   return (
-    <View style={[styles.bubble, user ? { backgroundColor: theme.wash } : styles.assistant]}>
+    <View style={[styles.bubble, bubbleTone]}>
       {props.thinking !== null && props.thinking.length > 0 ? (
         <Pressable accessibilityRole="button" onPress={() => setOpenThinking((value) => !value)} style={styles.hit}>
-          <Text style={styles.thinkingTitle}>{openThinking ? "收起思考" : "展开思考"}</Text>
-          {openThinking ? <Text style={styles.thinking}>{props.thinking}</Text> : null}
+          <Text style={[styles.thinkingTitle, { color: theme.inkMuted }]}>{openThinking ? "收起思考" : "展开思考"}</Text>
+          {openThinking ? <Text style={[styles.thinking, { color: theme.inkMuted }]}>{props.thinking}</Text> : null}
         </Pressable>
       ) : null}
-      {user ? <Text style={styles.body}>{props.text}</Text> : <ReplyBlocks blocks={props.blocks} />}
+      {user ? <Text style={[styles.body, { color: theme.ink }]}>{props.text}</Text> : <ReplyBlocks blocks={props.blocks} />}
       {props.alert !== null ? (
         <View style={styles.alert}>
           <Text style={styles.alertText}>{props.alert}</Text>
         </View>
       ) : null}
       {visible.map((card) => (
-        <Pressable key={card.id} accessibilityRole="button" onPress={() => props.onPressCard(card.id)} style={styles.card}>
-          <Text style={styles.cardTitle}>{card.title}</Text>
-          <Text style={styles.cardAmount}>{card.amountLabel}</Text>
+        <Pressable key={card.id} accessibilityRole="button" onPress={() => props.onPressCard(card.id)} style={[styles.card, { borderColor: theme.border }]}>
+          <Text style={[styles.cardTitle, { color: theme.ink }]}>{card.title}</Text>
+          <Text style={[styles.cardAmount, { color: theme.inkMuted }]}>{card.amountLabel}</Text>
         </Pressable>
       ))}
       {props.hiddenCount > 0 ? (
@@ -126,22 +132,14 @@ const styles = StyleSheet.create({
     marginVertical: 6,
     padding: 12,
   },
-  assistant: {
-    backgroundColor: color.surface,
-    borderColor: color.border,
-    borderWidth: 1,
-  },
   blocks: {
     gap: 6,
   },
-  body: {
-    color: color.ink,
-  },
+  body: {},
   bold: {
     fontWeight: typeRole.emphasis,
   },
   heading: {
-    color: color.ink,
     fontWeight: typeRole.emphasis,
   },
   callout: {
@@ -154,7 +152,6 @@ const styles = StyleSheet.create({
     fontWeight: typeRole.emphasis,
   },
   divider: {
-    backgroundColor: color.border,
     height: 1,
   },
   alert: {
@@ -168,7 +165,6 @@ const styles = StyleSheet.create({
     fontWeight: typeRole.emphasis,
   },
   card: {
-    borderColor: color.border,
     borderRadius: radius.card,
     borderWidth: 1,
     marginTop: 8,
@@ -176,22 +172,17 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   cardTitle: {
-    color: color.ink,
     fontWeight: typeRole.emphasis,
   },
-  cardAmount: {
-    color: color.inkMuted,
-  },
+  cardAmount: {},
   hit: {
     minHeight: MIN_TOUCH_TARGET,
     justifyContent: "center",
   },
   thinkingTitle: {
-    color: color.inkMuted,
     fontWeight: typeRole.emphasis,
   },
   thinking: {
-    color: color.inkMuted,
     marginTop: 4,
   },
   fold: {

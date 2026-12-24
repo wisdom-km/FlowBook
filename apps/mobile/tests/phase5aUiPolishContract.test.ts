@@ -19,10 +19,9 @@ import type { AppControllerDeps } from "../src/composition/appControllerTypes";
 import { formatModelProbe, testModelConnection } from "../src/composition/settingsOps";
 import { fundingChoices, transitionAccountId } from "../src/composition/manualEntryChoices";
 import type { UtilityHost } from "../src/composition/utilityHost";
-import { hasBankMark } from "../src/ui/icons/bankMarks";
 import { decideHardwareBack, type BackNavState } from "../src/ui/screens/backNavigation";
 import { shouldRelockOnForeground } from "../src/ui/screens/biometricRelock";
-import { hasBankIcon } from "../src/ui/tokens/bankPalette";
+import { bankShort, hasBankIcon } from "../src/ui/tokens/bankPalette";
 
 const SENTINEL = "sk-phase5a-sentinel-key";
 const ACTOR: ActorContext = { userId: "user-1", role: "owner", authorizedWorkspaceIds: ["ws-p"] };
@@ -124,6 +123,7 @@ function probeHost(input: {
     adoptStore: () => undefined,
     adoptGateway: () => undefined,
     setPrivacy: () => undefined,
+    replaceThread: () => undefined,
   };
 }
 
@@ -315,7 +315,8 @@ describe("phase 5A device polish", () => {
     expect(BANK_PRESETS).toHaveLength(34);
     for (const preset of BANK_PRESETS) {
       expect(hasBankIcon(preset.code)).toBe(true);
-      expect(hasBankMark(preset.code)).toBe(true);
+      expect(bankShort(preset.code).length).toBeGreaterThan(0);
+      expect(bankShort(preset.code)).not.toBe("户");
     }
     expect(shouldRelockOnForeground("background", "active")).toBe(true);
     expect(shouldRelockOnForeground("inactive", "active")).toBe(false);

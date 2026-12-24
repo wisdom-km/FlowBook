@@ -40,6 +40,7 @@ async function writeLock(host: UtilityHost, enabled: boolean): Promise<void> {
   const current = await readPreferences(device.fs, file, { logger: host.deps.logger, requestId: host.deps.requestId() });
   const font = current.fontPreference === "noto_sans_sc" ? "noto_sans_sc" : "system_inter";
   await writePreferences(device.fs, file, {
+    ...current,
     fontPreference: font,
     privacyHidden: current.privacyHidden === true,
     biometricLock: enabled,
