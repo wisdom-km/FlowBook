@@ -36,9 +36,9 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
   const [description, setDescription] = useState("");
   const [amountText, setAmountText] = useState("");
   const [settledText, setSettledText] = useState("");
-  const [txDate, setTxDate] = useState("");
-  const [paymentAccountId, setPaymentAccountId] = useState(choices[0]?.id ?? "");
-  const [otherAccountId, setOtherAccountId] = useState(choices[1]?.id ?? choices[0]?.id ?? "");
+  const [txDate, setTxDate] = useState(todayText());
+  const [paymentAccountId, setPaymentAccountId] = useState(preferredPayment(choices));
+  const [otherAccountId, setOtherAccountId] = useState(preferredOther(choices, preferredPayment(choices)));
   const [rateText, setRateText] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const payment = choices.find((item) => item.id === paymentAccountId);
@@ -128,6 +128,23 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
       />
     </ScrollView>
   );
+}
+
+function todayText(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function preferredPayment(choices: ReturnType<AppController["accountChoices"]>): string {
+  return choices.find((item) => item.groupKind === "liquid" && item.includeInNetWorth)?.id ?? choices[0]?.id ?? "";
+}
+
+function preferredOther(choices: ReturnType<AppController["accountChoices"]>, paymentId: string): string {
+  return choices.find((item) => !item.includeInNetWorth && item.id !== paymentId)?.id
+    ?? choices.find((item) => item.id !== paymentId)?.id
+    ?? "";
 }
 
 function AccountPicks(props: {

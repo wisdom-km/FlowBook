@@ -1,6 +1,5 @@
 import {
   addMinor,
-  nativeBalance,
   postBadDebt,
   postRepayment,
   settleLinks,
@@ -13,7 +12,7 @@ import {
 } from "@flowbook/core";
 import type { AppLedger } from "./appLedger";
 import { commandOf } from "./controllerSupport";
-import { notPosted, type PostOutcome } from "./invoicePost";
+import { notPosted, postedOutcome, type PostOutcome } from "./invoicePost";
 import type { AdvanceRowModel, LendingBoardModel, LoanRowModel } from "../ui/model/dailyModels";
 import type { ScreenFailure } from "../ui/model/core5Models";
 
@@ -31,21 +30,6 @@ function fail(requestId: string, message: string): ScreenFailure {
   return { ok: false, requestId, message };
 }
 
-function done(requestId: string, message: string): PostOutcome {
-  return {
-    ok: true,
-    posted: true,
-    requestId,
-    reasonCode: null,
-    message,
-    netWorthMinor: null,
-    liquidMinor: null,
-    valuationMinor: null,
-    receivableMinor: null,
-    liabilityMinor: null,
-  };
-}
-
 function settledOf(store: AppLedger, actor: ActorContext, workspaceId: string, entryId: string): number | ScreenFailure {
   const links = store.listSettlementLinks(actor, workspaceId);
   if (!links.ok) {
@@ -60,40 +44,36 @@ function settledOf(store: AppLedger, actor: ActorContext, workspaceId: string, e
   return total;
 }
 
-export function readLendingBoard(env: LendEnv): LendingBoardModel | ScreenFailure {
-  const personal = env.workspaces.find((item) => item.type === "personal" && item.archivedAt === null);
-  const company = env.workspaces.find((item) => item.type === "company" && item.archivedAt === null);
-  const home = personal ?? company;
-  if (home === undefined) {
-    return fail(env.requestId, "还没有账本。");
+export function readLendingBoard(env: LendEnv, workspace: Workspace): LendingBoardModel | ScreenFailure {
+  const entries = env.store.listEntries(env.actor, workspace.id);
+  if (!entries.ok) {
+    return fail(env.requestId, entries.error.message);
   }
+  const accounts = env.store.listAccounts(env.actor, workspace.id);
+  if (!accounts.ok) {
+    return fail(env.requestId, accounts.error.message);
+  }
+  const byId = new Map(accounts.value.map((account) => [account.id, account]));
   const loans: LoanRowModel[] = [];
-  for (const workspace of env.workspaces) {
-    const entries = env.store.listEntries(env.actor, workspace.id);
-    if (!entries.ok) {
-      return fail(env.requestId, entries.error.message);
+  for (const entry of entries.value) {
+    if (entry.workspaceId !== workspace.id) {
+      continue;
     }
-    const accounts = env.store.listAccounts(env.actor, workspace.id);
-    if (!accounts.ok) {
-      return fail(env.requestId, accounts.error.message);
+    const row = loanRow(env, entry, byId);
+    if (row === null) {
+      continue;
     }
-    const byId = new Map(accounts.value.map((account) => [account.id, account]));
-    for (const entry of entries.value) {
-      const row = loanRow(env, entry, byId);
-      if (row === null) {
-        continue;
-      }
-      if ("ok" in row) {
-        return row;
-      }
-      loans.push(row);
+    if ("ok" in row) {
+      return row;
     }
+    loans.push(row);
   }
+  const personal = env.workspaces.find((item) => item.type === "personal" && item.archivedAt === null);
   const advances = personal === undefined ? [] : openAdvances(env, personal.id);
   if (!Array.isArray(advances)) {
     return advances;
   }
-  return { ok: true, currency: home.baseCurrency, loans, advances };
+  return { ok: true, currency: workspace.baseCurrency, loans, advances };
 }
 
 function loanRow(
@@ -203,7 +183,7 @@ export function repayLoan(env: LendEnv, workspace: Workspace, entryId: string, a
   if (!posted.ok) {
     return notPosted(env.requestId, posted.error.reasonCode, posted.error.message);
   }
-  return done(env.requestId, "已记一笔还款");
+  return postedOutcome(env.requestId, "已记一笔还款");
 }
 
 export function writeOffLoan(env: LendEnv, workspace: Workspace, entryId: string, amountMinor: number): PostOutcome {
@@ -235,7 +215,7 @@ export function writeOffLoan(env: LendEnv, workspace: Workspace, entryId: string
   if (!posted.ok) {
     return notPosted(env.requestId, posted.error.reasonCode, posted.error.message);
   }
-  return done(env.requestId, "已转坏账");
+  return postedOutcome(env.requestId, "已转坏账");
 }
 
 export function settleSelected(env: LendEnv, personalEntryIds: readonly string[]): PostOutcome {
@@ -296,7 +276,7 @@ export function settleSelected(env: LendEnv, personalEntryIds: readonly string[]
   if (!posted.ok) {
     return notPosted(env.requestId, posted.error.reasonCode, posted.error.message);
   }
-  return done(env.requestId, "已打包核销");
+  return postedOutcome(env.requestId, "已打包核销");
 }
 
 function lineAccount(

@@ -24,9 +24,10 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
   const [mode, setMode] = useState(props.focus);
   const [model, setModel] = useState<LendingBoardModel | ScreenFailure | null>(null);
   const [amounts, setAmounts] = useState<Readonly<Record<string, string>>>({});
-  const [cashId, setCashId] = useState(props.controller.accountChoices().find((item) => item.groupKind === "liquid")?.id ?? "");
+  const [cashId, setCashId] = useState(props.controller.accountChoices().find((item) => item.groupKind === "liquid" && item.includeInNetWorth)?.id ?? "");
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [badDebtId, setBadDebtId] = useState<string | null>(null);
+  const [badDebtText, setBadDebtText] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   function reload(): void {
     setModel(props.controller.lendingBoard());
@@ -91,7 +92,10 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
                     }}
                   />
                   {loan.kind === "lending" ? (
-                    <Pressable accessibilityRole="button" onPress={() => setBadDebtId(loan.entryId)} style={styles.hit}>
+                    <Pressable accessibilityRole="button" onPress={() => {
+                      setBadDebtText(openAmountText(loan.openMinor, loan.currency));
+                      setBadDebtId(loan.entryId);
+                    }} style={styles.hit}>
                       <Text style={styles.danger}>转坏账</Text>
                     </Pressable>
                   ) : null}
@@ -128,7 +132,7 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
         )}
         {mode === "loans" ? (
           <View style={styles.pills}>
-            {choices.filter((item) => item.groupKind === "liquid").map((item) => (
+            {choices.filter((item) => item.groupKind === "liquid" && item.includeInNetWorth).map((item) => (
               <Pressable key={item.id} accessibilityRole="button" onPress={() => setCashId(item.id)} style={[styles.pill, cashId === item.id ? { backgroundColor: theme.wash } : null]}>
                 <Text style={styles.pillText}>{item.name}</Text>
               </Pressable>
@@ -154,6 +158,14 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
       <FlowBottomSheet visible={badDebtId !== null} onClose={() => setBadDebtId(null)}>
         <Text style={styles.title}>确认转坏账</Text>
         <Text style={styles.muted}>未结部分转出净资产。原借出分录保留。</Text>
+        <TextInput
+          value={badDebtText}
+          onChangeText={setBadDebtText}
+          keyboardType="decimal-pad"
+          placeholder="坏账金额"
+          placeholderTextColor={color.inkSubtle}
+          style={styles.input}
+        />
         <PrimaryButton
           kind={kind}
           label="确认转坏账"
@@ -161,7 +173,7 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
             if (badDebtId === null) {
               return;
             }
-            const saved = props.controller.writeOffLoan({ entryId: badDebtId, amountText: amounts[badDebtId] ?? "" });
+            const saved = props.controller.writeOffLoan({ entryId: badDebtId, amountText: badDebtText });
             setBadDebtId(null);
             setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
             if (saved.posted) {
@@ -173,6 +185,15 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
       </FlowBottomSheet>
     </View>
   );
+}
+
+function openAmountText(minor: number, currency: string): string {
+  if (currency === "JPY") {
+    return String(minor);
+  }
+  const abs = Math.abs(minor);
+  const sign = minor < 0 ? "-" : "";
+  return `${sign}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
 }
 
 const styles = StyleSheet.create({

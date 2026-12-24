@@ -6,6 +6,7 @@ import {
   inferExchangeRateE6,
   minorScale,
   ok,
+  parseIsoDate,
   postLending,
   postStandard,
   postTransfer,
@@ -213,6 +214,13 @@ function postKind(env: FormEnv, workspace: Workspace, input: EntryFormInput, pay
 }
 
 export function postEntryForm(env: FormEnv, workspace: Workspace, input: EntryFormInput): PostOutcome {
+  const dated = parseIsoDate(input.txDate);
+  if (!dated.ok) {
+    return notPosted(env.requestId, dated.error.reasonCode, dated.error.message);
+  }
+  if (input.description.trim().length === 0) {
+    return notPosted(env.requestId, "rejected", "描述不能是空白。");
+  }
   const listed = accountsOf(env, workspace.id);
   if (!listed.ok) {
     return notPosted(env.requestId, listed.error.reasonCode, listed.error.message);

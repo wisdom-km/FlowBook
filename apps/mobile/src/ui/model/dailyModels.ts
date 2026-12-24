@@ -108,6 +108,7 @@ export interface AccountDetailModel {
   readonly accountId: string;
   readonly name: string;
   readonly currency: CurrencyCode;
+  readonly baseCurrency: CurrencyCode;
   readonly balanceMinor: number;
   readonly tail: string;
   readonly bankPresetCode: string | null;

@@ -67,6 +67,21 @@ export function notPosted(requestId: string, reasonCode: string, message: string
   };
 }
 
+export function postedOutcome(requestId: string, message: string): PostOutcome {
+  return {
+    ok: true,
+    posted: true,
+    requestId,
+    reasonCode: null,
+    message,
+    netWorthMinor: null,
+    liquidMinor: null,
+    valuationMinor: null,
+    receivableMinor: null,
+    liabilityMinor: null,
+  };
+}
+
 function layersOf(deps: PostDeps, workspaceId: string): PostOutcome {
   const assets = calculateAssets(deps.store, deps.actor, workspaceId);
   if (!assets.ok) {

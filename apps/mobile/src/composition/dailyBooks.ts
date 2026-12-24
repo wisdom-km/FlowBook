@@ -5,7 +5,7 @@ import { calibrateAccount, readAccountDetail, toggleNetWorth } from "./accountOp
 import type { AppControllerDeps } from "./appControllerTypes";
 import { refundEntry as postRefundEntry, restoreEntry, reviseEntry, voidPosted } from "./entryOps";
 import { lockCurrentPeriod, readCompanyHub, readPersonalHub } from "./hubRead";
-import { notPosted, type PostOutcome } from "./invoicePost";
+import { notPosted, postedOutcome, type PostOutcome } from "./invoicePost";
 import { readEntryDetail, searchLedger, type AiSuggestion } from "./ledgerQuery";
 import { readLendingBoard, repayLoan as postRepaymentEntry, settleSelected, writeOffLoan as postBadDebtEntry } from "./lendingOps";
 import { parseMinor, postEntryForm as postForm, previewRate as previewForm } from "./manualEntry";
@@ -40,18 +40,7 @@ export function bindDaily(
     if (result !== true) {
       return notPosted(result.requestId, "rejected", result.message);
     }
-    return {
-      ok: true,
-      posted: true,
-      requestId,
-      reasonCode: null,
-      message,
-      netWorthMinor: null,
-      liquidMinor: null,
-      valuationMinor: null,
-      receivableMinor: null,
-      liabilityMinor: null,
-    };
+    return postedOutcome(requestId, message);
   }
   function book(): Workspace | null {
     return current();
@@ -172,7 +161,12 @@ export function bindDaily(
         return calibrateAccount(envFor(deps.requestId()), workspace, input.accountId, input.amountText);
       },
       lendingBoard() {
-        return readLendingBoard(envFor(deps.requestId()));
+        const workspace = book();
+        const requestId = deps.requestId();
+        if (workspace === null) {
+          return { ok: false as const, requestId, message: "还没有账本。" };
+        }
+        return readLendingBoard(envFor(requestId), workspace);
       },
       repayLoan(input: { entryId: string; amountText: string; cashAccountId: string }): PostOutcome {
         const workspace = book();
@@ -181,7 +175,7 @@ export function bindDaily(
         }
         const requestId = deps.requestId();
         const env = envFor(requestId);
-        const board = readLendingBoard(env);
+        const board = readLendingBoard(env, workspace);
         if (!board.ok) {
           return notPosted(requestId, "not_found", board.message);
         }
@@ -202,7 +196,7 @@ export function bindDaily(
         }
         const requestId = deps.requestId();
         const env = envFor(requestId);
-        const board = readLendingBoard(env);
+        const board = readLendingBoard(env, workspace);
         if (!board.ok) {
           return notPosted(requestId, "not_found", board.message);
         }

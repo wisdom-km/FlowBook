@@ -13,8 +13,7 @@ import {
 } from "@flowbook/core";
 import type { AppLedger } from "./appLedger";
 import { commandOf } from "./controllerSupport";
-import type { PostOutcome } from "./invoicePost";
-import { notPosted } from "./invoicePost";
+import { notPosted, postedOutcome, type PostOutcome } from "./invoicePost";
 import type { CompanyHubModel, PersonalHubModel } from "../ui/model/dailyModels";
 import type { ScreenFailure } from "../ui/model/core5Models";
 
@@ -110,7 +109,7 @@ export function readCompanyHub(env: HubEnv, workspace: Workspace): CompanyHubMod
     if (entry.approvalStatus === "pending") {
       pendingApprovals += 1;
     }
-    if (entry.categoryKind === "expense" && entry.approvalStatus !== "voided" && !files.has(entry.id)) {
+    if (entry.categoryKind === "expense" && entry.entryKind !== "refund" && entry.entryKind !== "void" && entry.approvalStatus !== "voided" && !files.has(entry.id)) {
       missingReceipts += 1;
     }
   }
@@ -159,16 +158,5 @@ export function lockCurrentPeriod(env: HubEnv, workspace: Workspace): PostOutcom
   if (!locked.ok) {
     return notPosted(env.requestId, locked.error.reasonCode, locked.error.message);
   }
-  return {
-    ok: true,
-    posted: true,
-    requestId: env.requestId,
-    reasonCode: null,
-    message: "本月已封账",
-    netWorthMinor: null,
-    liquidMinor: null,
-    valuationMinor: null,
-    receivableMinor: null,
-    liabilityMinor: null,
-  };
+  return postedOutcome(env.requestId, "本月已封账");
 }

@@ -116,6 +116,9 @@ export function refundEntry(env: WriteEnv, workspaceId: string, entryId: string,
   if (!loaded.ok) {
     return fail(env.requestId, loaded.error.message);
   }
+  if (loaded.value.entryKind !== "standard" || loaded.value.categoryKind !== "expense") {
+    return reject(env, "rejected", "只有支出标准单可以退款。");
+  }
   const lines = env.store.listEntryLines(env.actor, entryId);
   if (!lines.ok) {
     return fail(env.requestId, lines.error.message);

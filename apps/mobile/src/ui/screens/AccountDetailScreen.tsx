@@ -78,7 +78,7 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
           <ListRow>
             <View style={styles.between}>
               <Text style={styles.name}>月均折算合计</Text>
-              <MoneyText amountMinor={model.subscriptionMonthlyMinor} currency={model.currency} hidden={hidden} />
+              <MoneyText amountMinor={model.subscriptionMonthlyMinor} currency={model.baseCurrency} hidden={hidden} />
             </View>
           </ListRow>
           {model.subscriptions.length === 0 ? <Text style={styles.muted}>这张卡没有活跃订阅。</Text> : null}
@@ -86,7 +86,7 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
             <ListRow key={item.id} last={index === model.subscriptions.length - 1}>
               <View style={styles.between}>
                 <Text style={styles.name}>{item.name}</Text>
-                <MoneyText amountMinor={item.monthlyMinor} currency={model.currency} hidden={hidden} />
+                <MoneyText amountMinor={item.monthlyMinor} currency={model.baseCurrency} hidden={hidden} />
               </View>
             </ListRow>
           ))}

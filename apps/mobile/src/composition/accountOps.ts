@@ -15,7 +15,7 @@ import {
 } from "@flowbook/core";
 import type { AppLedger } from "./appLedger";
 import { commandOf } from "./controllerSupport";
-import { notPosted, type PostOutcome } from "./invoicePost";
+import { notPosted, postedOutcome, type PostOutcome } from "./invoicePost";
 import { parseMinor } from "./manualEntry";
 import type { AccountAction, AccountDetailModel } from "../ui/model/dailyModels";
 import type { ScreenFailure } from "../ui/model/core5Models";
@@ -31,21 +31,6 @@ interface AccountEnv {
 
 function fail(requestId: string, message: string): ScreenFailure {
   return { ok: false, requestId, message };
-}
-
-function done(requestId: string, message: string): PostOutcome {
-  return {
-    ok: true,
-    posted: true,
-    requestId,
-    reasonCode: null,
-    message,
-    netWorthMinor: null,
-    liquidMinor: null,
-    valuationMinor: null,
-    receivableMinor: null,
-    liabilityMinor: null,
-  };
 }
 
 function actionOf(groupKind: AccountDetailModel["groupKind"]): AccountAction {
@@ -124,6 +109,7 @@ export function readAccountDetail(env: AccountEnv, workspace: Workspace, account
     accountId,
     name: profile.value.name,
     currency: account.value.currency,
+    baseCurrency: workspace.baseCurrency,
     balanceMinor: nativeBalance(account.value, lines.value),
     tail,
     bankPresetCode: profile.value.bankPresetCode,
@@ -146,18 +132,7 @@ export function toggleNetWorth(env: AccountEnv, accountId: string, includeInNetW
   if (!saved.ok) {
     return notPosted(env.requestId, saved.error.reasonCode, saved.error.message);
   }
-  return {
-    ok: true,
-    posted: true,
-    requestId: env.requestId,
-    reasonCode: null,
-    message: includeInNetWorth ? "已计入净资产" : "已移出净资产",
-    netWorthMinor: null,
-    liquidMinor: null,
-    valuationMinor: null,
-    receivableMinor: null,
-    liabilityMinor: null,
-  };
+  return postedOutcome(env.requestId, includeInNetWorth ? "已计入净资产" : "已移出净资产");
 }
 
 function parsedBalance(env: AccountEnv, accountId: string, amountText: string): Result<number, DomainError> {
@@ -183,22 +158,22 @@ export function calibrateAccount(env: AccountEnv, workspace: Workspace, accountI
     if (!saved.ok) {
       return notPosted(env.requestId, saved.error.reasonCode, saved.error.message);
     }
-    return done(env.requestId, "已更新最新估值");
+    return postedOutcome(env.requestId, "已更新最新估值");
   }
   if (account.value.groupKind !== "liquid") {
     const saved = correctOpeningBalance(env.store, ctx, { accountId, openingBalanceMinor: amount.value });
     if (!saved.ok) {
       return notPosted(env.requestId, saved.error.reasonCode, saved.error.message);
     }
-    return done(env.requestId, "已修正期初余额");
+    return postedOutcome(env.requestId, "已修正期初余额");
   }
   const listed = env.store.listAccounts(env.actor, workspace.id);
   if (!listed.ok) {
     return notPosted(env.requestId, listed.error.reasonCode, listed.error.message);
   }
-  const offset = listed.value.find((item) => item.id !== accountId && item.archivedAt === null && item.currency === account.value.currency);
+  const offset = listed.value.find((item) => item.id !== accountId && item.archivedAt === null && item.currency === account.value.currency && !item.includeInNetWorth);
   if (offset === undefined) {
-    return notPosted(env.requestId, "not_found", "校准需要同一个币种的另一个账户。");
+    return notPosted(env.requestId, "not_found", "校准需要同一个币种、且不计入净资产的调整账户。没有改动任何账户。");
   }
   const saved = reconcileBalance(env.store, ctx, {
     entryId: env.entryId(),
@@ -213,5 +188,5 @@ export function calibrateAccount(env: AccountEnv, workspace: Workspace, accountI
   if (!saved.ok) {
     return notPosted(env.requestId, saved.error.reasonCode, saved.error.message);
   }
-  return done(env.requestId, saved.value.changed ? "已按真实余额校准" : "余额已经一致");
+  return postedOutcome(env.requestId, saved.value.changed ? "已按真实余额校准" : "余额已经一致");
 }
