@@ -20,7 +20,7 @@ export function formatSignedNumber(amountMinor: number, currency: CurrencyCode, 
   if (hidden) {
     return "****";
   }
-  const prefix = sign === "expense" || (sign === undefined && amountMinor < 0) ? "-" : sign === "income" ? "+" : "";
+  const prefix = sign === "expense" || (sign !== "income" && amountMinor < 0) ? "-" : sign === "income" ? "+" : "";
   return `${prefix}${formatAbsMinor(amountMinor, currency)}`;
 }
 
@@ -37,6 +37,6 @@ export function formatDisplayMoney(
   if (hidden) {
     return "****";
   }
-  const prefix = sign === "expense" || (sign === undefined && amountMinor < 0) ? "-" : sign === "income" ? "+" : "";
+  const prefix = sign === "expense" || (sign !== "income" && amountMinor < 0) ? "-" : sign === "income" ? "+" : "";
   return `${prefix}${formatAbsMinor(amountMinor, currency)} ${currency}`;
 }

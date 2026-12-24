@@ -57,7 +57,7 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
             <View key={row.currency} style={[styles.fxCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
               <Text style={{ color: theme.inkMuted }}>{row.currency}</Text>
               <MoneyText amountMinor={row.nativeMinor} currency={row.currency} hidden={hidden} showCurrency={false} size="section" />
-              <Text style={{ color: theme.inkSubtle, fontVariant: tabularNums }}>{`≈ ${formatDisplayMoney(row.baseEquivalentMinor, model.currency, hidden, "neutral")}`}</Text>
+              {row.currency !== model.currency ? <Text style={{ color: theme.inkSubtle, fontVariant: tabularNums }}>{`≈ ${formatDisplayMoney(row.baseEquivalentMinor, model.currency, hidden, "neutral")}`}</Text> : null}
             </View>
           ))}
         </View>

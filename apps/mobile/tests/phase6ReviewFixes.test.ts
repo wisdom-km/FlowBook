@@ -133,6 +133,9 @@ describe("phase 6 review fixes", () => {
     expect(formatNumberOnly(-50_000, "CNY", false)).toBe("-500.00");
     expect(formatSignedNumber(-50_000, "CNY", false)).toBe("-500.00");
     expect(formatDisplayMoney(-50_000, "CNY", false)).toBe("-500.00 CNY");
+    expect(formatDisplayMoney(-72_500, "CNY", false, "neutral")).toBe("-725.00 CNY");
+    expect(formatSignedNumber(-72_500, "CNY", false, "neutral")).toBe("-725.00");
+    expect(formatDisplayMoney(72_500, "CNY", false, "neutral")).toBe("725.00 CNY");
     expect(formatNumberOnly(-50_000, "CNY", true)).toBe("****");
     expect(formatNumberOnly(50_000, "CNY", false)).toBe("500.00");
   });

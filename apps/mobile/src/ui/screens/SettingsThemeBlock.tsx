@@ -5,7 +5,7 @@ import type { AppearanceState } from "../../composition/appearanceOps";
 import type { ScreenFailure } from "../model/core5Models";
 import { APP_THEMES } from "../tokens/themes";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, typeRole, type FontPreference } from "../tokens/tokens";
+import { typeRole, type FontPreference } from "../tokens/tokens";
 
 interface SettingsThemeBlockProps {
   readonly controller: AppController;

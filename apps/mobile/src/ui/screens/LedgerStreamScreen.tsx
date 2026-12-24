@@ -33,14 +33,14 @@ interface LedgerStreamScreenProps {
   readonly onOpenEntry: (entryId: string) => void;
 }
 
-function amountColor(row: StreamRowModel): string {
+function amountColor(row: StreamRowModel, ink: string): string {
   if (row.flowSign === "expense") {
     return color.danger;
   }
   if (row.flowSign === "income") {
     return color.success;
   }
-  return color.ink;
+  return ink;
 }
 
 export function LedgerStreamScreen(props: LedgerStreamScreenProps) {
@@ -87,7 +87,7 @@ export function LedgerStreamScreen(props: LedgerStreamScreenProps) {
                     {row.crossCurrency ? <Text style={{ color: theme.inkMuted, fontVariant: tabularNums }}>{`≈ ${formatDisplayMoney(row.baseMinor, row.baseCurrency, hidden, row.flowSign)}`}</Text> : null}
                     {row.badge !== null ? <SemanticBadge tone={BADGE[row.badge].tone} label={BADGE[row.badge].label} /> : null}
                   </View>
-                  <MoneyText amountMinor={row.amountMinor} currency={row.currency} hidden={hidden} sign={row.flowSign} toneColor={amountColor(row)} />
+                  <MoneyText amountMinor={row.amountMinor} currency={row.currency} hidden={hidden} sign={row.flowSign} toneColor={amountColor(row, theme.ink)} />
                 </View>
               </ListRow>
             ))}
