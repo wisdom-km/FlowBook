@@ -1,0 +1,219 @@
+import type { AppLogger } from "@flowbook/core";
+import { exportFlowbook } from "../adapters/backup/flowbookExport";
+import { importFlowclaim } from "../adapters/backup/flowclaimArchive";
+import { restoreFlowbook } from "../adapters/backup/flowbookRestore";
+import { loadAiConfig, saveAiConfig } from "../adapters/secrets/aiConfigStore";
+import { joinPath } from "../adapters/storage/pathJoin";
+import { readPreferences, writePreferences } from "../adapters/storage/sidecarJson";
+import type { ScreenFailure } from "../ui/model/core5Models";
+import type { AiPublicView, AiSaveInput, BytesView, DoneView, LogView, PreferenceInput, PreferenceView } from "../ui/model/utilityModels";
+import type { FontPreference } from "../ui/tokens/tokens";
+import { gatewayOrNull } from "./aiAvailability";
+import { commandOf } from "./controllerSupport";
+import { grantWorkspace } from "./onboardingOps";
+import type { UtilityHost } from "./utilityHost";
+import { readWorkspaceKeys } from "../adapters/sqlite/workspaceKeys";
+
+function fail(requestId: string, message: string): ScreenFailure {
+  return { ok: false, requestId, message };
+}
+
+function fontOf(value: unknown): FontPreference {
+  return value === "noto_sans_sc" ? "noto_sans_sc" : "system_inter";
+}
+
+function refreshSession(host: UtilityHost): void {
+  const db = host.database();
+  if (db === null) {
+    return;
+  }
+  for (const key of readWorkspaceKeys(db)) {
+    grantWorkspace(host.deps.actor, key.id, key.type);
+  }
+  const visible = host.workspaces();
+  const current = host.current();
+  if (current !== null && visible.some((item) => item.id === current.id)) {
+    return;
+  }
+  const next = visible.find((item) => item.type === "personal") ?? visible[0];
+  if (next !== undefined) {
+    host.setCurrent(next.id);
+  }
+}
+
+export async function readDualModel(host: UtilityHost): Promise<AiPublicView | ScreenFailure> {
+  const device = host.deps.device;
+  const requestId = host.deps.requestId();
+  if (device === undefined) {
+    return fail(requestId, "当前环境没有密钥端口。");
+  }
+  const loaded = await loadAiConfig(device.secrets);
+  if (!loaded.ok) {
+    return fail(requestId, loaded.error.message);
+  }
+  const config = loaded.value;
+  if (config === null) {
+    return { ok: true, chatConfigured: false, visionConfigured: false, chatBaseUrl: "", chatModel: "", visionBaseUrl: "", visionModel: "" };
+  }
+  return {
+    ok: true,
+    chatConfigured: config.chat.apiKey.trim().length > 0,
+    visionConfigured: config.vision.apiKey.trim().length > 0,
+    chatBaseUrl: config.chat.baseUrl,
+    chatModel: config.chat.model,
+    visionBaseUrl: config.vision.baseUrl,
+    visionModel: config.vision.model,
+  };
+}
+
+export async function saveDualModel(host: UtilityHost, input: AiSaveInput): Promise<DoneView | ScreenFailure> {
+  const device = host.deps.device;
+  const requestId = host.deps.requestId();
+  if (device === undefined) {
+    return fail(requestId, "当前环境没有密钥端口。");
+  }
+  const config = {
+    chat: { baseUrl: input.chatBaseUrl.trim(), model: input.chatModel.trim(), apiKey: input.chatApiKey },
+    vision: { baseUrl: input.visionBaseUrl.trim(), model: input.visionModel.trim(), apiKey: input.visionApiKey },
+  };
+  if (config.chat.baseUrl.length === 0 || config.chat.model.length === 0 || config.vision.baseUrl.length === 0 || config.vision.model.length === 0) {
+    return fail(requestId, "请填写两个模型的地址和模型名。");
+  }
+  await saveAiConfig(device.secrets, config, host.deps.logger, requestId);
+  host.adoptGateway(gatewayOrNull(config, device.openGateway));
+  return { ok: true, requestId, message: "已保存模型配置。" };
+}
+
+export async function readPreferenceStatus(host: UtilityHost): Promise<PreferenceView | ScreenFailure> {
+  const device = host.deps.device;
+  const requestId = host.deps.requestId();
+  if (device === undefined) {
+    return fail(requestId, "当前环境没有偏好文件。");
+  }
+  const value = await readPreferences(device.fs, joinPath(device.filesRoot, "preferences.json"), { logger: host.deps.logger, requestId });
+  return { ok: true, fontPreference: fontOf(value.fontPreference), privacyHidden: value.privacyHidden === true };
+}
+
+export async function savePreferenceStatus(host: UtilityHost, input: PreferenceInput): Promise<DoneView | ScreenFailure> {
+  const device = host.deps.device;
+  const requestId = host.deps.requestId();
+  if (device === undefined) {
+    return fail(requestId, "当前环境没有偏好文件。");
+  }
+  if (input.fontPreference !== "system_inter" && input.fontPreference !== "noto_sans_sc") {
+    return fail(requestId, "字体偏好不正确。");
+  }
+  await writePreferences(device.fs, joinPath(device.filesRoot, "preferences.json"), {
+    fontPreference: input.fontPreference,
+    privacyHidden: input.privacyHidden,
+  });
+  host.setPrivacy(input.privacyHidden);
+  host.deps.logger.info("settings_saved", requestId, "mobile.settings", {
+    font_preference: input.fontPreference,
+    privacy_hidden: input.privacyHidden,
+  });
+  return { ok: true, requestId, message: "已保存偏好。" };
+}
+
+export function exportBackup(host: UtilityHost): BytesView | ScreenFailure {
+  const device = host.deps.device;
+  const db = host.database();
+  const requestId = host.deps.requestId();
+  if (device === undefined || db === null) {
+    return fail(requestId, "当前环境没有备份端口。");
+  }
+  const packed = exportFlowbook({
+    fs: device.fs,
+    db,
+    dbPath: device.dbPath,
+    filesRoot: device.filesRoot,
+    nowIso: host.deps.now(),
+    requestId,
+    logger: host.deps.logger,
+    imageCompressor: { compress: (bytes) => bytes },
+  });
+  if (!packed.ok) {
+    return fail(requestId, packed.error.message);
+  }
+  return { ok: true, requestId, bytes: packed.value.bytes };
+}
+
+export function restoreBackup(host: UtilityHost, bytes: Uint8Array): DoneView | ScreenFailure {
+  const device = host.deps.device;
+  const requestId = host.deps.requestId();
+  if (device === undefined) {
+    return fail(requestId, "当前环境没有备份端口。");
+  }
+  const pack = joinPath(device.filesRoot, "restore-pack.flowbook");
+  device.fs.writeBytes(pack, bytes);
+  let closed = false;
+  const restored = restoreFlowbook({
+    fs: device.fs,
+    packagePath: pack,
+    dbPath: device.dbPath,
+    filesRoot: device.filesRoot,
+    snapshotDir: joinPath(device.filesRoot, "snapshots"),
+    now: () => new Date(host.deps.now()),
+    prepareDatabase: (temp) => {
+      const header = device.fs.readBytes(temp);
+      const text = header === null ? "" : new TextDecoder().decode(header.slice(0, 15));
+      if (text !== "SQLite format 3") {
+        throw new Error("SqliteHeader");
+      }
+    },
+    onBeforeReplace: () => {
+      host.deps.store.close?.();
+      closed = true;
+    },
+    logger: host.deps.logger,
+    requestId,
+  });
+  const reopen = (): void => {
+    const opened = device.openAt(device.dbPath);
+    host.adoptStore(opened.store);
+    host.setDatabase(opened.db);
+  };
+  if (!restored.ok) {
+    if (closed) {
+      reopen();
+    }
+    return fail(requestId, restored.error.message);
+  }
+  reopen();
+  refreshSession(host);
+  return { ok: true, requestId, message: "已按备份恢复账本。" };
+}
+
+export function importClaim(host: UtilityHost, bytes: Uint8Array): DoneView | ScreenFailure {
+  const workspace = host.current();
+  const device = host.deps.device;
+  const requestId = host.deps.requestId();
+  if (workspace === null || device === undefined) {
+    return fail(requestId, "还没有账本。");
+  }
+  if (workspace.type !== "company") {
+    return fail(requestId, "报销包只能导入公司账本。");
+  }
+  const imported = importFlowclaim({
+    store: host.deps.store,
+    ctx: commandOf(host.deps.actor, host.deps.logger, requestId, host.deps.now()),
+    fs: device.fs,
+    packageBytes: bytes,
+    filesRoot: device.filesRoot,
+    workspaceId: workspace.id,
+  });
+  if (!imported.ok) {
+    return fail(requestId, imported.error.message);
+  }
+  return { ok: true, requestId, message: "已导入报销包，等待审核。" };
+}
+
+export async function exportLogs(host: UtilityHost): Promise<LogView | ScreenFailure> {
+  const requestId = host.deps.requestId();
+  const logger = host.deps.logger as AppLogger & { exportMergedLogs?: (id: string) => Promise<string> };
+  if (typeof logger.exportMergedLogs !== "function") {
+    return fail(requestId, "当前日志不能导出。");
+  }
+  const text = await logger.exportMergedLogs(requestId);
+  return { ok: true, requestId, text };
+}

@@ -84,8 +84,8 @@ D:\FlowBook
 │  │  ├─ src/adapters/secrets/ # expo-secure-store 与双模型配置（Phase 3）
 │  │  ├─ src/adapters/fx/     # 当日 fx_rates_cache，失败回退内置汇率（Phase 3）
 │  │  ├─ src/state/          # zustand 跨页状态（按 workspace_id 隔离草稿、待确认卡、月历筛选与滚动状态机；只依赖 @flowbook/core 与 zustand）
-│  │  ├─ src/ui/             # tokens/ 语义色与字阶；components/ 10 个共享组件加 ScreenNotice；screens/ 01–05 与 06、07、08、09、10、12、13。11、14–18 未做。除 tokens 外禁止散落十六进制和 fontWeight 600
-│  │  └─ src/composition/    # appGraph 装配根。流水、纠偏、账务读模型、手动入账、账户校准、借贷核销分模块。未配置 Key 时网关为 null。单文件不超过 400 行
+│  │  ├─ src/ui/             # tokens/ 语义色与字阶；components/ 10 个共享组件加 ScreenNotice；screens/ 01–18 均已落地。除 tokens 外禁止散落十六进制和 fontWeight 600
+│  │  └─ src/composition/    # appGraph 装配根。流水、纠偏、账务读模型、手动入账、账户校准、借贷核销、冷启动开户、批量确认/日历/账单、设置备份分模块。未配置 Key 时网关为 null。单文件不超过 400 行
 │  └─ web/                   # V2 预留目录（V1 不初始化业务代码）
 ├─ scripts/check.ps1         # 一条命令本地全量门禁（Phase 0 已落地）
 ├─ .github/workflows/ci.yml  # PR 自动检查（Phase 0 已落地）
@@ -188,13 +188,14 @@ D:\FlowBook
 | `pdf_render_done` / `pdf_render_failed` | INFO / ERROR | PDF 渲染（`total_pages`, `selected_count`, `cause`）。Phase 3 由 `extractPdfReceipts` 发出 |
 | `fx_rate_fallback` | WARN | 公开汇率不可用，改用内置表（`cause`: `offline`\|`http_status`\|`invalid_body`，`quote_currency`，HTTP 失败另有 `http_status`）。不记响应正文，不记 `rate_e6` |
 | `calendar_export_done` | INFO | 日历导出（`channel`: `ics`\|`gemini_prompt`, `item_count`） |
-| `settings_saved` / `log_export_done` | INFO | 设置变更（仅布尔/枚举名）。Phase 1A 的 `include_in_net_worth` 走 `settings_saved`。合并导出成功走 `log_export_done`，只带 `request_id` |
+| `settings_saved` / `log_export_done` | INFO | 设置变更（仅布尔/枚举名：`chat_configured`、`vision_configured`、`font_preference`、`privacy_hidden`，以及 Phase 1A 的 `include_in_net_worth`）。合并导出成功走 `log_export_done`，只带 `request_id` |
 | `sidecar_json_unreadable` | WARN | 旁路 JSON 损坏并改名为 `.bad`（`cause`: `invalid_json`）。不记录文件正文 |
 | `ui_render_failed` | ERROR | 界面渲染未捕获异常。只记 `reason_code`（异常类名）。不记堆栈，不记异常消息正文 |
 
-- **界面兜底（M-05，Phase 0 已落地）**：`apps/mobile/App.tsx` 外层是 `AppErrorBoundary`。未捕获的渲染异常只向用户显示人话「应用发生意外错误，请重试或导出诊断日志」和 `request_id`（`err_` + 毫秒时间戳）。堆栈不进界面。日志走注入的 `AppLogger`，界面不写文件、不发网络。Phase 2B 的 `RollingFileLogger` 已按本节格式落盘，并提供 `flush()` 与 `exportMergedLogs(requestId)`。设置页按钮和真机导出未做。
+- **界面兜底（M-05，Phase 0 已落地）**：`apps/mobile/App.tsx` 外层是 `AppErrorBoundary`。未捕获的渲染异常只向用户显示人话「应用发生意外错误，请重试或导出诊断日志」和 `request_id`（`err_` + 毫秒时间戳）。堆栈不进界面。日志走注入的 `AppLogger`，界面不写文件、不发网络。Phase 2B 的 `RollingFileLogger` 已按本节格式落盘，并提供 `flush()` 与 `exportMergedLogs(requestId)`。设置页可以查看并导出最近 2 天脱敏日志。真机导出未核实。
 - **Phase 2B 已记的事件**：`bill_import_done` / `bill_import_failed`（字段只有 `added`、`transfer`、`skipped`、`cause`）、`backup_exported` / `backup_restored` / `backup_failed`（`kind`、`entries`、`cause`）、`log_export_done`、`sidecar_json_unreadable`。导入和备份日志不写金额、商户名或单号。
 - **Phase 3 已记的事件**：上表中的 `ai_request_*`、`pdf_render_*`、`fx_rate_fallback`，以及双模型配置保存时的 `settings_saved`（只有 `chat_configured`、`vision_configured` 两个布尔值）。HTTP 200 空正文不记 `ai_request_empty`。不记 `apiKey`、完整 URL、提示词、回复、思维链、金额或图片字节。
+- **Phase 4B-2 已记的事件**：没有新事件名。偏好保存的 `settings_saved` 只有 `font_preference`（`system_inter` 或 `noto_sans_sc`）和 `privacy_hidden`。日历导出仍只有 `channel` 与 `item_count`。双模型保存仍只有 `chat_configured` 与 `vision_configured`。界面和日志不回显明文 `apiKey`。
 - **绝对禁止写入日志**：`apiKey`、`api_key`、`authorization`、`token`、`password`、`secret`、具体金额、账户余额、卡号、商户/客户/联系人姓名、票据原图、用户提示词正文、AI 回复正文、AI 思维链。`LogSanitizer` 按拆词丢掉含 `amount`、`balance`、`card`、`merchant`、`counterparty`、`prompt`、`content`、`reasoning`、`thought`、`image` 的键。最后一个词是 `chars` 或 `count` 的计数键保留，例如 `in_chars`、`out_chars`、`reasoning_chars`、`selected_count`、`item_count`。`reason_code` 保留。
 - **指标与链路**：未落地（V1 纯本地离线）。
 
@@ -205,7 +206,7 @@ D:\FlowBook
 
 | 编号 | 工具 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志 / AI 网关 / 汇率 / 状态 / 核心 5 屏与日常 7 屏契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip）。Phase 3 本地 2026-12-24 退出码 0（34 test files，122 tests，0 skip）。Phase 4A 审查修复后 2026-12-24 退出码 0（35 test files，131 tests，0 skip；core 24/85，mobile 11/46）。首交曾记 129 tests / mobile 11/44，以审查修复后的 131 为准。Phase 4B-1 首交 2026-12-24 退出码 0（36 test files，136 tests，0 skip；core 24/85，mobile 12/51）。审查修复后同日退出码 0（36 test files，137 tests，0 skip；core 24/85，mobile 12/52） |
+| C-01 | `scripts/check.ps1` | 类型检查 + 架构门禁 + core 单测 + `apps/mobile` SQLite / 导入 / 备份 / 日志 / AI 网关 / 汇率 / 状态 / 核心 5 屏、日常 7 屏与工具冷启动 6 屏契约 + 空 catch/密钥基础扫描 | **已落地**（2026-12-23 本地退出码 0；故意违规退出码 1）。Phase 2A 起 `pnpm test` 同时跑两个包。Phase 2B 本地 2026-12-24 退出码 0（30 test files，94 tests，0 skip）。Phase 3 本地 2026-12-24 退出码 0（34 test files，122 tests，0 skip）。Phase 4A 审查修复后 2026-12-24 退出码 0（35 test files，131 tests，0 skip；core 24/85，mobile 11/46）。首交曾记 129 tests / mobile 11/44，以审查修复后的 131 为准。Phase 4B-1 首交 2026-12-24 退出码 0（36 test files，136 tests，0 skip；core 24/85，mobile 12/51）。审查修复后同日退出码 0（36 test files，137 tests，0 skip；core 24/85，mobile 12/52）。Phase 4B-2 本地 2026-12-24 退出码 0（37 test files，143 tests，0 skip；core 24/85，mobile 13/58） |
 | C-02 | GitHub Actions `ci.yml` | PR 干净环境按锁文件安装并跑全量检查 | **已通过**于 `f962c81`（run `51333518114`）和 `014bb79`（run `51337975066`，9 tests，0 skip）。其后的文档提交以它自己的 PR `check` 为准 |
 | C-03 | 分支保护 | `main` 仅经 PR 合入且要求 CI 绿灯 | **已落地**（2026-12-23 `PUT repos/wisdom-km/FlowBook/branches/main/protection` 退出码 0：必须经 PR，必需检查 `check`（GitHub Actions app_id 15368，strict），禁止 force push，禁止删除分支，管理员不可绕过。核准人数为 0） |
 

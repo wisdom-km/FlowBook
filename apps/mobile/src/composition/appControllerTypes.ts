@@ -1,5 +1,23 @@
-import type { ActorContext, AiGatewayPort, AppLogger, FxRatePort } from "@flowbook/core";
+import type { ActorContext, AiDualModelConfig, AiGatewayPort, AppLogger, FxRatePort, SecretStorePort } from "@flowbook/core";
+import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
+import type { FileSystemPort } from "../adapters/storage/fileSystemPort";
 import type { AppLedger, ChatPort } from "./appLedger";
+
+export interface OpenedDatabase {
+  readonly store: AppLedger;
+  readonly db: SqlExecutor;
+  close(): void;
+}
+
+export interface DevicePorts {
+  readonly fs: FileSystemPort;
+  readonly db: SqlExecutor;
+  readonly dbPath: string;
+  readonly filesRoot: string;
+  readonly secrets: SecretStorePort;
+  readonly openGateway: (config: AiDualModelConfig) => AiGatewayPort;
+  readonly openAt: (dbPath: string) => OpenedDatabase;
+}
 
 export interface AppControllerDeps {
   readonly store: AppLedger;
@@ -11,4 +29,5 @@ export interface AppControllerDeps {
   readonly now: () => string;
   readonly requestId: () => string;
   readonly entryId: () => string;
+  readonly device?: DevicePorts;
 }
