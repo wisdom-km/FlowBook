@@ -1,0 +1,196 @@
+import {
+  type ActorContext,
+  type CurrencyCode,
+  type JournalEntry,
+  type JournalLine,
+} from "@flowbook/core";
+import type { AppLedger } from "./appLedger";
+import type { ScreenFailure } from "../ui/model/core5Models";
+import type { EntryBadge, EntryDetailModel, StreamFilter, StreamModel, StreamRowModel } from "../ui/model/dailyModels";
+
+export interface AiSuggestion {
+  readonly description: string;
+  readonly categoryId: string | null;
+}
+
+export function rateLabel(rateE6: number): string {
+  const sign = rateE6 < 0 ? "-" : "";
+  const abs = Math.abs(rateE6);
+  const whole = Math.trunc(abs / 1_000_000);
+  const frac = String(abs % 1_000_000).padStart(6, "0");
+  return `${sign}${whole}.${frac}`;
+}
+
+function fail(requestId: string, message: string): ScreenFailure {
+  return { ok: false, requestId, message };
+}
+
+function badgeOf(entry: JournalEntry): EntryBadge | null {
+  if (entry.approvalStatus === "voided" || entry.entryKind === "void") {
+    return "void";
+  }
+  if (entry.entryKind === "refund") {
+    return "refund";
+  }
+  if (entry.source === "personal_advance") {
+    return "advance";
+  }
+  return null;
+}
+
+function kindLabel(entry: JournalEntry): string {
+  if (entry.entryKind === "transfer") {
+    return "转账";
+  }
+  if (entry.entryKind === "lending") {
+    return "借出";
+  }
+  if (entry.entryKind === "borrowing") {
+    return "借入";
+  }
+  if (entry.entryKind === "refund") {
+    return "退款";
+  }
+  if (entry.entryKind === "void") {
+    return "冲销";
+  }
+  if (entry.categoryKind === "income") {
+    return "收入";
+  }
+  if (entry.categoryKind === "expense") {
+    return "支出";
+  }
+  return "其他";
+}
+
+function matches(entry: JournalEntry, filter: StreamFilter): boolean {
+  if (filter === "expense") {
+    return entry.categoryKind === "expense" && entry.entryKind === "standard";
+  }
+  if (filter === "income") {
+    return entry.categoryKind === "income";
+  }
+  if (filter === "transfer") {
+    return entry.entryKind === "transfer";
+  }
+  if (filter === "lending_refund") {
+    return entry.entryKind === "lending" || entry.entryKind === "borrowing" || entry.entryKind === "refund";
+  }
+  return true;
+}
+
+function headline(lines: readonly JournalLine[]): JournalLine | null {
+  return lines.find((line) => line.direction === "credit") ?? lines[0] ?? null;
+}
+
+export function searchLedger(
+  store: AppLedger,
+  actor: ActorContext,
+  workspaceId: string,
+  base: CurrencyCode,
+  query: string,
+  filter: StreamFilter,
+  requestId: string,
+): StreamModel | ScreenFailure {
+  const entries = store.listEntries(actor, workspaceId);
+  if (!entries.ok) {
+    return fail(requestId, entries.error.message);
+  }
+  const needle = query.trim().toLowerCase();
+  const rows: StreamRowModel[] = [];
+  for (const entry of entries.value) {
+    if (!matches(entry, filter)) {
+      continue;
+    }
+    if (needle.length > 0 && !entry.description.toLowerCase().includes(needle)) {
+      continue;
+    }
+    const lines = store.listEntryLines(actor, entry.id);
+    if (!lines.ok) {
+      return fail(requestId, lines.error.message);
+    }
+    const line = headline(lines.value);
+    if (line === null) {
+      continue;
+    }
+    rows.push({
+      entryId: entry.id,
+      date: entry.txDate,
+      description: entry.description,
+      kindLabel: kindLabel(entry),
+      badge: badgeOf(entry),
+      amountMinor: line.amountMinor,
+      currency: line.currency,
+      baseMinor: line.baseAmountMinor,
+      baseCurrency: base,
+      rateE6: line.exchangeRateE6,
+      rateLabel: rateLabel(line.exchangeRateE6),
+    });
+  }
+  rows.sort((left, right) => (left.date < right.date ? 1 : left.date > right.date ? -1 : left.entryId < right.entryId ? 1 : -1));
+  const days: StreamModel["days"][number][] = [];
+  for (const row of rows) {
+    const last = days[days.length - 1];
+    if (last && last.date === row.date) {
+      days[days.length - 1] = { date: last.date, rows: [...last.rows, row] };
+    } else {
+      days.push({ date: row.date, rows: [row] });
+    }
+  }
+  return { ok: true, days };
+}
+
+export function readEntryDetail(
+  store: AppLedger,
+  actor: ActorContext,
+  workspaceId: string,
+  entryId: string,
+  suggestion: AiSuggestion | null,
+  requestId: string,
+): EntryDetailModel | ScreenFailure {
+  const entries = store.listEntries(actor, workspaceId);
+  if (!entries.ok) {
+    return fail(requestId, entries.error.message);
+  }
+  const entry = entries.value.find((item) => item.id === entryId);
+  if (entry === undefined) {
+    return fail(requestId, "找不到这笔记账。");
+  }
+  const lines = store.listEntryLines(actor, entry.id);
+  if (!lines.ok) {
+    return fail(requestId, lines.error.message);
+  }
+  const accounts = store.listAccounts(actor, workspaceId);
+  if (!accounts.ok) {
+    return fail(requestId, accounts.error.message);
+  }
+  const names = new Map(accounts.value.map((account) => [account.id, account.name]));
+  const line = headline(lines.value);
+  if (line === null) {
+    return fail(requestId, "这笔记账没有分录行。");
+  }
+  return {
+    ok: true,
+    entryId: entry.id,
+    description: entry.description,
+    categoryId: entry.categoryId,
+    txDate: entry.txDate,
+    accrualPeriod: entry.accrualPeriod,
+    locked: entry.lockedAt !== null,
+    voided: entry.approvalStatus === "voided",
+    amountMinor: line.amountMinor,
+    currency: line.currency,
+    rateE6: line.exchangeRateE6,
+    rateLabel: rateLabel(line.exchangeRateE6),
+    suggestion,
+    lines: lines.value.map((item) => ({
+      accountName: names.get(item.accountId) ?? item.accountId,
+      direction: item.direction,
+      amountMinor: item.amountMinor,
+      currency: item.currency,
+      rateE6: item.exchangeRateE6,
+      rateLabel: rateLabel(item.exchangeRateE6),
+      baseMinor: item.baseAmountMinor,
+    })),
+  };
+}

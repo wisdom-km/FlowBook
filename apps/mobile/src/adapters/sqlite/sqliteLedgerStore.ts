@@ -12,6 +12,7 @@ import type {
   SettlementLink,
   Workspace,
 } from "@flowbook/core";
+import { listAttachmentEntryIds } from "./sqliteAttachmentRead";
 import { migrate } from "./migrations";
 import type { SqlExecutor } from "./sqlDriver";
 import {
@@ -213,6 +214,10 @@ export class SqliteLedgerStore implements LedgerStore {
 
   listRecurringRules(actor: ActorContext, workspaceId: string): Result<readonly RecurringRule[], DomainError> {
     return listRecurringRules(this.db, actor, workspaceId);
+  }
+
+  listAttachmentEntryIds(actor: ActorContext, workspaceId: string): Result<readonly string[], DomainError> {
+    return listAttachmentEntryIds(this.db, actor, workspaceId);
   }
 
   saveFxRate(actor: ActorContext, rate: FxRateRecord): Result<FxRateRecord, DomainError> {

@@ -49,6 +49,7 @@ interface PostDeps {
   readonly requestId: string;
   readonly nowIso: string;
   readonly entryId: () => string;
+  readonly noteEntry?: (entryId: string, description: string, categoryId: string | null) => void;
 }
 
 export function notPosted(requestId: string, reasonCode: string, message: string): PostOutcome {
@@ -116,8 +117,9 @@ export function postManual(deps: PostDeps, workspace: Workspace, input: ManualPo
   if (payment === null || category === null) {
     return notPosted(deps.requestId, "not_found", "还没有可记的收付账户。完整手动记账将在 Phase 4B 接入。");
   }
+  const entryId = deps.entryId();
   const posted = postStandard(deps.store, commandOf(deps.actor, deps.logger, deps.requestId, deps.nowIso), {
-    entryId: deps.entryId(),
+    entryId,
     workspaceId: workspace.id,
     txDate: input.txDate,
     accrualPeriod: input.txDate.slice(0, 7),
@@ -131,6 +133,7 @@ export function postManual(deps: PostDeps, workspace: Workspace, input: ManualPo
   if (!posted.ok) {
     return notPosted(deps.requestId, posted.error.reasonCode, posted.error.message);
   }
+  deps.noteEntry?.(entryId, input.description, null);
   return layersOf(deps, workspace.id);
 }
 
@@ -148,14 +151,16 @@ export function confirmInvoice(deps: PostDeps, workspace: Workspace, workspaces:
     if (personal === undefined || cash === null || receivable === null || payable === null) {
       return notPosted(deps.requestId, "not_found", "公私垫付的账户还不齐，这次没有入账。");
     }
+    const personalEntryId = deps.entryId();
+    const companyEntryId = deps.entryId();
     const linked = postPersonalAdvance(deps.store, ctx, {
       txDate: input.txDate,
       accrualPeriod: input.txDate.slice(0, 7),
       description: input.description,
       amountMinor: input.grossMinor,
-      personal: { entryId: deps.entryId(), workspaceId: personal.id, cashAccountId: cash, receivableAccountId: receivable },
+      personal: { entryId: personalEntryId, workspaceId: personal.id, cashAccountId: cash, receivableAccountId: receivable },
       company: {
-        entryId: deps.entryId(),
+        entryId: companyEntryId,
         workspaceId: workspace.id,
         expenseAccountId: input.categoryAccountId,
         payableAccountId: payable,
@@ -164,10 +169,13 @@ export function confirmInvoice(deps: PostDeps, workspace: Workspace, workspaces:
     if (!linked.ok) {
       return notPosted(deps.requestId, linked.error.reasonCode, linked.error.message);
     }
+    deps.noteEntry?.(personalEntryId, input.description, null);
+    deps.noteEntry?.(companyEntryId, input.description, null);
     return layersOf(deps, workspace.id);
   }
+  const entryId = deps.entryId();
   const posted = postStandard(deps.store, ctx, {
-    entryId: deps.entryId(),
+    entryId,
     workspaceId: workspace.id,
     txDate: input.txDate,
     accrualPeriod: input.txDate.slice(0, 7),
@@ -185,5 +193,6 @@ export function confirmInvoice(deps: PostDeps, workspace: Workspace, workspaces:
   if (!posted.ok) {
     return notPosted(deps.requestId, posted.error.reasonCode, posted.error.message);
   }
+  deps.noteEntry?.(entryId, input.description, null);
   return layersOf(deps, workspace.id);
 }

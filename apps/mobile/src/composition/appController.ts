@@ -4,6 +4,7 @@ import { readAssets } from "./assetRead";
 import { type AppControllerDeps } from "./appControllerTypes";
 import { presentTurn, sendAssistantMessage, type StoredTurn } from "./chatThread";
 import { calendarQuery, companyFilter, dueCount, personalFilter, shiftMonth, todayOf, totalsMatch } from "./controllerSupport";
+import { bindDaily } from "./dailyBooks";
 import {
   confirmInvoice,
   notPosted,
@@ -43,6 +44,7 @@ export interface AccountChoice {
   readonly name: string;
   readonly includeInNetWorth: boolean;
   readonly groupKind: string;
+  readonly currency: Workspace["baseCurrency"];
 }
 
 function fail(requestId: string, message: string): ScreenFailure {
@@ -77,6 +79,7 @@ export function createAppController(deps: AppControllerDeps) {
   }
 
   boot();
+  const daily = bindDaily(deps, current, workspaces);
 
   function forgetCard(workspaceId: string, cardId: string): void {
     suggestions.delete(cardId);
@@ -258,6 +261,7 @@ export function createAppController(deps: AppControllerDeps) {
           name: account.name,
           includeInNetWorth: account.includeInNetWorth,
           groupKind: account.groupKind,
+          currency: account.currency,
         }));
     },
     calendar(): CalendarScreenModel | ScreenFailure {
@@ -300,7 +304,7 @@ export function createAppController(deps: AppControllerDeps) {
         return notPosted(id, "not_found", "还没有账本。");
       }
       return postManual(
-        { store: deps.store, actor: deps.actor, logger: deps.logger, requestId: id, nowIso: deps.now(), entryId: deps.entryId },
+        { store: deps.store, actor: deps.actor, logger: deps.logger, requestId: id, nowIso: deps.now(), entryId: deps.entryId, noteEntry: daily.remember },
         workspace,
         input,
       );
@@ -323,7 +327,7 @@ export function createAppController(deps: AppControllerDeps) {
         return notPosted(id, "already_confirmed", "这张确认卡已经入账，不能再记一次。");
       }
       const posted = confirmInvoice(
-        { store: deps.store, actor: deps.actor, logger: deps.logger, requestId: id, nowIso: deps.now(), entryId: deps.entryId },
+        { store: deps.store, actor: deps.actor, logger: deps.logger, requestId: id, nowIso: deps.now(), entryId: deps.entryId, noteEntry: daily.remember },
         workspace,
         workspaces(),
         input,
@@ -350,6 +354,7 @@ export function createAppController(deps: AppControllerDeps) {
         onDelta,
       });
     },
+    ...daily.api,
   };
 }
 
