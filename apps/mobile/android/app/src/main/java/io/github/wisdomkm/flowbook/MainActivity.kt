@@ -3,7 +3,10 @@ package io.github.wisdomkm.flowbook
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.View
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 import com.facebook.react.ReactActivity
@@ -21,6 +24,15 @@ class MainActivity : ReactActivity() {
     setTheme(R.style.AppTheme);
     super.onCreate(null)
     WindowCompat.setDecorFitsSystemWindows(window, false)
+    val contentView = findViewById<View>(android.R.id.content)
+    ViewCompat.setOnApplyWindowInsetsListener(contentView) { view, insets ->
+      val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      if (view.paddingBottom != imeBottom) {
+        view.setPadding(0, 0, 0, imeBottom)
+      }
+      insets
+    }
+    ViewCompat.requestApplyInsets(contentView)
     window.statusBarColor = Color.TRANSPARENT
     window.navigationBarColor = Color.TRANSPARENT
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

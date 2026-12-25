@@ -22,6 +22,7 @@ export const REASON = {
   assistantEmpty: "assistant_empty",
   visionRejected: "vision_rejected",
   gatewayFailed: "gateway_failed",
+  rateLimited: "rate_limited",
 } as const;
 
 export type ReasonCode = (typeof REASON)[keyof typeof REASON];

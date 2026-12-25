@@ -196,3 +196,9 @@ BEGIN
   SELECT RAISE(ABORT, 'audit_logs append-only');
 END;
 `;
+
+export const SCHEMA_V2_DOWN = `
+DROP TRIGGER IF EXISTS audit_logs_block_delete;
+DROP TRIGGER IF EXISTS audit_logs_block_update;
+DROP INDEX IF EXISTS journal_lines_entry_direction;
+`;

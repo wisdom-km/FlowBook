@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, StatusBar, Text, View } from "react-native";
+import { ActivityIndicator, Platform, StatusBar, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as Font from "expo-font";
 import { createAppGraph, type AppGraph } from "./src/composition/appGraph";
@@ -58,6 +58,12 @@ function Boot() {
       live = false;
     };
   }, []);
+  useEffect(() => {
+    if (graph === null) {
+      return;
+    }
+    return graph.attachErrorCapture(Platform.OS);
+  }, [graph]);
   if (bootId !== null) {
     return (
       <SafeAreaView style={styles.boot}>

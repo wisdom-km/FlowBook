@@ -20,10 +20,10 @@ flowchart TD
 
 ## 当前状态
 
-- **阶段**：Phase 0 已合入 `main`（`e9d0d7ea6080d16f7c8d8e67d17b2b6dc1252cfb`，PR #1）。Phase 1A 复式核心与四处会计边界修复在 `feat/phase-1a-core-ledger`。PR #2 的合入状态以 GitHub 上该 PR 的 `mergedAt` 为准。
-- **视觉合同**：`D:\flowbook-ui-stitch\` 全套 18 屏 Stitch 原型图与 [`DESIGN.md`](file:///D:/flowbook-ui-stitch/DESIGN.md) 已确认。
+- **版本**：v1.0.0（发布准备中。本仓库还没有打 `v1.0.0` 标签，也没有 GitHub Release）。
+- **产品**：全套 19 屏 Stitch v2、10 套渐变主题、AI 思考链与多模态识票、个人/公司双账本与 4 层资产、`.flowbook` 备份恢复。
+- **视觉合同**：`D:\flowbook-ui-stitch\v2\`。像素对照和真机安装以执行计划里的「未核实」为准，不在这里写成已经看过。
 - **字体方案**：默认「系统原生中文字体 + 开源 `Inter` 金融数字」，支持切换开源 `思源黑体 Noto Sans SC`（全部 SIL OFL 1.1，严禁打包苹果字体）。
-- **业务代码**：`packages/core` 有整数金额、复式入账、税额校核、公私联动、借贷、退款、校准、4 层资产计算、银行卡预设和微信/支付宝账单解析。SQLite、XLSX 提取、`.flowbook`/`.flowclaim`、旁路 JSON 和滚动日志在 `apps/mobile/src/adapters`。没有 AI 网络请求或 18 屏界面。
 
 ## 开源协议与仓库
 
@@ -46,12 +46,32 @@ Phase 4C 已重新生成 `apps/mobile/android`（`CI=1 npx expo prebuild --platf
 
 ## 常用命令
 
+新开一个终端，进入 `D:\FlowBook` 后：
+
 ```powershell
 pnpm install --frozen-lockfile
-pnpm typecheck
-pnpm test
 .\scripts\check.ps1
 ```
+
+`.\scripts\check.ps1` 依次做类型检查、测试、密钥扫描和 `node scripts/check-release.mjs`。
+
+离线 Release APK（不进 Git）。在 `D:\FlowBook\apps\mobile\android` 执行：
+
+```powershell
+$env:JAVA_HOME = "D:\Andiord\jbr"
+.\gradlew.bat assembleRelease
+Copy-Item app\build\outputs\apk\release\app-release.apk D:\FlowBook\apk\流记-v1.0.0-release.apk -Force
+Copy-Item app\build\outputs\apk\release\app-release.apk D:\FlowBook\apk\流记-release.apk -Force
+```
+
+未设置 `FLOWBOOK_RELEASE_STORE_FILE` 时，Release 仍用调试签名，方便本机覆盖安装。设置了该环境变量才改用外部 keystore。密码不要写进仓库。
+
+## 版本回滚步骤
+
+1. 先在流记设置里导出 `.flowbook` 备份，确认文件还在。没有这份备份时，不要覆盖安装更旧的包。
+2. 代码退回上一版标签：`git checkout <上一个版本标签>`。`v1.0.0` 要等本分支合入 main 之后再打 annotated tag。本 PR 不打标签、不发 Release。
+3. 安装上一版 APK。Android 不能直接把 versionCode 2 降到 1。先卸载，或先保留上面的备份再安装旧包，然后用备份恢复。
+4. 数据库结构从第 2 版退回第 1 版时，只删除 `journal_lines_entry_direction` 索引和两条 `audit_logs` 触发器，不删除账本行。开发侧调用 `rollbackMigration(db, 1)`。第 1 版没有 `down`，不能退回 0。
 
 Android Studio 打开 `apps/mobile/android` 前，确认本机 `apps/mobile/android/local.properties` 含 `sdk.dir=D\:\\DevAndroidSdk`（该文件不进 Git），Gradle JDK 指向 `D:\Andiord\jbr`。
 

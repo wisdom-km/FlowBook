@@ -1,4 +1,4 @@
-import { SCHEMA_V1, SCHEMA_V2 } from "./schemaV1";
+import { SCHEMA_V1, SCHEMA_V2, SCHEMA_V2_DOWN } from "./schemaV1";
 import type { SqlExecutor } from "./sqlDriver";
 import { integer, rowObject } from "./sqlRows";
 
@@ -6,11 +6,17 @@ export interface MigrationStep {
   readonly version: number;
   readonly name: string;
   readonly up: (db: SqlExecutor) => void;
+  readonly down?: (db: SqlExecutor) => void;
 }
 
 export const MIGRATIONS: readonly MigrationStep[] = [
   { version: 1, name: "core-tables", up: (db) => db.execSync(SCHEMA_V1) },
-  { version: 2, name: "line-index-and-audit-lock", up: (db) => db.execSync(SCHEMA_V2) },
+  {
+    version: 2,
+    name: "line-index-and-audit-lock",
+    up: (db) => db.execSync(SCHEMA_V2),
+    down: (db) => db.execSync(SCHEMA_V2_DOWN),
+  },
 ];
 
 export function readUserVersion(db: SqlExecutor): number {
@@ -47,5 +53,47 @@ export function migrate(db: SqlExecutor, steps: readonly MigrationStep[] = MIGRA
       throw new Error(`迁移 ${step.version} 没有写上 user_version。见 ARCHITECTURE.md 第 9.2 节。`);
     }
     version = stored;
+  }
+}
+
+export function rollbackMigration(db: SqlExecutor, targetVersion: number, steps: readonly MigrationStep[] = MIGRATIONS): void {
+  if (!Number.isSafeInteger(targetVersion) || targetVersion < 0) {
+    throw new Error("回退目标必须是非负整数。见 ARCHITECTURE.md 第 9.2 节。");
+  }
+  const current = readUserVersion(db);
+  if (targetVersion > current) {
+    throw new Error(`回退目标 ${targetVersion} 高于当前 user_version ${current}。见 ARCHITECTURE.md 第 9.2 节。`);
+  }
+  if (targetVersion === current) {
+    return;
+  }
+  const downward = steps
+    .filter((step) => step.version > targetVersion && step.version <= current)
+    .slice()
+    .sort((left, right) => right.version - left.version);
+  const pending: Array<{ readonly version: number; readonly down: (db: SqlExecutor) => void }> = [];
+  let expected = current;
+  for (const step of downward) {
+    if (step.version !== expected) {
+      throw new Error(`回退版本从 ${expected} 跳到 ${step.version}，必须连续向后。见 ARCHITECTURE.md 第 9.2 节。`);
+    }
+    if (step.down === undefined) {
+      throw new Error(`迁移 ${step.version} 没有 down，拒绝回退。见 ARCHITECTURE.md 第 9.2 节。`);
+    }
+    pending.push({ version: step.version, down: step.down });
+    expected = step.version - 1;
+  }
+  if (expected !== targetVersion) {
+    throw new Error(`回退停在 ${expected}，没有到达 ${targetVersion}。见 ARCHITECTURE.md 第 9.2 节。`);
+  }
+  db.withTransactionSync(() => {
+    for (const step of pending) {
+      step.down(db);
+      setUserVersion(db, step.version - 1);
+    }
+  });
+  const stored = readUserVersion(db);
+  if (stored !== targetVersion) {
+    throw new Error(`回退后 user_version 是 ${stored}，不是 ${targetVersion}。见 ARCHITECTURE.md 第 9.2 节。`);
   }
 }

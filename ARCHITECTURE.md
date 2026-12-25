@@ -134,7 +134,7 @@ D:\FlowBook
 
 ### 9.2 核心表（V1 一次建齐；V2 只加索引和审计锁，不改已有行）
 
-打开连接时先执行 `PRAGMA journal_mode = WAL` 与 `PRAGMA foreign_keys = ON`。版本记在 `PRAGMA user_version`。V1 建表，V2 增加 `journal_lines(entry_id, direction)` 索引，以及 `audit_logs` 的 `BEFORE UPDATE` / `BEFORE DELETE` 触发器（追加写入，拒绝改删）。没有 `DROP TABLE`，没有空的 `onUpgrade`。
+打开连接时先执行 `PRAGMA journal_mode = WAL` 与 `PRAGMA foreign_keys = ON`。版本记在 `PRAGMA user_version`。V1 建表，V2 增加 `journal_lines(entry_id, direction)` 索引，以及 `audit_logs` 的 `BEFORE UPDATE` / `BEFORE DELETE` 触发器（追加写入，拒绝改删）。没有 `DROP TABLE`，没有空的 `onUpgrade`。`rollbackMigration` 只接受带 `down` 的步骤，按版本倒序在一个事务里执行并回写 `user_version`。V2 的 `down` 只删除上述索引和两个触发器，不删账本行。V1 没有 `down`，拒绝退回 0。
 
 1. `workspaces`：`id, type('personal'|'company'), name, base_currency, theme_key, default_account_id, created_at, archived_at`
 2. `accounts`：`id, workspace_id, group_kind('liquid'|'valuation'|'receivable'|'liability'), subtype, bank_preset_code, name, card_last4, currency, include_in_net_worth, opening_balance_minor, opening_rate_e6, credit_limit_minor, billing_day, due_day, archived_at`。`card_last4` 只允许 4 位数字或空，不存完整卡号。
@@ -199,6 +199,9 @@ D:\FlowBook
 | `font_load_failed` | WARN | 启动时 `expo-font` 加载本地 Inter 失败。只记 `reason_code`（异常类名）。不阻塞启动，界面回退系统字体 |
 | `sidecar_json_unreadable` | WARN | 旁路 JSON 损坏并改名为 `.bad`（`cause`: `invalid_json`）。不记录文件正文 |
 | `ui_render_failed` | ERROR | 界面渲染未捕获异常。只记 `reason_code`（异常类名）。不记堆栈，不记异常消息正文 |
+| `ai_request_rate_limited` | WARN | 本地频次或日配额拒绝 AI 调用。只记 `mode` 与 `reason_code`。不发网络。不写提示词、密钥、回复或图片 |
+| `js_unhandled_error` | ERROR | 未捕获的 JS 异常。只记 `version`、`platform`、`error_code`、`fatal`。不记堆栈和异常消息 |
+| `js_unhandled_rejection` | ERROR | 未处理的 Promise 拒绝。只记 `version`、`platform`、`error_code`。不记堆栈和拒绝原因原文 |
 
 - **界面兜底（M-05，Phase 0 已落地）**：`apps/mobile/App.tsx` 外层是 `AppErrorBoundary`。未捕获的渲染异常只向用户显示人话「应用发生意外错误，请重试或导出诊断日志」和 `request_id`（`err_` + 毫秒时间戳）。堆栈不进界面。日志走注入的 `AppLogger`，界面不写文件、不发网络。Phase 2B 的 `RollingFileLogger` 已按本节格式落盘，并提供 `flush()` 与 `exportMergedLogs(requestId)`。设置页可以查看并导出最近 2 天脱敏日志。真机导出未核实。
 - **Phase 2B 已记的事件**：`bill_import_done` / `bill_import_failed`（字段只有 `added`、`transfer`、`skipped`、`cause`）、`backup_exported` / `backup_restored` / `backup_failed`（`kind`、`entries`、`cause`）、`log_export_done`、`sidecar_json_unreadable`。导入和备份日志不写金额、商户名或单号。
@@ -231,8 +234,9 @@ D:\FlowBook
 ## 14. 质量属性场景
 
 - **财务准确性**：任意一笔复杂交易（多币种实扣、拆单、垫付联动、退款），借贷和差额严格为 `0`（整数分）。流水按日汇总只由核心 `summarizeDayFlow` 计算，UI 不累加金额。跳过 `approvalStatus === voided` 与 `entryKind === void`。标准支出计入 `expenseMinor`，退款冲减 `expenseMinor`（与净支出同一口径，不记成收入），标准收入计入 `incomeMinor`。转账、借贷、校准不计入。金额为 0 时界面显示 `0.00`，不用 `-0.00` 或 `+0.00`。
-- **沉浸式底栏**：`MainActivity` 在 `super.onCreate` 之后用已有的 `WindowCompat` 把内容铺到系统栏下面。状态栏和导航栏透明。API 29 起关闭 `isNavigationBarContrastEnforced` 与 `isStatusBarContrastEnforced`。`styles.xml` 同步 `windowLightNavigationBar` 和两项 `enforce*Contrast=false`。不新增 Gradle 依赖。Dock 背景是 `theme.dock`，Tab 行最小高度 58，图标 24，底部用 `insets.bottom` 的同色块铺到物理底边。主壳只避开顶和左右；冷启动、栈页、覆盖层和确认卡的 `SafeAreaView` 含底部。侧栏盖住状态栏和导航栏，内容用 `insets.top` 与 `insets.bottom` 内缩。键盘打开时主壳不画 Dock，由 `KeyboardSafeView` 让出键盘。生物识别开放态根视图只有 `flex: 1`，不给整棵子树加 12px 内边距；不可用提示单独包 12px。
+- **沉浸式底栏**：`MainActivity` 在 `super.onCreate` 之后用已有的 `WindowCompat` 把内容铺到系统栏下面。状态栏和导航栏透明。API 29 起关闭 `isNavigationBarContrastEnforced` 与 `isStatusBarContrastEnforced`。`styles.xml` 同步 `windowLightNavigationBar` 和两项 `enforce*Contrast=false`。不新增 Gradle 依赖。Dock 背景是 `theme.dock`，Tab 行最小高度 58，图标 24，底部用 `insets.bottom` 的同色块铺到物理底边。主壳只避开顶和左右；冷启动、栈页、覆盖层和确认卡的 `SafeAreaView` 含底部。侧栏盖住状态栏和导航栏，内容用 `insets.top` 与 `insets.bottom` 内缩。键盘打开时主壳不画 Dock。Android 由 `MainActivity` 用 IME inset 收缩 content 高度；`KeyboardSafeView` 在 Android 不再按 `endCoordinates.height` 垫高。iOS 仍用 `KeyboardAvoidingView` 的 `padding`。生物识别开放态根视图只有 `flex: 1`，不给整棵子树加 12px 内边距；不可用提示单独包 12px。
 - **思考展示与估值预设**：助手回传 `thinking` 与 `thoughtSeconds`。思考正文可以进会话 sidecar，供气泡折叠展示。任何 logger 事件仍只保留 `reasoning_chars`，不写 `reasoningText` 或 `thinking`。`BANK_PRESETS` 保持 34 项。黄金、定投、股票、期权、定期、数字资产和固定资产在独立的 `VALUATION_PRESETS`。日历星期与日期共用 `flex: 1` 列。
+- **Phase 8 键盘与发布**：Android 在 `setDecorFitsSystemWindows(window, false)` 之后用 `WindowInsetsCompat.Type.ime()` 设置 content 根视图的 `paddingBottom`。键盘关闭时该值为 0，Dock 仍贴物理底边。`KeyboardSafeView` 在 Android 不再累加 `endCoordinates.height`。`FlowBottomSheet` 只在 iOS 监听键盘。首页输入为单行，`returnKeyType="send"`。运行时版本常量是 `packages/core/src/version.ts` 的 `APP_VERSION` 与 `DB_SCHEMA_VERSION`。落盘日志每行带 `version`，调用方已写的同名字段不覆盖。对话和识图在发网络前走 `createAiRateLimiter`（默认每分钟 20 次、自然日 200 次）。超限记 `ai_request_rate_limited` 并返回 `rate_limited`。`installGlobalErrorCapture` 记录 `js_unhandled_error` 与 `js_unhandled_rejection`。
 - **可诊断性**：AI 返回空正文或断网失败时，界面给出带 `request_id` 的人话提示，导出脱敏日志可在 1 分钟内定位 `finish_reason` 与出错层级（定位耗时待定标）。
 - **可恢复性**：误导入账单或误删数据前必有本地快照，破坏 `.flowbook` 包后导入失败不损坏现有账本。
 
