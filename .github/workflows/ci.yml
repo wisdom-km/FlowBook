@@ -38,3 +38,6 @@ jobs:
 
       - name: Secret scan
         run: node scripts/scan-secrets.mjs
+
+      - name: Release metadata
+        run: node scripts/check-release.mjs

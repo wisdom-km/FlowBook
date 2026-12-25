@@ -31,5 +31,11 @@ if ($LASTEXITCODE -ne 0) {
   Stop-Check "密钥扫描失败，退出码 $LASTEXITCODE。修复：移出密钥，只保留 .env.example 空占位。见 RULES.md 红线 R-1 与 ARCHITECTURE.md 第 11 节。" $LASTEXITCODE
 }
 
-Write-Host "scripts/check.ps1 通过：typecheck + test + 密钥扫描，退出码 0。"
+Write-Host ">> node scripts/check-release.mjs"
+node scripts/check-release.mjs
+if ($LASTEXITCODE -ne 0) {
+  Stop-Check "版本发布检查失败，退出码 $LASTEXITCODE。修复：让根 package.json、core、mobile、app.json、versionName 与 APP_VERSION 使用同一个 SemVer，CHANGELOG 要有这个版本的标题，并保留 .github/dependabot.yml。见 scripts/check-release.mjs。" $LASTEXITCODE
+}
+
+Write-Host "scripts/check.ps1 通过：typecheck + test + 密钥扫描 + 版本发布检查，退出码 0。"
 exit 0

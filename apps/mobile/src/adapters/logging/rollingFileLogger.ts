@@ -1,4 +1,4 @@
-import { LogLine, type AppLogger, type LogFields, type LogLevel } from "@flowbook/core";
+import { APP_VERSION, LogLine, type AppLogger, type LogFields, type LogLevel } from "@flowbook/core";
 import type { FileSystemPort } from "../storage/fileSystemPort";
 import { joinPath } from "../storage/pathJoin";
 
@@ -19,6 +19,7 @@ export interface RollingFileLoggerOptions {
   readonly fs: FileSystemPort;
   readonly logsDir: string;
   readonly now: () => Date;
+  readonly appVersion?: string;
 }
 
 function utf8Size(value: string): number {
@@ -130,6 +131,14 @@ export class RollingFileLogger implements AppLogger {
     return bytes ? decodeText(bytes) : "";
   }
 
+  private withVersion(fields?: LogFields): LogFields {
+    const version = this.options.appVersion ?? APP_VERSION;
+    if (fields !== undefined && Object.prototype.hasOwnProperty.call(fields, "version")) {
+      return fields;
+    }
+    return { ...fields, version };
+  }
+
   private write(level: LogLevel, event: string, requestId: string, module: string, fields?: LogFields): void {
     try {
       this.writeLine(level, event, requestId, module, fields);
@@ -151,7 +160,7 @@ export class RollingFileLogger implements AppLogger {
       event,
       requestId,
       module,
-      fields,
+      fields: this.withVersion(fields),
     });
     let next = `${prior}${line}\n`;
     if (utf8Size(next) > DAY_BYTES) {

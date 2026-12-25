@@ -1,5 +1,6 @@
 import {
   REASON,
+  createAiRateLimiter,
   domainError,
   err,
   ok,
@@ -15,10 +16,12 @@ import {
   type StreamChatRequest,
   type StreamChatResult,
   type StreamDelta,
+  type AiRateLimiter,
   type ThinkingGear,
   type VisionExtractRequest,
   type VisionExtractResult,
 } from "@flowbook/core";
+import { refuseIfRateLimited } from "./aiRateGate";
 import { probeModelConnection } from "./modelProbe";
 import { createSseAccumulator, type SseSnapshot } from "./sseStream";
 
@@ -40,6 +43,9 @@ export interface OpenAiGatewayOptions {
   readonly fetchFn?: GatewayFetch;
   readonly now?: () => number;
   readonly timeoutMs?: number;
+  readonly maxPerMinute?: number;
+  readonly maxPerDay?: number;
+  readonly rateGate?: AiRateLimiter;
 }
 
 interface AiLog {
@@ -154,6 +160,11 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
     });
   const now = options.now ?? (() => Date.now());
   const timeoutMs = options.timeoutMs ?? 20_000;
+  const gate = options.rateGate ?? createAiRateLimiter({
+    now,
+    maxPerMinute: options.maxPerMinute,
+    maxPerDay: options.maxPerDay,
+  });
   const downgrade = new Set<string>();
 
   async function post(endpoint: ModelEndpoint, body: unknown): Promise<Response> {
@@ -190,6 +201,10 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
     },
 
     async streamChat(request: StreamChatRequest): Promise<Result<StreamChatResult, DomainError>> {
+      const limited = refuseIfRateLimited(gate, options.logger, "chat", request.requestId);
+      if (limited !== null) {
+        return err(limited);
+      }
       const started = now();
       const key = `${options.chat.baseUrl}|${options.chat.model}`;
       const inputChars = charsOf(request.messages);
@@ -282,6 +297,10 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
     },
 
     async extractVision(request: VisionExtractRequest): Promise<Result<VisionExtractResult, DomainError>> {
+      const limited = refuseIfRateLimited(gate, options.logger, "vision", request.requestId);
+      if (limited !== null) {
+        return err(limited);
+      }
       const started = now();
       const instruction =
         request.schema === "personal"

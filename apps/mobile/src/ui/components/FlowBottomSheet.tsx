@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Keyboard, Pressable, StyleSheet, View, type KeyboardEvent } from "react-native";
+import { Keyboard, Platform, Pressable, StyleSheet, View, type KeyboardEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { MIN_TOUCH_TARGET, radius } from "../tokens/tokens";
@@ -15,6 +15,9 @@ export function FlowBottomSheet(props: FlowBottomSheetProps) {
   const insets = useSafeAreaInsets();
   const [pad, setPad] = useState(0);
   useEffect(() => {
+    if (Platform.OS !== "ios") {
+      return;
+    }
     const show = Keyboard.addListener("keyboardDidShow", (event: KeyboardEvent) => {
       setPad(event.endCoordinates.height);
     });

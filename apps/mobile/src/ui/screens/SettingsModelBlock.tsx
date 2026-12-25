@@ -96,6 +96,7 @@ export function SettingsModelBlock(props: SettingsModelBlockProps) {
   return (
     <View>
       <Text style={[styles.section, { color: theme.inkMuted }]}>AI 识别与助手</Text>
+      <Text style={{ color: theme.inkMuted, fontSize: 12 }}>本地已开启调用频次保护；建议同时在 API 服务商后台设置消费上限。</Text>
       <GroupedCard>
         <View style={styles.pad}>
           <Fold title="对话模型" summary={chatOn ? chatModel || "已配置" : "未配置"} open={chatOpen} onToggle={() => setChatOpen((value) => !value)} />

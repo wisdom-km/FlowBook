@@ -57,11 +57,24 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   }, [workspaceId, props.controller, props.onChange]);
   const messages = props.controller.messages();
   const listRef = useRef<FlatList<ChatMessageModel>>(null);
+  const awayFromTail = useRef(false);
   const stick = () => {
     props.controller.beginProgrammaticScroll();
     listRef.current?.scrollToEnd({ animated: false });
     requestAnimationFrame(() => props.controller.endProgrammaticScroll());
   };
+  const stickRef = useRef(stick);
+  stickRef.current = stick;
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => {
+      if (props.controller.messages().length > 0 && !awayFromTail.current) {
+        stickRef.current();
+      }
+    });
+    return () => {
+      show.remove();
+    };
+  }, [props.controller]);
   const send = () => {
     const text = draft.trim();
     if (text.length === 0 || pending) {
@@ -101,6 +114,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
     }
     return live;
   })();
+  const canSend = draft.trim().length > 0 && !pending;
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <View style={styles.top}>
@@ -127,7 +141,12 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         contentContainerStyle={styles.listContent}
         onScrollBeginDrag={() => props.controller.beginUserDrag()}
         onScrollEndDrag={() => props.controller.endUserDrag()}
-        onScroll={() => {
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        onScroll={(event) => {
+          const native = event.nativeEvent;
+          const gap = native.contentSize.height - native.layoutMeasurement.height - native.contentOffset.y;
+          awayFromTail.current = gap > 48;
           props.controller.noteScroll();
           if (props.controller.dismissKeyboard()) {
             Keyboard.dismiss();
@@ -174,10 +193,11 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
             <Text style={[styles.plusText, { color: theme.ink }]}>+</Text>
           </Pressable>
           <TextInput
-            multiline
             value={draft}
             placeholder="记一笔，或问这个账本"
             placeholderTextColor={theme.inkSubtle}
+            returnKeyType="send"
+            onSubmitEditing={send}
             onChangeText={(text) => {
               setDraft(text);
               props.controller.setDraft(text);
@@ -185,8 +205,8 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
             style={[styles.input, { color: theme.ink }]}
           />
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="发送" onPress={send} style={[styles.send, { backgroundColor: theme.primary }]}>
-          <ArrowUp color={theme.onPrimary} size={20} strokeWidth={ICON_STROKE} />
+        <Pressable accessibilityRole="button" accessibilityLabel="发送" disabled={!canSend} onPress={send} style={[styles.send, { backgroundColor: canSend ? theme.primary : theme.wash }]}>
+          <ArrowUp color={canSend ? theme.onPrimary : theme.inkMuted} size={20} strokeWidth={ICON_STROKE} />
         </Pressable>
       </View>
     </KeyboardSafeView>
@@ -203,10 +223,10 @@ const styles = StyleSheet.create({
   list: { flex: 1, paddingHorizontal: 12 },
   listContent: { paddingBottom: 28 },
   empty: { padding: 16 },
-  composerRow: { alignItems: "flex-end", flexDirection: "row", gap: 8, padding: 12 },
-  composer: { alignItems: "flex-end", borderRadius: 24, borderWidth: 1, flex: 1, flexDirection: "row" },
+  composerRow: { alignItems: "center", flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 12 },
+  composer: { alignItems: "center", borderRadius: 24, borderWidth: 1, flex: 1, flexDirection: "row", minHeight: 46, paddingRight: 8 },
   plus: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
   plusText: { fontSize: 24, fontWeight: typeRole.emphasis },
-  input: { flex: 1, maxHeight: 120, minHeight: MIN_TOUCH_TARGET, paddingRight: 12 },
+  input: { flex: 1, fontSize: 15, paddingRight: 12, paddingVertical: 10, textAlignVertical: "center" },
   send: { alignItems: "center", borderRadius: 22, height: 44, justifyContent: "center", width: 44 },
 });

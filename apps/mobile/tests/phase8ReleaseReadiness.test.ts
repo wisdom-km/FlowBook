@@ -1,0 +1,220 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { REASON, THINKING_OUTPUT_BUDGET, domainError, err, type AiRateLimiter, type AppLogger, type LogFields, type StreamChatRequest } from "@flowbook/core";
+import { afterEach, describe, expect, it } from "vitest";
+import { createOpenAiGateway, type GatewayFetch } from "../src/adapters/ai/openAiGateway";
+import { installGlobalErrorCapture, type ErrorHost } from "../src/adapters/logging/globalErrorCapture";
+import { RollingFileLogger } from "../src/adapters/logging/rollingFileLogger";
+import { MIGRATIONS, migrate, readUserVersion, rollbackMigration } from "../src/adapters/sqlite/migrations";
+import { integer, rowObject, text } from "../src/adapters/sqlite/sqlRows";
+import { nodeFileSystem } from "./nodeFileSystem";
+import { openNodeSqlExecutor } from "./nodeSqlExecutor";
+import type { SqlExecutor } from "../src/adapters/sqlite/sqlDriver";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const opened: Array<{ db: SqlExecutor; dir: string }> = [];
+const dirs: string[] = [];
+
+afterEach(() => {
+  for (const item of opened.splice(0)) {
+    item.db.closeSync();
+    rmSync(item.dir, { recursive: true, force: true });
+  }
+  for (const dir of dirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function source(rel: string): string {
+  return readFileSync(path.join(here, "..", rel), "utf8");
+}
+
+function fileDb(): SqlExecutor {
+  const dir = mkdtempSync(path.join(tmpdir(), "flowbook-phase8-"));
+  const db = openNodeSqlExecutor(path.join(dir, "ledger.db"));
+  opened.push({ db, dir });
+  return db;
+}
+
+function logsDir(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "flowbook-phase8-logs-"));
+  dirs.push(dir);
+  return dir;
+}
+
+function countNamed(db: SqlExecutor, kind: string, name: string): number {
+  return integer(
+    rowObject(db.getFirstSync("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = ? AND name = ?", kind, name)),
+    "n",
+  );
+}
+
+function recorder(): { logger: AppLogger; lines: string[] } {
+  const lines: string[] = [];
+  const write =
+    (level: "INFO" | "WARN" | "ERROR") =>
+    (event: string, requestId: string, module: string, fields?: LogFields): void => {
+      lines.push(`${level} ${event} ${requestId} ${module} ${JSON.stringify(fields ?? {})}`);
+    };
+  return { lines, logger: { info: write("INFO"), warn: write("WARN"), error: write("ERROR") } };
+}
+
+function chatRequest(): StreamChatRequest {
+  return {
+    requestId: "req-limit",
+    messages: [{ role: "user", content: "zz-apikey 不应进日志" }],
+    gear: "off",
+    maxOutputTokens: THINKING_OUTPUT_BUDGET.off,
+  };
+}
+
+describe("phase 8 release readiness", () => {
+  it("stops a rate-limited chat or vision call before any network write", async () => {
+    let calls = 0;
+    const fetchFn: GatewayFetch = async () => {
+      calls += 1;
+      throw new Error("不应发网络");
+    };
+    const gate: AiRateLimiter = {
+      allow: () => err(domainError(REASON.rateLimited, "AI 调用过于频繁或已达今日保护上限，请稍后再试，并建议在服务商后台设置费用上限。")),
+    };
+    const { logger, lines } = recorder();
+    const gateway = createOpenAiGateway({
+      chat: { baseUrl: "https://example.invalid/v1", model: "chat", apiKey: "zz-apikey" },
+      vision: { baseUrl: "https://example.invalid/v1", model: "vision", apiKey: "zz-apikey" },
+      logger,
+      fetchFn,
+      rateGate: gate,
+    });
+    const chat = await gateway.streamChat(chatRequest());
+    const vision = await gateway.extractVision({
+      requestId: "req-vision-limit",
+      schema: "personal",
+      image: { mimeType: "image/jpeg", base64: "aaaa" },
+    });
+    expect(calls).toBe(0);
+    expect(chat.ok).toBe(false);
+    expect(vision.ok).toBe(false);
+    if (!chat.ok) {
+      expect(chat.error.reasonCode).toBe("rate_limited");
+    }
+    const joined = lines.join("\n");
+    expect(joined).toContain("ai_request_rate_limited");
+    expect(joined).toContain("req-limit");
+    expect(joined).toContain("req-vision-limit");
+    expect(joined).toContain("rate_limited");
+    expect(joined).not.toContain("zz-apikey");
+    expect(joined).not.toContain("不应进日志");
+  });
+
+  it("migrates v0 to v2, rolls back to v1 without dropping rows, then upgrades again", () => {
+    const db = fileDb();
+    expect(readUserVersion(db)).toBe(0);
+    migrate(db, MIGRATIONS.filter((step) => step.version === 1));
+    expect(readUserVersion(db)).toBe(1);
+    db.runSync(
+      `INSERT INTO workspaces (id, type, name, base_currency, theme_key, default_account_id, created_at, archived_at)
+       VALUES (?, 'personal', 'kept', 'CNY', NULL, NULL, '2026-12-25T00:00:00.000Z', NULL)`,
+      "ws-keep",
+    );
+    db.runSync(
+      `INSERT INTO audit_logs (id, workspace_id, request_id, event, reason_code, created_at)
+       VALUES ('aud-keep', 'ws-keep', 'req-keep', 'entry_saved', NULL, '2026-12-25T00:00:00.000Z')`,
+    );
+    migrate(db);
+    expect(readUserVersion(db)).toBe(2);
+    expect(countNamed(db, "index", "journal_lines_entry_direction")).toBe(1);
+    expect(countNamed(db, "trigger", "audit_logs_block_delete")).toBe(1);
+    expect(countNamed(db, "trigger", "audit_logs_block_update")).toBe(1);
+    rollbackMigration(db, 1);
+    expect(readUserVersion(db)).toBe(1);
+    expect(countNamed(db, "index", "journal_lines_entry_direction")).toBe(0);
+    expect(countNamed(db, "trigger", "audit_logs_block_delete")).toBe(0);
+    expect(countNamed(db, "trigger", "audit_logs_block_update")).toBe(0);
+    expect(text(rowObject(db.getFirstSync("SELECT name FROM workspaces WHERE id = ?", "ws-keep")), "name")).toBe("kept");
+    expect(integer(rowObject(db.getFirstSync("SELECT COUNT(*) AS n FROM audit_logs")), "n")).toBe(1);
+    expect(() => rollbackMigration(db, 0)).toThrow(/没有 down/);
+    migrate(db);
+    expect(readUserVersion(db)).toBe(2);
+    expect(countNamed(db, "index", "journal_lines_entry_direction")).toBe(1);
+    expect(text(rowObject(db.getFirstSync("SELECT name FROM workspaces WHERE id = ?", "ws-keep")), "name")).toBe("kept");
+    expect(integer(rowObject(db.getFirstSync("SELECT COUNT(*) AS n FROM audit_logs")), "n")).toBe(1);
+  });
+
+  it("writes version 1.0.0 on each log line and still drops secrets", async () => {
+    const dir = logsDir();
+    const logger = new RollingFileLogger({ fs: nodeFileSystem(), logsDir: dir, now: () => new Date("2026-12-25T08:00:00.000Z") });
+    logger.info("saved", "req-ver", "mobile.logs", { apiKey: "zz-apikey", content: "回复正文不应落盘", note: "可见" });
+    logger.info("saved", "req-own", "mobile.logs", { version: "9.9.9", note: "自带版本" });
+    await logger.flush();
+    const text = await logger.exportMergedLogs("req-ver");
+    expect(text).toContain("req-ver");
+    expect(text).toContain("version=1.0.0");
+    expect(text).toContain("note=可见");
+    expect(text).toContain("version=9.9.9");
+    expect(text).not.toContain("zz-apikey");
+    expect(text).not.toContain("回复正文不应落盘");
+    const own = text.split("\n").find((line) => line.includes("req-own"));
+    expect(own).toContain("version=9.9.9");
+    expect(own).not.toContain("1.0.0");
+  });
+
+  it("records a sanitized js_unhandled_error that can be found by request id", async () => {
+    const dir = logsDir();
+    const logger = new RollingFileLogger({ fs: nodeFileSystem(), logsDir: dir, now: () => new Date("2026-12-25T09:00:00.000Z") });
+    let handler: (error: unknown, isFatal?: boolean) => void = () => undefined;
+    let forwarded = 0;
+    const host: ErrorHost = {
+      ErrorUtils: {
+        getGlobalHandler: () => () => {
+          forwarded += 1;
+        },
+        setGlobalHandler: (next) => {
+          handler = next;
+        },
+      },
+    };
+    const uninstall = installGlobalErrorCapture({
+      logger,
+      platform: "android",
+      appVersion: "1.0.0",
+      makeRequestId: () => "err-phase8",
+      host,
+    });
+    handler(new Error("zz-apikey amt-4242"), true);
+    expect(forwarded).toBe(1);
+    uninstall();
+    await logger.flush();
+    const text = await logger.exportMergedLogs("err-phase8");
+    expect(text).toContain("js_unhandled_error");
+    expect(text).toContain("err-phase8");
+    expect(text).toContain("version=1.0.0");
+    expect(text).toContain("platform=android");
+    expect(text).toContain("error_code=Error");
+    expect(text).toContain("fatal=true");
+    expect(text).not.toContain("zz-apikey");
+    expect(text).not.toContain("amt-4242");
+  });
+
+  it("keeps Android IME padding in the activity and out of the JS keyboard pad", () => {
+    const activity = source("android/app/src/main/java/io/github/wisdomkm/flowbook/MainActivity.kt");
+    expect(activity).toContain("WindowInsetsCompat.Type.ime()");
+    expect(activity).toContain("setOnApplyWindowInsetsListener");
+    expect(activity).toContain("requestApplyInsets");
+    const safe = source("src/ui/components/KeyboardSafeView.tsx");
+    expect(safe).not.toContain("endCoordinates");
+    expect(safe).toContain('behavior="padding"');
+    const sheet = source("src/ui/components/FlowBottomSheet.tsx");
+    const guard = sheet.indexOf('Platform.OS !== "ios"');
+    const height = sheet.indexOf("endCoordinates.height");
+    expect(guard).toBeGreaterThanOrEqual(0);
+    expect(height).toBeGreaterThan(guard);
+    const home = source("src/ui/screens/AiHomeScreen.tsx");
+    expect(home).toContain('returnKeyType="send"');
+    expect(home).toContain("onSubmitEditing");
+    expect(home).toContain('keyboardDismissMode="on-drag"');
+    expect(home).not.toContain("multiline");
+  });
+});

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ChevronRight } from "lucide-react-native";
+import { APP_VERSION, DB_SCHEMA_VERSION } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
 import { PrimaryButton } from "../components/FlowButtons";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
@@ -189,7 +190,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
             {logsOpen ? tail.map((line) => <Text key={line} selectable style={{ color: theme.inkMuted }}>{line}</Text>) : null}
           </View>
         </GroupedCard>
-        <Text style={[styles.footer, { color: theme.inkMuted }]}>流记 v1.0 · 本机数据库第 1 版</Text>
+        <Text style={[styles.footer, { color: theme.inkMuted }]}>{`流记 v${APP_VERSION} · 数据库结构 v${DB_SCHEMA_VERSION}`}</Text>
       </ScrollView>
     </KeyboardSafeView>
   );
