@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Search } from "lucide-react-native";
 import type { AppController } from "../../composition/appController";
 import { BankBadge } from "../components/BankBadge";
-import { ChoiceChip } from "../components/ChoiceChip";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
 import { MoneyText } from "../components/MoneyText";
 import { ScreenNotice } from "../components/ScreenNotice";
 import { SemanticBadge } from "../components/SemanticBadge";
+import type { CurrencyCode } from "@flowbook/core";
 import type { EntryBadge, StreamFilter, StreamModel, StreamRowModel } from "../model/dailyModels";
 import type { ScreenFailure } from "../model/core5Models";
-import { formatDisplayMoney } from "../tokens/moneyFormat";
+import { formatDisplayMoney, formatNumberOnly, formatSignedNumber } from "../tokens/moneyFormat";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole } from "../tokens/tokens";
+import { ICON_STROKE, MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole } from "../tokens/tokens";
 
 const FILTERS: readonly { id: StreamFilter; label: string }[] = [
   { id: "all", label: "全部" },
@@ -31,6 +32,15 @@ interface LedgerStreamScreenProps {
   readonly controller: AppController;
   readonly reloadKey: number;
   readonly onOpenEntry: (entryId: string) => void;
+}
+
+function daySum(expenseMinor: number, incomeMinor: number, currency: CurrencyCode, hidden: boolean): string {
+  if (hidden) {
+    return "**** / ****";
+  }
+  const expense = expenseMinor > 0 ? formatSignedNumber(expenseMinor, currency, false, "expense") : formatNumberOnly(expenseMinor, currency, false);
+  const income = incomeMinor > 0 ? formatSignedNumber(incomeMinor, currency, false, "income") : formatNumberOnly(incomeMinor, currency, false);
+  return `${expense} / ${income}`;
 }
 
 function amountColor(row: StreamRowModel, ink: string): string {
@@ -58,36 +68,51 @@ export function LedgerStreamScreen(props: LedgerStreamScreenProps) {
     return <ScreenNotice title="流水没有打开" detail={model.message} requestId={model.requestId} />;
   }
   const hidden = props.controller.privacyHidden();
+  const base = props.controller.currentWorkspace()?.baseCurrency ?? "CNY";
   return (
     <ScrollView style={[styles.screen, { backgroundColor: theme.canvas }]} contentContainerStyle={styles.content}>
-      <TextInput
-        value={query}
-        onChangeText={setQuery}
-        placeholder="搜索描述"
-        placeholderTextColor={theme.inkSubtle}
-        style={[styles.search, { backgroundColor: theme.card, borderColor: theme.border, color: theme.ink }]}
-      />
+      <View style={[styles.search, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        <Search color={theme.inkSubtle} size={16} strokeWidth={ICON_STROKE} />
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="搜索描述"
+          placeholderTextColor={theme.inkSubtle}
+          style={[styles.searchInput, { color: theme.ink }]}
+        />
+      </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pills}>
-        {FILTERS.map((item) => (
-          <ChoiceChip key={item.id} label={item.label} selected={filter === item.id} onPress={() => setFilter(item.id)} />
-        ))}
+        {FILTERS.map((item) => {
+          const on = filter === item.id;
+          return (
+            <Pressable key={item.id} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8 }} onPress={() => setFilter(item.id)} style={[styles.chip, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}>
+              <Text style={{ color: on ? theme.onPrimary : theme.ink, fontSize: 13, fontWeight: typeRole.emphasis }}>{item.label}</Text>
+            </Pressable>
+          );
+        })}
       </ScrollView>
       {model.days.length === 0 ? <ScreenNotice title="还没有符合条件的流水" detail="换个关键词，或改成「全部」。" /> : null}
       {model.days.map((day) => (
         <View key={day.date} style={styles.day}>
-          <Text style={[styles.dayTitle, { color: theme.ink }]}>{day.date}</Text>
           <GroupedCard>
+            <View style={styles.dayHead}>
+              <Text style={[styles.dayTitle, { color: theme.ink }]}>{day.date}</Text>
+              <Text style={[styles.daySum, { color: theme.inkMuted }]}>{daySum(day.expenseMinor, day.incomeMinor, base, hidden)}</Text>
+            </View>
+            <View style={[styles.hairline, { backgroundColor: theme.border }]} />
             {day.rows.map((row, index) => (
               <ListRow key={row.entryId} last={index === day.rows.length - 1} onPress={() => props.onOpenEntry(row.entryId)}>
                 <View style={styles.row}>
                   <BankBadge bankPresetCode={row.bankPresetCode} />
                   <View style={styles.rowText}>
-                    <Text style={[styles.name, { color: theme.ink }]}>{row.description}</Text>
-                    <Text style={{ color: theme.inkMuted }}>{row.crossCurrency ? `${row.accountName} · 锁汇 ${row.rateLabel}` : `${row.accountName} · ${row.kindLabel}`}</Text>
-                    {row.crossCurrency ? <Text style={{ color: theme.inkMuted, fontVariant: tabularNums }}>{`≈ ${formatDisplayMoney(row.baseMinor, row.baseCurrency, hidden, row.flowSign)}`}</Text> : null}
+                    <Text numberOfLines={1} style={[styles.name, { color: theme.ink }]}>{row.description}</Text>
+                    <Text numberOfLines={1} style={{ color: theme.inkMuted }}>{row.crossCurrency ? `${row.accountName} · 锁汇 ${row.rateLabel}` : `${row.accountName} · ${row.kindLabel}`}</Text>
                     {row.badge !== null ? <SemanticBadge tone={BADGE[row.badge].tone} label={BADGE[row.badge].label} /> : null}
                   </View>
-                  <MoneyText amountMinor={row.amountMinor} currency={row.currency} hidden={hidden} sign={row.flowSign} toneColor={amountColor(row, theme.ink)} />
+                  <View style={styles.amountCol}>
+                    <MoneyText amountMinor={row.amountMinor} currency={row.currency} hidden={hidden} sign={row.flowSign} toneColor={amountColor(row, theme.ink)} />
+                    {row.crossCurrency ? <Text style={[styles.approx, { color: theme.inkMuted }]}>{`≈ ${formatDisplayMoney(row.baseMinor, row.baseCurrency, hidden, row.flowSign)}`}</Text> : null}
+                  </View>
                 </View>
               </ListRow>
             ))}
@@ -101,11 +126,18 @@ export function LedgerStreamScreen(props: LedgerStreamScreenProps) {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { paddingBottom: 24, paddingHorizontal: 12 },
-  search: { borderRadius: radius.pill, borderWidth: 1, marginBottom: 8, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 14 },
+  search: { alignItems: "center", borderRadius: radius.pill, borderWidth: 1, flexDirection: "row", marginBottom: 8, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
+  searchInput: { flex: 1, minHeight: MIN_TOUCH_TARGET, paddingLeft: 8 },
   pills: { gap: 8, paddingBottom: 8 },
+  chip: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 6 },
   day: { marginTop: 12 },
-  dayTitle: { fontWeight: typeRole.emphasis, marginBottom: 8 },
+  dayHead: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 10 },
+  dayTitle: { fontWeight: typeRole.emphasis },
+  daySum: { fontVariant: tabularNums },
+  hairline: { height: 1 },
   row: { alignItems: "center", flexDirection: "row", gap: 10 },
   rowText: { flex: 1, gap: 4 },
+  amountCol: { alignItems: "flex-end" },
+  approx: { fontVariant: tabularNums, textAlign: "right" },
   name: { fontWeight: typeRole.emphasis },
 });

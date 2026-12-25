@@ -44,11 +44,11 @@ export function currencyTotalsOf(
 }
 
 function rateText(rateE6: number): string {
-  const abs = Math.abs(rateE6);
-  const whole = Math.trunc(abs / 1_000_000);
-  const frac = String(abs % 1_000_000).padStart(6, "0").replace(/0+$/, "");
-  const shown = frac.length < 2 ? frac.padEnd(2, "0") : frac;
-  return `${rateE6 < 0 ? "-" : ""}${whole}.${shown}`;
+  const negative = rateE6 < 0;
+  const rounded = Math.round(Math.abs(rateE6) / 100);
+  const whole = Math.trunc(rounded / 10_000);
+  const frac = String(rounded % 10_000).padStart(4, "0").replace(/0+$/, "").padEnd(2, "0");
+  return `${negative ? "-" : ""}${whole}.${frac}`;
 }
 
 export function fxNoteFor(currencies: readonly CurrencyCode[], base: CurrencyCode, table: CnyPerUnitE6 | null, offline: boolean): string {

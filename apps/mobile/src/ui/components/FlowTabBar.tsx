@@ -1,9 +1,8 @@
-import { useEffect, useState } from "react";
-import { Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Layers, ReceiptText, Sparkles, Wallet } from "lucide-react-native";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { ICON_STROKE, MIN_TOUCH_TARGET, typeRole, type WorkspaceKind } from "../tokens/tokens";
+import { type WorkspaceKind } from "../tokens/tokens";
 
 export type FlowTabId = "ai" | "ledger" | "books" | "assets";
 
@@ -27,57 +26,56 @@ const TABS: readonly {
 export function FlowTabBar(props: FlowTabBarProps) {
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
-  const [hidden, setHidden] = useState(false);
-  useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", () => setHidden(true));
-    const hide = Keyboard.addListener("keyboardDidHide", () => setHidden(false));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
-  if (hidden) {
-    return null;
-  }
   return (
-    <View style={[styles.bar, { backgroundColor: theme.dock, borderTopColor: theme.border, borderTopWidth: 0.8, paddingBottom: insets.bottom }]}>
-      {TABS.map((tab) => {
-        const active = tab.id === props.selected;
-        const tint = active ? theme.primary : theme.inkMuted;
-        const Icon = tab.Icon;
-        return (
-          <Pressable
-            key={tab.id}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
-            accessibilityLabel={tab.label}
-            onPress={() => props.onSelect(tab.id)}
-            style={styles.tab}
-          >
-            <Icon color={tint} size={22} strokeWidth={ICON_STROKE} />
-            <Text style={[styles.label, { color: tint }]}>{tab.label}</Text>
-          </Pressable>
-        );
-      })}
+    <View style={[styles.bar, { backgroundColor: theme.dock, borderTopColor: theme.border }]}>
+      <View style={styles.row}>
+        {TABS.map((tab) => {
+          const active = tab.id === props.selected;
+          const tint = active ? theme.primary : theme.inkMuted;
+          const Icon = tab.Icon;
+          return (
+            <Pressable
+              key={tab.id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={tab.label}
+              onPress={() => props.onSelect(tab.id)}
+              style={styles.tab}
+            >
+              <Icon color={tint} size={24} strokeWidth={active ? 2 : 1.75} />
+              <Text style={[styles.label, { color: tint }, active ? styles.labelOn : null]}>{tab.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={{ height: insets.bottom, backgroundColor: theme.dock }} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   bar: {
+    borderTopWidth: 0.8,
+    width: "100%",
+  },
+  row: {
     flexDirection: "row",
+    minHeight: 58,
   },
   tab: {
     alignItems: "center",
     flex: 1,
     justifyContent: "center",
-    minHeight: MIN_TOUCH_TARGET,
-    minWidth: MIN_TOUCH_TARGET,
-    paddingVertical: 6,
+    paddingBottom: 6,
+    paddingTop: 8,
   },
   label: {
     fontSize: 11,
-    fontWeight: typeRole.emphasis,
-    marginTop: 2,
+    lineHeight: 14,
+    marginTop: 4,
+    textAlign: "center",
+  },
+  labelOn: {
+    fontWeight: "700",
   },
 });

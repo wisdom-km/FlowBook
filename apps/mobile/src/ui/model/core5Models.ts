@@ -59,6 +59,7 @@ export interface AssetAccountModel {
   readonly currency: CurrencyCode;
   readonly included: boolean;
   readonly bankPresetCode: string | null;
+  readonly cardLast4: string | null;
   readonly tail: string;
   readonly amountMinor: number;
   readonly amountLabel: string;
@@ -68,6 +69,7 @@ export interface AssetAccountModel {
 export interface AssetGroupModel {
   readonly kind: GroupKind;
   readonly title: string;
+  readonly totalMinor: number;
   readonly totalLabel: string;
   readonly accounts: readonly AssetAccountModel[];
 }
@@ -108,6 +110,8 @@ export interface ChatMessageModel {
   readonly text: string;
   readonly blocks: readonly FormatBlock[];
   readonly alert: string | null;
+  readonly thinking: string | null;
+  readonly thoughtSeconds: number;
   readonly cards: readonly ChatCardModel[];
   readonly hiddenCount: number;
   readonly degraded: boolean;
@@ -256,6 +260,7 @@ export function buildAssetsModel(input: {
     currency: profile.currency,
     included: profile.included,
     bankPresetCode: profile.bankPresetCode,
+    cardLast4: profile.cardLast4 === null || profile.cardLast4.length === 0 ? null : profile.cardLast4,
     tail: profile.cardLast4 === null || profile.cardLast4.length === 0 ? profile.currency : `尾号 ${profile.cardLast4} · ${profile.currency}`,
     amountMinor: profile.amountMinor,
     amountLabel: moneyLabel(profile.amountMinor, profile.currency, input.hidden),
@@ -266,6 +271,7 @@ export function buildAssetsModel(input: {
     return {
       kind: group.kind,
       title: group.title,
+      totalMinor: layerMinor(group.kind, input.layers),
       totalLabel: paint(layerMinor(group.kind, input.layers)),
       accounts: rows,
     };
@@ -338,6 +344,8 @@ export function chatMessage(input: {
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly alert: string | null;
+  readonly thinking: string | null;
+  readonly thoughtSeconds: number;
   readonly cards: readonly ChatCardModel[];
   readonly degraded: boolean;
 }): ChatMessageModel {
@@ -348,6 +356,8 @@ export function chatMessage(input: {
     text: input.text,
     blocks: input.role === "assistant" ? parseReplyBlocks(input.text) : [],
     alert: input.alert,
+    thinking: input.thinking,
+    thoughtSeconds: input.thoughtSeconds,
     cards: input.cards,
     hiddenCount: folded.hiddenCount,
     degraded: input.degraded,

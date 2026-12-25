@@ -172,6 +172,36 @@ function closedSay(raw: string): string {
   return decodeSayPrefix(raw.slice(match.index + match[0].length));
 }
 
+const CARD_SAY = "请确认这笔记账草稿。";
+const FENCE = /^```(?:json)?[ \t]*\r?\n?([\s\S]*?)\r?\n?```$/i;
+
+function peelUnclosedFence(trimmed: string): string {
+  const jsonOpen = /^```json\b/i.exec(trimmed);
+  if (jsonOpen) {
+    return trimmed.slice(jsonOpen[0].length).replace(/^[ \t]*\r?\n/, "").replace(/\r?\n?```[ \t]*$/, "").trim();
+  }
+  if (!trimmed.startsWith("```")) {
+    return trimmed;
+  }
+  const lineBreak = /\r?\n/.exec(trimmed);
+  const inline = trimmed.slice(3).trim();
+  const afterLine = lineBreak ? trimmed.slice(lineBreak.index + lineBreak[0].length) : inline;
+  if (!afterLine.trimStart().startsWith("{") && !inline.startsWith("{")) {
+    return trimmed;
+  }
+  const body = afterLine.trimStart().startsWith("{") ? afterLine : inline;
+  return body.replace(/\r?\n?```[ \t]*$/, "").trim();
+}
+
+function preparedReply(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = FENCE.exec(trimmed);
+  if (fenced?.[1] !== undefined) {
+    return fenced[1].trim();
+  }
+  return peelUnclosedFence(trimmed);
+}
+
 function unpackComplete(parsed: unknown): UnpackedReply {
   const record = asRecord(parsed);
   if (!record) {
@@ -183,9 +213,11 @@ function unpackComplete(parsed: unknown): UnpackedReply {
       truncated: true,
     };
   }
+  const draftCards = asCards(record.draftCards);
+  const say = typeof record.say === "string" ? record.say : draftCards.length > 0 ? CARD_SAY : "";
   return {
-    say: typeof record.say === "string" ? record.say : "",
-    draftCards: asCards(record.draftCards),
+    say,
+    draftCards,
     suggestedWorkspaceType: workspaceHint(record.suggestedWorkspaceType),
     actions: asActions(record.actions),
     truncated: false,
@@ -193,14 +225,18 @@ function unpackComplete(parsed: unknown): UnpackedReply {
 }
 
 export function unpackAssistantReply(raw: string): UnpackedReply {
+  const text = preparedReply(raw);
+  if (!text.startsWith("{")) {
+    return { say: text, draftCards: [], suggestedWorkspaceType: null, actions: [], truncated: false };
+  }
   try {
-    return unpackComplete(JSON.parse(raw) as unknown);
+    return unpackComplete(JSON.parse(text) as unknown);
   } catch (error) {
     if (!(error instanceof SyntaxError)) {
       throw error;
     }
     return {
-      say: closedSay(raw),
+      say: closedSay(text),
       draftCards: [],
       suggestedWorkspaceType: null,
       actions: [],

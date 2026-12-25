@@ -9,6 +9,7 @@ export interface ChatMessage {
 
 export interface StreamDelta {
   readonly text: string;
+  readonly reasoningText?: string;
   readonly reasoningChars: number;
   readonly outChars: number;
 }
@@ -23,6 +24,7 @@ export interface StreamChatRequest {
 
 export interface StreamChatResult {
   readonly text: string;
+  readonly reasoningText?: string;
   readonly finishReason: string | null;
   readonly reasoningChars: number;
   readonly outChars: number;

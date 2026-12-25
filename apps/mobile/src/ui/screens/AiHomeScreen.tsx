@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FlatList, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { ArrowUp, Menu, SquarePen } from "lucide-react-native";
+import { ArrowUp, ChevronRight, Menu, SquarePen } from "lucide-react-native";
+import { unpackAssistantReply } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
 import { AiBubble } from "../components/AiBubble";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
@@ -26,6 +27,9 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   const strip = props.controller.homeStrip();
   const [collapsed, setCollapsed] = useState(false);
   const [live, setLive] = useState("");
+  const [liveThinking, setLiveThinking] = useState("");
+  const [pending, setPending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [draft, setDraft] = useState(props.controller.draft());
   const workspaceId = workspace?.id ?? null;
   const restoredBook = useRef<string | null>(null);
@@ -60,17 +64,43 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   };
   const send = () => {
     const text = draft.trim();
-    if (text.length === 0) {
+    if (text.length === 0 || pending) {
       return;
     }
     setDraft("");
+    setLive("");
+    setLiveThinking("");
+    setSendError(null);
+    setPending(true);
     Keyboard.dismiss();
-    void props.controller.sendMessage(text, (delta) => setLive(delta.text)).then(() => {
-      setLive("");
+    void props.controller.sendMessage(text, (delta) => {
+      setLive(delta.text);
+      setLiveThinking(delta.reasoningText ?? "");
+    }).then((result) => {
+      if ("ok" in result && result.ok === false) {
+        setSendError(`${result.message} ${result.requestId}`);
+      }
       props.onChange();
       stick();
+    }).catch(() => {
+      setSendError("这次发送没有完成。请再试一次。");
+    }).finally(() => {
+      setLive("");
+      setLiveThinking("");
+      setPending(false);
     });
+    props.onChange();
   };
+  const liveBody = (() => {
+    const trimmed = live.trim();
+    if (trimmed.length === 0) {
+      return "";
+    }
+    if (trimmed.startsWith("{") || trimmed.startsWith("```")) {
+      return unpackAssistantReply(live).say.trim();
+    }
+    return live;
+  })();
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <View style={styles.top}>
@@ -82,10 +112,11 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           <SquarePen color={theme.ink} size={22} strokeWidth={ICON_STROKE} />
         </Pressable>
       </View>
-      <Pressable accessibilityRole="button" onPress={() => setCollapsed((value) => !value)} style={[styles.strip, { backgroundColor: theme.card, borderColor: theme.border }]}>
+      <Pressable accessibilityRole="button" hitSlop={{ top: 5, bottom: 5 }} onPress={() => setCollapsed((value) => !value)} style={[styles.strip, { backgroundColor: theme.wash }]}>
         <Text style={[styles.stripText, { color: theme.ink }]}>
           {collapsed ? "展开行动项" : `待审 ${strip.reviewCount} · 待确认 ${strip.confirmCount} · 临期 ${strip.dueCount}`}
         </Text>
+        <ChevronRight color={theme.inkMuted} size={14} strokeWidth={ICON_STROKE} />
       </Pressable>
       {!props.controller.aiAvailable() ? <Text style={[styles.degrade, { color: color.warning }]}>还没有配置对话模型，或当前离线。请用右上角手动记一笔。</Text> : null}
       <FlatList
@@ -93,6 +124,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         data={messages}
         keyExtractor={(item) => item.id}
         style={styles.list}
+        contentContainerStyle={styles.listContent}
         onScrollBeginDrag={() => props.controller.beginUserDrag()}
         onScrollEndDrag={() => props.controller.endUserDrag()}
         onScroll={() => {
@@ -104,6 +136,22 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         }}
         onContentSizeChange={stick}
         ListEmptyComponent={<Text style={[styles.empty, { color: theme.inkMuted }]}>直接说你要记的账。模型未配置时也可以手动记。</Text>}
+        ListFooterComponent={pending ? (
+          <AiBubble
+            role="assistant"
+            kind={kind}
+            text={liveBody}
+            blocks={[]}
+            alert={null}
+            thinking={liveThinking}
+            thoughtSeconds={0}
+            live={true}
+            defaultThinkingOpen={true}
+            cards={[]}
+            hiddenCount={0}
+            onPressCard={props.onOpenCard}
+          />
+        ) : undefined}
         renderItem={({ item }) => (
           <AiBubble
             role={item.role}
@@ -111,14 +159,15 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
             text={item.text}
             blocks={item.blocks}
             alert={item.alert}
-            thinking={null}
+            thinking={item.thinking}
+            thoughtSeconds={item.thoughtSeconds}
             cards={item.cards}
             hiddenCount={item.hiddenCount}
             onPressCard={props.onOpenCard}
           />
         )}
       />
-      {live.length > 0 ? <Text style={[styles.live, { color: theme.inkMuted }]}>{live}</Text> : null}
+      {sendError !== null ? <Text selectable style={[styles.degrade, { color: color.danger }]}>{sendError}</Text> : null}
       <View style={styles.composerRow}>
         <View style={[styles.composer, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <Pressable accessibilityRole="button" accessibilityLabel="选择票据或照片" onPress={props.onOpenBatch} style={styles.plus}>
@@ -148,12 +197,12 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   top: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 8, paddingTop: 4 },
   side: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
-  strip: { alignSelf: "center", borderRadius: radius.pill, borderWidth: 1, justifyContent: "center", marginTop: 4, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 14 },
-  stripText: { fontWeight: typeRole.emphasis },
+  strip: { alignItems: "center", alignSelf: "center", borderRadius: radius.pill, flexDirection: "row", gap: 4, marginTop: 4, minHeight: 34, paddingHorizontal: 12 },
+  stripText: { fontSize: 13, fontWeight: typeRole.emphasis },
   degrade: { fontWeight: typeRole.emphasis, paddingHorizontal: 16, paddingTop: 8 },
   list: { flex: 1, paddingHorizontal: 12 },
+  listContent: { paddingBottom: 28 },
   empty: { padding: 16 },
-  live: { paddingHorizontal: 16 },
   composerRow: { alignItems: "flex-end", flexDirection: "row", gap: 8, padding: 12 },
   composer: { alignItems: "flex-end", borderRadius: 24, borderWidth: 1, flex: 1, flexDirection: "row" },
   plus: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },

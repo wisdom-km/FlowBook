@@ -88,8 +88,12 @@ export function BiometricGate(props: BiometricGateProps) {
     );
   }
   return (
-    <View style={[styles.fill, { backgroundColor: theme.canvas }]}>
-      {phase === "notice" ? <ScreenNotice title="生物识别不可用" detail={detail} /> : null}
+    <View style={[styles.open, { backgroundColor: theme.canvas }]}>
+      {phase === "notice" ? (
+        <View style={styles.noticeWrap}>
+          <ScreenNotice title="生物识别不可用" detail={detail} />
+        </View>
+      ) : null}
       {props.children}
     </View>
   );
@@ -97,6 +101,8 @@ export function BiometricGate(props: BiometricGateProps) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: "center", padding: 12 },
+  open: { flex: 1 },
+  noticeWrap: { padding: 12 },
   title: { fontSize: 22, fontWeight: typeRole.emphasis, textAlign: "center" },
   muted: { marginVertical: 12, textAlign: "center" },
 });

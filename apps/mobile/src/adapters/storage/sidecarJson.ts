@@ -13,6 +13,8 @@ function decodeText(bytes: Uint8Array): string {
 export interface ChatTurn {
   readonly role: string;
   readonly text: string;
+  readonly thinking?: string;
+  readonly thoughtSeconds?: number;
 }
 
 export interface ChatSession {
@@ -128,7 +130,14 @@ function parseSessions(json: string): SessionFile | null {
       if (!cell || typeof cell.role !== "string" || typeof cell.text !== "string") {
         return null;
       }
-      turns.push({ role: cell.role, text: cell.text });
+      const thinking = typeof cell.thinking === "string" ? cell.thinking : undefined;
+      const thoughtSeconds = typeof cell.thoughtSeconds === "number" ? cell.thoughtSeconds : undefined;
+      turns.push({
+        role: cell.role,
+        text: cell.text,
+        ...(thinking !== undefined ? { thinking } : {}),
+        ...(thoughtSeconds !== undefined ? { thoughtSeconds } : {}),
+      });
     }
     sessions.push({
       id: session.id,

@@ -20,6 +20,8 @@ export interface AssistantTurnValue {
   readonly draftCards: readonly DraftCard[];
   readonly actions: readonly ReplyAction[];
   readonly truncated: boolean;
+  readonly thinking: string;
+  readonly thoughtSeconds: number;
   readonly crossWorkspaceAlert: CrossWorkspaceAlert | null;
 }
 
@@ -48,6 +50,23 @@ function alertFor(current: WorkspaceType, suggested: "personal" | "company" | nu
     suggestedWorkspaceType: suggested,
     message: `这笔记账更像${name}账本。当前账本没有切换。你可以一键转交到另一个账本。`,
   };
+}
+
+function thoughtOf(chat: StreamChatResult): { readonly thinking: string; readonly thoughtSeconds: number } {
+  return {
+    thinking: (chat.reasoningText ?? "").trim(),
+    thoughtSeconds: chat.reasoningChars > 0 ? Math.max(1, Math.round(chat.durationMs / 1000)) : 0,
+  };
+}
+
+function rejectEmpty(input: AssistantTurnInput, chat: StreamChatResult): Result<never, DomainError> {
+  input.logger.error("ai_request_empty", input.requestId, MODULE, logFields(chat, chat.gear));
+  return err(
+    domainError(
+      REASON.assistantEmpty,
+      `这次没有生成可用回复。请求编号 ${input.requestId}。请换种说法再试一次。`,
+    ),
+  );
 }
 
 function logFields(chat: StreamChatResult, gear: ThinkingGear): {
@@ -89,6 +108,8 @@ export async function runAssistantTurn(input: AssistantTurnInput): Promise<Resul
       draftCards: [],
       actions: [],
       truncated: false,
+      thinking: "",
+      thoughtSeconds: 0,
       crossWorkspaceAlert: null,
     });
   }
@@ -131,21 +152,19 @@ export async function runAssistantTurn(input: AssistantTurnInput): Promise<Resul
     chat = second.value;
   }
   if (chat.text.trim().length === 0) {
-    input.logger.error("ai_request_empty", input.requestId, MODULE, logFields(chat, chat.gear));
-    return err(
-      domainError(
-        REASON.assistantEmpty,
-        `这次没有生成可用回复。请求编号 ${input.requestId}。请换种说法再试一次。`,
-      ),
-    );
+    return rejectEmpty(input, chat);
   }
   const unpacked = unpackAssistantReply(chat.text);
+  if (unpacked.say.trim().length === 0 && unpacked.draftCards.length === 0) {
+    return rejectEmpty(input, chat);
+  }
   return ok({
     route: "L2",
     say: unpacked.say,
     draftCards: unpacked.draftCards,
     actions: unpacked.actions,
     truncated: unpacked.truncated,
+    ...thoughtOf(chat),
     crossWorkspaceAlert: alertFor(workspace.value.type, unpacked.suggestedWorkspaceType),
   });
 }

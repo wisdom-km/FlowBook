@@ -25,6 +25,8 @@ export interface StreamRowModel {
 
 export interface StreamDayModel {
   readonly date: string;
+  readonly expenseMinor: number;
+  readonly incomeMinor: number;
   readonly rows: readonly StreamRowModel[];
 }
 

@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController, InvoiceConfirmInput } from "../../composition/appController";
+import { FlowSwitch } from "../components/FlowSwitch";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { SemanticBadge } from "../components/SemanticBadge";
@@ -74,12 +75,10 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
       {kind === "company" ? (
         <View style={styles.linkRow}>
           <Text style={[styles.linkLabel, { color: theme.ink }]}>公私垫付联动</Text>
-          <Switch
+          <FlowSwitch
             accessibilityLabel="公私垫付联动"
             value={ready.linkPersonalAdvance}
             onValueChange={(linkPersonalAdvance) => setDraft({ ...ready, linkPersonalAdvance })}
-            trackColor={{ false: color.border, true: theme.primary }}
-            thumbColor={theme.onPrimary}
           />
         </View>
       ) : null}

@@ -2,6 +2,7 @@ import { readFinishReason } from "@flowbook/core";
 
 export interface SseSnapshot {
   readonly text: string;
+  readonly reasoningText: string;
   readonly reasoningChars: number;
   readonly outChars: number;
   readonly finishReason: string | null;
@@ -15,6 +16,7 @@ export interface SseAccumulator {
 interface SseState {
   buffer: string;
   text: string;
+  reasoningText: string;
   reasoningChars: number;
   outChars: number;
   finishReason: string | null;
@@ -30,6 +32,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function snapshot(state: SseState): SseSnapshot {
   return {
     text: state.text,
+    reasoningText: state.reasoningText,
     reasoningChars: state.reasoningChars,
     outChars: state.outChars,
     finishReason: state.finishReason,
@@ -89,6 +92,7 @@ function applyEvent(state: SseState, payload: string): void {
     state.dirty = true;
   }
   if (reasoning.length > 0) {
+    state.reasoningText += reasoning;
     state.reasoningChars += reasoning.length;
     state.dirty = true;
   }
@@ -104,6 +108,7 @@ export function createSseAccumulator(options: {
   const state: SseState = {
     buffer: "",
     text: "",
+    reasoningText: "",
     reasoningChars: 0,
     outChars: 0,
     finishReason: null,

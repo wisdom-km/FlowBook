@@ -3,7 +3,7 @@ import type { LedgerStore } from "../ports/ledgerStore";
 import { runCommand } from "../runCommand";
 import { historicalBase, nativeBalance, valuationBase } from "../../domain/accountBalance";
 import type { CnyPerUnitE6 } from "../../domain/currency";
-import type { ActorContext, JournalEntry, JournalLine } from "../../domain/ledgerTypes";
+import type { ActorContext, ApprovalStatus, CategoryKind, EntryKind, JournalLine } from "../../domain/ledgerTypes";
 import { addMinor, subtractMinor } from "../../domain/money";
 import { ok, type DomainError, type Result } from "../../domain/result";
 
@@ -30,7 +30,14 @@ export interface ActivityReport {
   readonly netExpenseMinor: number;
 }
 
-function classify(entry: JournalEntry): "expense" | "income" | "refund" | "ignore" {
+interface ClassifiedEntry {
+  readonly approvalStatus: ApprovalStatus;
+  readonly entryKind: EntryKind;
+  readonly source: string | null;
+  readonly categoryKind: CategoryKind | null;
+}
+
+function classify(entry: ClassifiedEntry): "expense" | "income" | "refund" | "ignore" {
   if (entry.approvalStatus === "voided" || entry.entryKind === "void" || entry.source === "bad_debt") {
     return "ignore";
   }
@@ -150,6 +157,45 @@ export function calculateHistoricalActivity(
     }
   }
   return ok({ expenseMinor, incomeMinor, netExpenseMinor: subtractMinor(expenseMinor, refundMinor) });
+}
+
+export interface DayFlowEntry extends ClassifiedEntry {
+  readonly txDate: string;
+  readonly debitBaseMinor: number;
+}
+
+export interface DayFlowTotals {
+  readonly expenseMinor: number;
+  readonly incomeMinor: number;
+}
+
+export function entryDebitBase(lines: readonly JournalLine[]): number {
+  let total = 0;
+  for (const line of lines) {
+    if (line.direction === "debit") {
+      total = addMinor(total, line.baseAmountMinor);
+    }
+  }
+  return total;
+}
+
+export function summarizeDayFlow(entries: readonly DayFlowEntry[], date: string): DayFlowTotals {
+  let expenseMinor = 0;
+  let incomeMinor = 0;
+  for (const entry of entries) {
+    if (entry.txDate !== date) {
+      continue;
+    }
+    const kind = classify(entry);
+    if (kind === "expense") {
+      expenseMinor = addMinor(expenseMinor, entry.debitBaseMinor);
+    } else if (kind === "income") {
+      incomeMinor = addMinor(incomeMinor, entry.debitBaseMinor);
+    } else if (kind === "refund") {
+      expenseMinor = subtractMinor(expenseMinor, entry.debitBaseMinor);
+    }
+  }
+  return { expenseMinor, incomeMinor };
 }
 
 export function setIncludeInNetWorth(

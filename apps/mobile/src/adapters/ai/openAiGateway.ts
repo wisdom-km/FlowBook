@@ -116,6 +116,7 @@ async function readSse(
     onDelta: (snapshot) => {
       onDelta?.({
         text: snapshot.text,
+        reasoningText: snapshot.reasoningText,
         reasoningChars: snapshot.reasoningChars,
         outChars: snapshot.outChars,
       });
@@ -226,6 +227,7 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
           downgrade.add(key);
           write("warn", "ai_request_retry", request.requestId, finishLog({
             text: "",
+            reasoningText: "",
             outChars: 0,
             reasoningChars: 0,
             finishReason: null,
@@ -237,6 +239,7 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
         if (!response.ok) {
           write("error", "ai_request_failed", request.requestId, finishLog({
             text: "",
+            reasoningText: "",
             outChars: 0,
             reasoningChars: 0,
             finishReason: null,
@@ -248,6 +251,7 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
         write("info", "ai_request_done", request.requestId, fields);
         return ok({
           text: snap.text,
+          reasoningText: snap.reasoningText,
           finishReason: snap.finishReason,
           reasoningChars: snap.reasoningChars,
           outChars: snap.outChars,

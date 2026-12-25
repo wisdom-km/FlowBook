@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ChevronRight } from "lucide-react-native";
 import type { AppController } from "../../composition/appController";
 import { FlowBottomSheet } from "../components/FlowBottomSheet";
 import { PrimaryButton } from "../components/FlowButtons";
@@ -11,7 +12,7 @@ import type { CompanyHubModel } from "../model/dailyModels";
 import type { ScreenFailure } from "../model/core5Models";
 import { calendarPaint } from "../tokens/themes";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, typeRole } from "../tokens/tokens";
+import { ICON_STROKE, typeRole } from "../tokens/tokens";
 
 interface FinanceHubCompanyScreenProps {
   readonly controller: AppController;
@@ -48,9 +49,12 @@ export function FinanceHubCompanyScreen(props: FinanceHubCompanyScreenProps) {
           </View>
         </View>
         <GroupedCard>
-          <Text style={[styles.unit, { color: theme.inkMuted }]}>{`单位 ${model.currency}`}</Text>
+          <View style={styles.cardHead}>
+            <Text style={[styles.name, { color: theme.ink }]}>本月收支概览</Text>
+            <Text style={{ color: theme.inkMuted }}>{`单位 ${model.currency}`}</Text>
+          </View>
           <View style={styles.columns}>
-            <Metric label="营收" amountMinor={model.incomeMinor} currency={model.currency} hidden={hidden} />
+            <Metric label="营收" amountMinor={model.incomeMinor} currency={model.currency} hidden={hidden} tone={theme.primary} />
             <Metric label="费用" amountMinor={model.expenseMinor} currency={model.currency} hidden={hidden} />
             <Metric label="净利" amountMinor={model.profitMinor} currency={model.currency} hidden={hidden} />
           </View>
@@ -72,14 +76,14 @@ export function FinanceHubCompanyScreen(props: FinanceHubCompanyScreenProps) {
             </ListRow>
           ))}
           <ListRow onPress={props.onOpenAdvances}>
-            <Text style={[styles.name, { color: theme.ink }]}>公私垫付核销 ›</Text>
+            <Shortcut title="公私垫付核销" detail="核销个人垫付的公司支出" />
           </ListRow>
           <ListRow last onPress={() => {
             void props.controller.shareAccountantPack().then((packed) => {
               setNote(packed.ok ? packed.message : `${packed.message} ${packed.requestId}`);
             });
           }}>
-            <Text style={[styles.name, { color: theme.ink }]}>一键打包给会计 ›</Text>
+            <Shortcut title="一键打包给会计" detail="导出本月会计包并分享" />
           </ListRow>
         </GroupedCard>
         {note !== null ? <Text style={[styles.muted, { color: theme.inkMuted }]}>{note}</Text> : null}
@@ -105,12 +109,25 @@ export function FinanceHubCompanyScreen(props: FinanceHubCompanyScreenProps) {
   );
 }
 
-function Metric(props: { readonly label: string; readonly amountMinor: number; readonly currency: CompanyHubModel["currency"]; readonly hidden: boolean }) {
+function Metric(props: { readonly label: string; readonly amountMinor: number; readonly currency: CompanyHubModel["currency"]; readonly hidden: boolean; readonly tone?: string }) {
   const theme = useAppTheme();
   return (
     <View style={styles.metric}>
-      <Text style={[styles.muted, { color: theme.inkMuted }]}>{props.label}</Text>
-      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} showCurrency={false} />
+      <Text style={{ color: theme.inkMuted, textAlign: "center" }}>{props.label}</Text>
+      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} showCurrency={false} align="center" size="metric" toneColor={props.tone} />
+    </View>
+  );
+}
+
+function Shortcut(props: { readonly title: string; readonly detail: string }) {
+  const theme = useAppTheme();
+  return (
+    <View style={styles.shortcut}>
+      <View style={styles.shortcutCopy}>
+        <Text style={[styles.name, { color: theme.ink }]}>{props.title}</Text>
+        <Text style={{ color: theme.inkMuted }}>{props.detail}</Text>
+      </View>
+      <ChevronRight color={theme.inkSubtle} size={18} strokeWidth={ICON_STROKE} />
     </View>
   );
 }
@@ -118,12 +135,14 @@ function Metric(props: { readonly label: string; readonly amountMinor: number; r
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { padding: 12, gap: 12 },
-  head: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  head: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "center" },
   title: { fontSize: 22, fontWeight: typeRole.emphasis },
-  unit: { paddingHorizontal: 12, paddingTop: 8, textAlign: "center" },
-  gold: { borderRadius: 999, minHeight: MIN_TOUCH_TARGET, justifyContent: "center", paddingHorizontal: 12 },
+  cardHead: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingTop: 12 },
+  gold: { borderRadius: 999, justifyContent: "center", paddingHorizontal: 8, paddingVertical: 2 },
   columns: { flexDirection: "row" },
-  metric: { flex: 1, padding: 12 },
+  metric: { flex: 1, alignItems: "center", paddingVertical: 12, paddingHorizontal: 6, gap: 4 },
+  shortcut: { alignItems: "center", flexDirection: "row", gap: 8 },
+  shortcutCopy: { flex: 1 },
   strip: { flexDirection: "row", gap: 8 },
   row: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   name: { fontWeight: typeRole.emphasis },
