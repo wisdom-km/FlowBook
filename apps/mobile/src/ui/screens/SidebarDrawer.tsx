@@ -130,7 +130,7 @@ export function SidebarDrawer(props: SidebarDrawerProps) {
   return (
     <View style={styles.fill}>
       <Pressable accessibilityRole="button" accessibilityLabel="关闭侧栏" onPress={props.onClose} style={[styles.scrim, { backgroundColor: calendarPaint.scrim }]} />
-      <View style={[styles.panel, { backgroundColor: theme.sidebar, borderRightColor: theme.border, paddingBottom: insets.bottom }]}>
+      <View style={[styles.panel, { backgroundColor: theme.sidebar, borderRightColor: theme.border, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <View style={styles.brand}>
           <AppMark size={24} />
           <Text style={[styles.title, { color: theme.ink }]}>流记</Text>

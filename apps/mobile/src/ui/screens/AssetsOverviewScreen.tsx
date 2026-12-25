@@ -21,19 +21,29 @@ interface AssetsOverviewScreenProps {
   readonly onOpenAdd: () => void;
 }
 
-function plainTotal(label: string): string {
-  return label.replace(/^[A-Z]{3}\s+/, "");
+const CURRENCY_MARK: Readonly<Record<string, string>> = {
+  CNY: "¥",
+  HKD: "H",
+  USD: "$",
+  EUR: "€",
+  GBP: "£",
+  SGD: "S",
+  JPY: "¥",
+};
+
+function currencyMark(code: string): string {
+  return CURRENCY_MARK[code] ?? code.slice(0, 1);
 }
 
-function accountHint(tail: string, currency: string, base: string): string | null {
-  const tailed = tail.startsWith("尾号");
+function accountHint(cardLast4: string | null, currency: string, base: string): string | null {
+  const tailed = cardLast4 !== null && cardLast4.length > 0;
   if (!tailed && currency === base) {
     return null;
   }
   if (tailed && currency === base) {
-    return tail.split(" · ")[0] ?? tail;
+    return `尾号 ${cardLast4}`;
   }
-  return tailed ? tail : currency;
+  return tailed ? `尾号 ${cardLast4} · ${currency}` : currency;
 }
 
 export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
@@ -56,9 +66,9 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
   return (
     <ScrollView style={[styles.screen, { backgroundColor: theme.canvas }]} contentContainerStyle={styles.content}>
       <View style={styles.toolbar}>
-        <View style={styles.eye} />
+        <View style={styles.iconHit} />
         <Text style={[styles.title, { color: theme.ink }]}>资产</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="添加账户" onPress={props.onOpenAdd} style={styles.eye}>
+        <Pressable accessibilityRole="button" accessibilityLabel="添加账户" onPress={props.onOpenAdd} style={styles.iconHit}>
           <Plus color={theme.ink} size={22} strokeWidth={ICON_STROKE} />
         </Pressable>
       </View>
@@ -66,7 +76,7 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
         <View style={styles.hero}>
           <View style={styles.heroLabel}>
             <Text style={{ color: theme.inkMuted }}>{`净资产 (折合 ${model.currency})`}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel={hidden ? "显示金额" : "隐藏金额"} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} onPress={() => { props.controller.setPrivacyHidden(!hidden); props.onChange(); }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={hidden ? "显示金额" : "隐藏金额"} hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }} onPress={() => { props.controller.setPrivacyHidden(!hidden); props.onChange(); }}>
               {hidden ? <EyeOff color={theme.primary} size={18} strokeWidth={ICON_STROKE} /> : <Eye color={theme.primary} size={18} strokeWidth={ICON_STROKE} />}
             </Pressable>
           </View>
@@ -84,7 +94,7 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
               {model.currencyTotals.map((row) => (
                 <View key={row.currency} style={styles.splitRow}>
                   <View style={styles.currencyMark}>
-                    <View style={[styles.mark, { backgroundColor: theme.wash }]}><Text style={{ color: theme.ink, fontSize: 10 }}>{row.currency.slice(0, 1)}</Text></View>
+                    <View style={[styles.mark, { backgroundColor: theme.wash }]}><Text style={{ color: theme.ink, fontSize: 10 }}>{currencyMark(row.currency)}</Text></View>
                     <Text style={{ color: theme.ink }}>{row.currency}</Text>
                   </View>
                   <View style={styles.amountCol}>
@@ -98,7 +108,10 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
               {model.currencyTotals.map((row) => (
                 <View key={row.currency} style={[styles.fxCard, { backgroundColor: theme.surfaceSubtle }]}>
-                  <Text style={{ color: theme.inkMuted }}>{row.currency}</Text>
+                  <View style={styles.currencyMark}>
+                    <View style={[styles.mark, { backgroundColor: theme.wash }]}><Text style={{ color: theme.ink, fontSize: 10 }}>{currencyMark(row.currency)}</Text></View>
+                    <Text style={{ color: theme.inkMuted }}>{row.currency}</Text>
+                  </View>
                   <MoneyText amountMinor={row.nativeMinor} currency={row.currency} hidden={hidden} showCurrency={false} align="left" size="section" />
                 </View>
               ))}
@@ -165,7 +178,7 @@ function GroupSection(props: {
           <ListRow last onPress={lending ? props.onOpenLending : props.onOpenAdd}>
             <View style={styles.groupHead}>
               <Text style={[styles.name, { color: theme.ink }]}>{props.group.title}</Text>
-              <Text style={{ color: theme.ink, fontVariant: tabularNums }}>{formatNumberOnly(0, props.base, props.hidden)}</Text>
+              <Text style={{ color: theme.ink, fontVariant: tabularNums }}>{formatNumberOnly(props.group.totalMinor, props.base, props.hidden)}</Text>
               <ChevronRight color={theme.inkSubtle} size={16} strokeWidth={ICON_STROKE} />
             </View>
           </ListRow>
@@ -177,13 +190,13 @@ function GroupSection(props: {
     <View style={styles.group}>
       <Pressable accessibilityRole="button" onPress={props.onToggle} style={styles.groupHead}>
         <Text style={[styles.name, { color: theme.ink }]}>{props.group.title}</Text>
-        <Text style={{ color: theme.inkMuted, fontVariant: tabularNums }}>{plainTotal(props.group.totalLabel)}</Text>
+        <Text style={{ color: theme.inkMuted, fontVariant: tabularNums }}>{formatNumberOnly(props.group.totalMinor, props.base, props.hidden)}</Text>
         {props.expanded ? <ChevronDown color={theme.inkSubtle} size={16} strokeWidth={ICON_STROKE} /> : <ChevronRight color={theme.inkSubtle} size={16} strokeWidth={ICON_STROKE} />}
       </Pressable>
       {props.expanded ? (
         <GroupedCard>
           {props.group.accounts.map((account, index) => {
-            const hint = accountHint(account.tail, account.currency, props.base);
+            const hint = accountHint(account.cardLast4, account.currency, props.base);
             return (
               <ListRow key={account.id} last={index === props.group.accounts.length - 1} onPress={() => props.onOpenAccount(account.id)}>
                 <View style={styles.row}>
@@ -211,11 +224,11 @@ const styles = StyleSheet.create({
   content: { padding: 12, gap: 12 },
   toolbar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   title: { fontSize: 20, fontWeight: typeRole.emphasis },
-  eye: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
+  iconHit: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
   hero: { paddingBottom: 8, paddingTop: 14 },
   heroLabel: { alignItems: "center", flexDirection: "row", gap: 6, justifyContent: "center" },
   segment: { alignSelf: "center", marginTop: 10, width: 210 },
-  fx: { fontSize: 12, marginTop: 8, textAlign: "center" },
+  fx: { fontSize: 12, fontVariant: tabularNums, marginTop: 8, textAlign: "center" },
   chips: { flexGrow: 1, gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
   fxCard: { borderRadius: 12, flex: 1, minWidth: 104, padding: 10 },
   splitList: { gap: 10, paddingHorizontal: 14, paddingVertical: 10 },

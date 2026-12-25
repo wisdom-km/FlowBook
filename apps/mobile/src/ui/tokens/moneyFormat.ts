@@ -10,8 +10,8 @@ export function moneyTextAlign(size: MoneySize, align?: MoneyAlign): MoneyAlign 
   return align ?? (size === "hero" ? "center" : "right");
 }
 
-export function moneyTextFontSize(size: MoneySize, fontSizeOverride?: number): number {
-  return fontSizeOverride ?? MONEY_FONT[size];
+export function moneyTextFontSize(size: MoneySize): number {
+  return MONEY_FONT[size];
 }
 
 function grouped(whole: string): string {

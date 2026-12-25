@@ -7,11 +7,12 @@ import { GroupedCard, ListRow } from "../components/GroupedCard";
 import { MoneyText } from "../components/MoneyText";
 import { ScreenNotice } from "../components/ScreenNotice";
 import { SemanticBadge } from "../components/SemanticBadge";
+import type { CurrencyCode } from "@flowbook/core";
 import type { EntryBadge, StreamFilter, StreamModel, StreamRowModel } from "../model/dailyModels";
 import type { ScreenFailure } from "../model/core5Models";
-import { formatDisplayMoney, formatSignedNumber } from "../tokens/moneyFormat";
+import { formatDisplayMoney, formatNumberOnly, formatSignedNumber } from "../tokens/moneyFormat";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { ICON_STROKE, color, radius, tabularNums, typeRole } from "../tokens/tokens";
+import { ICON_STROKE, MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole } from "../tokens/tokens";
 
 const FILTERS: readonly { id: StreamFilter; label: string }[] = [
   { id: "all", label: "全部" },
@@ -33,18 +34,13 @@ interface LedgerStreamScreenProps {
   readonly onOpenEntry: (entryId: string) => void;
 }
 
-function dayTotals(rows: readonly StreamRowModel[], currency: StreamRowModel["currency"], hidden: boolean): string {
-  let expense = 0;
-  let income = 0;
-  for (const row of rows) {
-    const magnitude = row.baseMinor < 0 ? -row.baseMinor : row.baseMinor;
-    if (row.flowSign === "expense") {
-      expense += magnitude;
-    } else if (row.flowSign === "income") {
-      income += magnitude;
-    }
+function daySum(expenseMinor: number, incomeMinor: number, currency: CurrencyCode, hidden: boolean): string {
+  if (hidden) {
+    return "**** / ****";
   }
-  return `${formatSignedNumber(expense, currency, hidden, "expense")} / ${formatSignedNumber(income, currency, hidden, "income")}`;
+  const expense = expenseMinor > 0 ? formatSignedNumber(expenseMinor, currency, false, "expense") : formatNumberOnly(expenseMinor, currency, false);
+  const income = incomeMinor > 0 ? formatSignedNumber(incomeMinor, currency, false, "income") : formatNumberOnly(incomeMinor, currency, false);
+  return `${expense} / ${income}`;
 }
 
 function amountColor(row: StreamRowModel, ink: string): string {
@@ -101,7 +97,7 @@ export function LedgerStreamScreen(props: LedgerStreamScreenProps) {
           <GroupedCard>
             <View style={styles.dayHead}>
               <Text style={[styles.dayTitle, { color: theme.ink }]}>{day.date}</Text>
-              <Text style={[styles.daySum, { color: theme.inkMuted }]}>{dayTotals(day.rows, base, hidden)}</Text>
+              <Text style={[styles.daySum, { color: theme.inkMuted }]}>{daySum(day.expenseMinor, day.incomeMinor, base, hidden)}</Text>
             </View>
             <View style={[styles.hairline, { backgroundColor: theme.border }]} />
             {day.rows.map((row, index) => (
@@ -115,7 +111,7 @@ export function LedgerStreamScreen(props: LedgerStreamScreenProps) {
                   </View>
                   <View style={styles.amountCol}>
                     <MoneyText amountMinor={row.amountMinor} currency={row.currency} hidden={hidden} sign={row.flowSign} toneColor={amountColor(row, theme.ink)} />
-                    {row.crossCurrency ? <Text style={[styles.approx, { color: theme.inkMuted }]}>{`≈ ${formatDisplayMoney(row.baseMinor, row.baseCurrency, hidden, "neutral")}`}</Text> : null}
+                    {row.crossCurrency ? <Text style={[styles.approx, { color: theme.inkMuted }]}>{`≈ ${formatDisplayMoney(row.baseMinor, row.baseCurrency, hidden, row.flowSign)}`}</Text> : null}
                   </View>
                 </View>
               </ListRow>
@@ -130,8 +126,8 @@ export function LedgerStreamScreen(props: LedgerStreamScreenProps) {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { paddingBottom: 24, paddingHorizontal: 12 },
-  search: { alignItems: "center", borderRadius: radius.pill, borderWidth: 1, flexDirection: "row", marginBottom: 8, minHeight: 40, paddingHorizontal: 12 },
-  searchInput: { flex: 1, minHeight: 40, paddingLeft: 8 },
+  search: { alignItems: "center", borderRadius: radius.pill, borderWidth: 1, flexDirection: "row", marginBottom: 8, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
+  searchInput: { flex: 1, minHeight: MIN_TOUCH_TARGET, paddingLeft: 8 },
   pills: { gap: 8, paddingBottom: 8 },
   chip: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 6 },
   day: { marginTop: 12 },

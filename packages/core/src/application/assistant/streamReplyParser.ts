@@ -175,10 +175,31 @@ function closedSay(raw: string): string {
 const CARD_SAY = "请确认这笔记账草稿。";
 const FENCE = /^```(?:json)?[ \t]*\r?\n?([\s\S]*?)\r?\n?```$/i;
 
+function peelUnclosedFence(trimmed: string): string {
+  const jsonOpen = /^```json\b/i.exec(trimmed);
+  if (jsonOpen) {
+    return trimmed.slice(jsonOpen[0].length).replace(/^[ \t]*\r?\n/, "").replace(/\r?\n?```[ \t]*$/, "").trim();
+  }
+  if (!trimmed.startsWith("```")) {
+    return trimmed;
+  }
+  const lineBreak = /\r?\n/.exec(trimmed);
+  const inline = trimmed.slice(3).trim();
+  const afterLine = lineBreak ? trimmed.slice(lineBreak.index + lineBreak[0].length) : inline;
+  if (!afterLine.trimStart().startsWith("{") && !inline.startsWith("{")) {
+    return trimmed;
+  }
+  const body = afterLine.trimStart().startsWith("{") ? afterLine : inline;
+  return body.replace(/\r?\n?```[ \t]*$/, "").trim();
+}
+
 function preparedReply(raw: string): string {
   const trimmed = raw.trim();
   const fenced = FENCE.exec(trimmed);
-  return fenced?.[1]?.trim() ?? trimmed;
+  if (fenced?.[1] !== undefined) {
+    return fenced[1].trim();
+  }
+  return peelUnclosedFence(trimmed);
 }
 
 function unpackComplete(parsed: unknown): UnpackedReply {

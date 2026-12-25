@@ -133,7 +133,7 @@ export function FlowShell(props: FlowShellProps) {
     return (
       <ThemeScope theme={theme}>
         <BiometricGate controller={props.controller}>
-          <SafeAreaView edges={["top", "left", "right"]} style={[styles.screen, { backgroundColor: theme.canvas }]}>
+          <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.screen, { backgroundColor: theme.canvas }]}>
             <OnboardingColdStartScreen controller={props.controller} mode="cold" onDone={bump} />
             <ExitHint visible={exitArmedAt !== null} />
           </SafeAreaView>
@@ -144,7 +144,8 @@ export function FlowShell(props: FlowShellProps) {
   return (
     <ThemeScope theme={theme}>
     <BiometricGate controller={props.controller}>
-    <SafeAreaView edges={["top", "left", "right"]} style={[styles.screen, { backgroundColor: theme.canvas }]}>
+    <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
+    <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
       <View style={styles.body}>
         {tab === "ai" ? (
           <AiHomeScreen
@@ -195,7 +196,7 @@ export function FlowShell(props: FlowShellProps) {
       </View>
       {keyboardOpen ? null : <FlowTabBar selected={tab} kind={kind} onSelect={setTab} />}
       {top !== null ? (
-        <SafeAreaView edges={["top", "left", "right"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
+        <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
           {top.kind === "manual" ? (
             <ManualEntryFormScreen controller={props.controller} onClose={pop} onPosted={() => { pop(); bump(); }} />
           ) : null}
@@ -233,7 +234,7 @@ export function FlowShell(props: FlowShellProps) {
         }}
       />
       {overlay !== null ? (
-        <SafeAreaView edges={["top", "left", "right"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
+        <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
           {overlay === "settings" ? (
             <SettingsDiagnosticsScreen
               controller={props.controller}
@@ -259,7 +260,7 @@ export function FlowShell(props: FlowShellProps) {
       ) : null}
       <CalendarExportSheet controller={props.controller} visible={calendarOpen} onClose={() => setCalendarOpen(false)} />
       {cardId !== null ? (
-        <SafeAreaView edges={["top", "left", "right"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
+        <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
           <AiConfirmInvoiceScreen
             key={cardId}
             controller={props.controller}
@@ -272,39 +273,40 @@ export function FlowShell(props: FlowShellProps) {
           />
         </SafeAreaView>
       ) : null}
-      <SidebarDrawer
-        open={drawerOpen}
-        controller={props.controller}
-        reloadKey={tick}
-        onClose={() => setDrawerOpen(false)}
-        onNewChat={() => {
-          setDrawerOpen(false);
-          setTab("ai");
-        }}
-        onManual={() => {
-          setDrawerOpen(false);
-          push({ kind: "manual" });
-        }}
-        onScan={() => {
-          setDrawerOpen(false);
-          open("batch");
-        }}
-        onImport={() => {
-          setDrawerOpen(false);
-          open("import");
-        }}
-        onOpenSwitch={() => {
-          setDrawerOpen(false);
-          setSwitchOpen(true);
-        }}
-        onOpenSettings={() => {
-          setDrawerOpen(false);
-          open("settings");
-        }}
-        onChanged={bump}
-      />
       <ExitHint visible={exitArmedAt !== null} />
     </SafeAreaView>
+    <SidebarDrawer
+      open={drawerOpen}
+      controller={props.controller}
+      reloadKey={tick}
+      onClose={() => setDrawerOpen(false)}
+      onNewChat={() => {
+        setDrawerOpen(false);
+        setTab("ai");
+      }}
+      onManual={() => {
+        setDrawerOpen(false);
+        push({ kind: "manual" });
+      }}
+      onScan={() => {
+        setDrawerOpen(false);
+        open("batch");
+      }}
+      onImport={() => {
+        setDrawerOpen(false);
+        open("import");
+      }}
+      onOpenSwitch={() => {
+        setDrawerOpen(false);
+        setSwitchOpen(true);
+      }}
+      onOpenSettings={() => {
+        setDrawerOpen(false);
+        open("settings");
+      }}
+      onChanged={bump}
+    />
+    </View>
     </BiometricGate>
     </ThemeScope>
   );

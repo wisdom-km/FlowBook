@@ -170,7 +170,7 @@ D:\FlowBook
   - **L1 核心预计算 + AI 表达**：净资产、订阅月均、分类汇总、项目毛利、应收应付全由 `packages/core` 的 `LedgerDigest` 计算，装入动态 `<ledger_digest>` XML。
   - **L2 多模态识图与复杂推理**：最多 5 张图并行请求；PDF > 5 页先弹页码选择器（默认预选首页 + 末页或前 5 页，≤ 5 页）；个人提取精简 5 字段，公司提取完整税票字段并强制反算校核 `net + tax === gross`。
 - **提示词与防幻觉**：规则与排版原则放静态 `system`（吃前缀缓存）；动态 `<ledger_digest>`、短编号映射（`E1/A1` 防 UUID 幻觉）、干净历史、用户句放 XML `user`。检测到账目与当前账本冲突时触发**防串账提示条**，绝不静默切账本。
-- **流式、思考档与截断防御**：思考档输出上限 `4096 / 6144 / 8192`（关思考兜底 `3072`）；流式更新 `70ms` 节流；**在空 delta 早退前读取 `finish_reason`**（规避 JSON `null`）；思考烧空正文仅对当次单问关思考重试一次；按 `(endpoint, model)` 缓存 HTTP 400 降级（断网不写永久缓存）；**半截 JSON 仅解出已写正文展示，绝不执行半截写动作**；失败句与未闭合 JSON 永不回传历史。
+- **流式、思考档与截断防御**：思考档输出上限 `4096 / 6144 / 8192`（关思考兜底 `3072`）；流式更新 `70ms` 节流；**在空 delta 早退前读取 `finish_reason`**（规避 JSON `null`）；思考烧空正文仅对当次单问关思考重试一次；按 `(endpoint, model)` 缓存 HTTP 400 降级（断网不写永久缓存）；**半截 JSON 仅解出已写正文展示，绝不执行半截写动作**；失败句与未闭合 JSON 永不回传历史。普通问答、查账和寒暄直接输出自然中文或 Markdown。只有用户明确要求记一笔并要确认草稿卡时，才输出单个 JSON 对象。不以 `{` 开头的正文原样作为 `say`。完整或未闭合的 json 代码围栏都先剥开再解析；缺结尾围栏且正文是半截 JSON 时走 `closedSay`，`truncated` 为 true，`draftCards` 与 `actions` 为空，不把残缺 JSON 原文放进气泡。普通 Markdown 代码块仍原样展示。解包后 `say` 与草稿卡都为空时，与网关空正文一样记一次 `ai_request_empty` 并返回 `assistant_empty`，不把空字符串当成功消息。首页流式占位若已是 `{` 或围栏，只展示已解出的 `say`。
 - **排版与交互卫生**：原生渲染 6 种块（真粗体 Bold 700、标题、逐行无序列表、有序步骤、暖色提示条、分隔线）；回复卡片超过 4 张默认折叠；统一 `16px` 气泡且思考折叠区嵌在同一气泡内；**草稿按 `workspace_id` 独立存 Zustand**；输入框不画麦克风按钮（复用输入法语音）；发送后收起键盘并滚到底部锚点，严格区分程序滚底与手指拖拽状态。
 - **Phase 1B 纯核心落点**（不发网络，不写 SQLite）：`domain/recurring.ts`、`domain/calendarBoard.ts`、`domain/pdfSelection.ts`、`application/useCases/exportCalendar.ts`、`application/digest/ledgerDigest.ts`、`application/assistant/chatQuickReply.ts`、`application/assistant/streamReplyParser.ts`、`application/assistant/replyFormat.ts`。`exportCalendar` 成功时记 `calendar_export_done`，字段只有 `channel` 与 `item_count`。静态 system 不含本轮余额、日期事件、历史或用户提问。半截 JSON 的 `draftCards` 与 `actions` 恒为空。
 - **Phase 3 落点**（不改 `ui/`，不跑 prebuild，单测不发真实外网）：`application/assistant/runAssistantTurn.ts`、`application/assistant/extractReceipts.ts`，以及 `apps/mobile/src/adapters/ai/`、`secrets/`、`fx/` 和 `state/chatWorkspaceStore.ts`。思考档输出上限是 `4096 / 6144 / 8192`，关思考是 `3072`。HTTP 400 的思考参数降级只留在该网关实例内存，键是 `(baseUrl, model)`；断网、超时和 HTTP 5xx 不写入。识图只产出待确认草稿。公司税票不平返回 `totalsMismatch`。另一账本的建议走 `crossWorkspaceAlert`，不改当前工作区。
@@ -191,7 +191,7 @@ D:\FlowBook
 | `period_locked` | INFO | 月份封账成功（`count`：被打上 `locked_at` 的分录数）。拒绝仍走 `entry_rejected` |
 | `bill_import_done` / `bill_import_failed` | INFO / ERROR | 账单导入汇总（`added`, `transfer`, `skipped`, `cause`） |
 | `backup_exported` / `backup_restored` / `backup_failed` | INFO / ERROR | `.flowbook` / `.flowclaim` / `accountant_pack`（`kind`, `entries`, `cause`）。`accountant_pack` 只出现在导出和失败，不出现在恢复 |
-| `ai_request_done` / `ai_request_retry` / `ai_request_empty` / `ai_request_failed` | INFO / WARN / ERROR | AI 调用（`mode`, `model`, `duration_ms`, `in_chars`, `out_chars`, `reasoning_chars`, `finish_reason`, `http_status`, `drop`, `truncated`, `gear`）。HTTP 200 流结束只记一次 `ai_request_done`。`ai_request_empty` 只由 `runAssistantTurn` 在最终正文仍为空时记一次。不写提示词、回复、思维链或图片字节 |
+| `ai_request_done` / `ai_request_retry` / `ai_request_empty` / `ai_request_failed` | INFO / WARN / ERROR | AI 调用（`mode`, `model`, `duration_ms`, `in_chars`, `out_chars`, `reasoning_chars`, `finish_reason`, `http_status`, `drop`, `truncated`, `gear`）。HTTP 200 流结束只记一次 `ai_request_done`。`ai_request_empty` 只由 `runAssistantTurn` 记一次：网关正文为空，或解包后 `say` 与草稿卡都为空。同一次回合只走其中一条。不写提示词、回复、思维链或图片字节 |
 | `pdf_render_done` / `pdf_render_failed` | INFO / ERROR | PDF 渲染（`total_pages`, `selected_count`, `cause`）。Phase 3 由 `extractPdfReceipts` 发出 |
 | `fx_rate_fallback` | WARN | 公开汇率不可用，改用内置表（`cause`: `offline`\|`http_status`\|`invalid_body`，`quote_currency`，HTTP 失败另有 `http_status`）。不记响应正文，不记 `rate_e6` |
 | `calendar_export_done` | INFO | 日历导出（`channel`: `ics`\|`gemini_prompt`, `item_count`） |
@@ -230,7 +230,8 @@ D:\FlowBook
 
 ## 14. 质量属性场景
 
-- **财务准确性**：任意一笔复杂交易（多币种实扣、拆单、垫付联动、退款），借贷和差额严格为 `0`（整数分）。
+- **财务准确性**：任意一笔复杂交易（多币种实扣、拆单、垫付联动、退款），借贷和差额严格为 `0`（整数分）。流水按日汇总只由核心 `summarizeDayFlow` 计算，UI 不累加金额。跳过 `approvalStatus === voided` 与 `entryKind === void`。标准支出计入 `expenseMinor`，退款冲减 `expenseMinor`（与净支出同一口径，不记成收入），标准收入计入 `incomeMinor`。转账、借贷、校准不计入。金额为 0 时界面显示 `0.00`，不用 `-0.00` 或 `+0.00`。
+- **沉浸式底栏**：`MainActivity` 在 `super.onCreate` 之后用已有的 `WindowCompat` 把内容铺到系统栏下面。状态栏和导航栏透明。API 29 起关闭 `isNavigationBarContrastEnforced` 与 `isStatusBarContrastEnforced`。`styles.xml` 同步 `windowLightNavigationBar` 和两项 `enforce*Contrast=false`。不新增 Gradle 依赖。Dock 背景是 `theme.dock`，Tab 行最小高度 58，图标 24，底部用 `insets.bottom` 的同色块铺到物理底边。主壳只避开顶和左右；冷启动、栈页、覆盖层和确认卡的 `SafeAreaView` 含底部。侧栏盖住状态栏和导航栏，内容用 `insets.top` 与 `insets.bottom` 内缩。键盘打开时主壳不画 Dock，由 `KeyboardSafeView` 让出键盘。
 - **可诊断性**：AI 返回空正文或断网失败时，界面给出带 `request_id` 的人话提示，导出脱敏日志可在 1 分钟内定位 `finish_reason` 与出错层级（定位耗时待定标）。
 - **可恢复性**：误导入账单或误删数据前必有本地快照，破坏 `.flowbook` 包后导入失败不损坏现有账本。
 

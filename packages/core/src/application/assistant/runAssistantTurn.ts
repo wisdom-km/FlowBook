@@ -50,6 +50,16 @@ function alertFor(current: WorkspaceType, suggested: "personal" | "company" | nu
   };
 }
 
+function rejectEmpty(input: AssistantTurnInput, chat: StreamChatResult): Result<never, DomainError> {
+  input.logger.error("ai_request_empty", input.requestId, MODULE, logFields(chat, chat.gear));
+  return err(
+    domainError(
+      REASON.assistantEmpty,
+      `这次没有生成可用回复。请求编号 ${input.requestId}。请换种说法再试一次。`,
+    ),
+  );
+}
+
 function logFields(chat: StreamChatResult, gear: ThinkingGear): {
   mode: "chat";
   model: string;
@@ -131,23 +141,11 @@ export async function runAssistantTurn(input: AssistantTurnInput): Promise<Resul
     chat = second.value;
   }
   if (chat.text.trim().length === 0) {
-    input.logger.error("ai_request_empty", input.requestId, MODULE, logFields(chat, chat.gear));
-    return err(
-      domainError(
-        REASON.assistantEmpty,
-        `这次没有生成可用回复。请求编号 ${input.requestId}。请换种说法再试一次。`,
-      ),
-    );
+    return rejectEmpty(input, chat);
   }
   const unpacked = unpackAssistantReply(chat.text);
   if (unpacked.say.trim().length === 0 && unpacked.draftCards.length === 0) {
-    input.logger.error("ai_request_empty", input.requestId, MODULE, logFields(chat, chat.gear));
-    return err(
-      domainError(
-        REASON.assistantEmpty,
-        `这次没有生成可用回复。请求编号 ${input.requestId}。请换种说法再试一次。`,
-      ),
-    );
+    return rejectEmpty(input, chat);
   }
   return ok({
     route: "L2",

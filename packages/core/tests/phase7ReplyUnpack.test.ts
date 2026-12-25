@@ -5,8 +5,10 @@ import {
   err,
   ok,
   runAssistantTurn,
+  summarizeDayFlow,
   unpackAssistantReply,
   type AiGatewayPort,
+  type DayFlowEntry,
   type StreamChatRequest,
   type StreamChatResult,
 } from "../src/index";
@@ -88,5 +90,53 @@ describe("phase 7 plain assistant replies", () => {
       expect(result.error.reasonCode).toBe(REASON.assistantEmpty);
     }
     expect(book.lines.some((line) => line.includes("ai_request_empty"))).toBe(true);
+  });
+
+  it("treats an unclosed json fence as truncated and keeps a card when say is missing", () => {
+    const open = unpackAssistantReply('```json\n{"say":"已记拿铁","draftCards":[{"title":"不要执行"');
+    expect(open.truncated).toBe(true);
+    expect(open.say).toBe("已记拿铁");
+    expect(open.draftCards).toEqual([]);
+    expect(open.actions).toEqual([]);
+    const prose = unpackAssistantReply("```\n这是说明，不是记账卡");
+    expect(prose.truncated).toBe(false);
+    expect(prose.say).toBe("```\n这是说明，不是记账卡");
+    const card = unpackAssistantReply('{"draftCards":[{"title":"午饭","amountMinor":3800,"workspaceType":null}]}');
+    expect(card.truncated).toBe(false);
+    expect(card.say).toBe("请确认这笔记账草稿。");
+    expect(card.draftCards).toEqual([{ title: "午饭", amountMinor: 3800, workspaceType: null }]);
+  });
+
+  it("nets a day in core: voids drop out, refunds cut expense, and a wash is zero", () => {
+    const date = "2026-12-25";
+    const row = (patch: Partial<DayFlowEntry> & Pick<DayFlowEntry, "entryKind" | "debitBaseMinor">): DayFlowEntry => ({
+      txDate: date,
+      approvalStatus: "posted",
+      categoryKind: "expense",
+      source: null,
+      ...patch,
+    });
+    const day = summarizeDayFlow(
+      [
+        row({ entryKind: "standard", debitBaseMinor: 1000 }),
+        row({ entryKind: "standard", approvalStatus: "voided", debitBaseMinor: 5000 }),
+        row({ entryKind: "void", debitBaseMinor: 700 }),
+        row({ entryKind: "refund", debitBaseMinor: 300 }),
+        row({ entryKind: "transfer", categoryKind: null, debitBaseMinor: 9000 }),
+        row({ entryKind: "lending", categoryKind: null, debitBaseMinor: 4000 }),
+        row({ entryKind: "standard", categoryKind: "income", debitBaseMinor: 2500 }),
+        row({ txDate: "2026-12-24", entryKind: "standard", debitBaseMinor: 100 }),
+      ],
+      date,
+    );
+    expect(day.expenseMinor).toBe(700);
+    expect(day.incomeMinor).toBe(2500);
+    const wash = summarizeDayFlow(
+      [row({ entryKind: "standard", debitBaseMinor: 400 }), row({ entryKind: "refund", debitBaseMinor: 400 })],
+      date,
+    );
+    expect(wash.expenseMinor).toBe(0);
+    expect(wash.incomeMinor).toBe(0);
+    expect(Object.is(wash.expenseMinor, -0)).toBe(false);
   });
 });

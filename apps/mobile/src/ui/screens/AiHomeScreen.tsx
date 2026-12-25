@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FlatList, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ArrowUp, ChevronRight, Menu, SquarePen } from "lucide-react-native";
+import { unpackAssistantReply } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
 import { AiBubble } from "../components/AiBubble";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
@@ -27,6 +28,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [live, setLive] = useState("");
   const [pending, setPending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [draft, setDraft] = useState(props.controller.draft());
   const workspaceId = workspace?.id ?? null;
   const restoredBook = useRef<string | null>(null);
@@ -66,16 +68,31 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
     }
     setDraft("");
     setLive("");
+    setSendError(null);
     setPending(true);
     Keyboard.dismiss();
-    void props.controller.sendMessage(text, (delta) => setLive(delta.text)).then(() => {
-      setLive("");
-      setPending(false);
+    void props.controller.sendMessage(text, (delta) => setLive(delta.text)).then((result) => {
+      if ("ok" in result && result.ok === false) {
+        setSendError(`${result.message} ${result.requestId}`);
+      }
       props.onChange();
       stick();
+    }).catch(() => {
+      setSendError("这次发送没有完成。请再试一次。");
+    }).finally(() => {
+      setLive("");
+      setPending(false);
     });
     props.onChange();
   };
+  const liveText = (() => {
+    const trimmed = live.trim();
+    if (trimmed.startsWith("{") || trimmed.startsWith("```")) {
+      const say = unpackAssistantReply(live).say.trim();
+      return say.length > 0 ? say : "正在思考…";
+    }
+    return trimmed.length > 0 ? live : "正在思考…";
+  })();
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <View style={styles.top}>
@@ -115,7 +132,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           <AiBubble
             role="assistant"
             kind={kind}
-            text={live.length > 0 ? live : "正在思考…"}
+            text={liveText}
             blocks={[]}
             alert={null}
             thinking={null}
@@ -138,6 +155,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           />
         )}
       />
+      {sendError !== null ? <Text selectable style={[styles.degrade, { color: color.danger }]}>{sendError}</Text> : null}
       <View style={styles.composerRow}>
         <View style={[styles.composer, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <Pressable accessibilityRole="button" accessibilityLabel="选择票据或照片" onPress={props.onOpenBatch} style={styles.plus}>

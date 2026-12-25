@@ -1,6 +1,9 @@
 import {
+  entryDebitBase,
+  summarizeDayFlow,
   type ActorContext,
   type CurrencyCode,
+  type DayFlowEntry,
   type JournalEntry,
   type JournalLine,
 } from "@flowbook/core";
@@ -113,7 +116,7 @@ export function searchLedger(
   }
   const byId = new Map(accounts.value.map((account) => [account.id, account]));
   const needle = query.trim().toLowerCase();
-  const rows: StreamRowModel[] = [];
+  const tagged: { row: StreamRowModel; flow: DayFlowEntry }[] = [];
   for (const entry of entries.value) {
     if (!matches(entry, filter)) {
       continue;
@@ -135,32 +138,45 @@ export function searchLedger(
     }
     const account = byId.get(line.accountId);
     const profile = store.readAccountProfile(actor, line.accountId);
-    rows.push({
-      entryId: entry.id,
-      date: entry.txDate,
-      description: entry.description,
-      kindLabel: kindLabel(entry),
-      badge: badgeOf(entry),
-      amountMinor: line.amountMinor,
-      currency: line.currency,
-      baseMinor: line.baseAmountMinor,
-      baseCurrency: base,
-      rateE6: line.exchangeRateE6,
-      rateLabel: rateLabel(line.exchangeRateE6),
-      flowSign: flowSign(entry),
-      accountName: account?.name ?? "",
-      bankPresetCode: profile.ok ? profile.value.bankPresetCode : null,
-      crossCurrency: line.currency !== base,
+    tagged.push({
+      row: {
+        entryId: entry.id,
+        date: entry.txDate,
+        description: entry.description,
+        kindLabel: kindLabel(entry),
+        badge: badgeOf(entry),
+        amountMinor: line.amountMinor,
+        currency: line.currency,
+        baseMinor: line.baseAmountMinor,
+        baseCurrency: base,
+        rateE6: line.exchangeRateE6,
+        rateLabel: rateLabel(line.exchangeRateE6),
+        flowSign: flowSign(entry),
+        accountName: account?.name ?? "",
+        bankPresetCode: profile.ok ? profile.value.bankPresetCode : null,
+        crossCurrency: line.currency !== base,
+      },
+      flow: {
+        txDate: entry.txDate,
+        approvalStatus: entry.approvalStatus,
+        entryKind: entry.entryKind,
+        categoryKind: entry.categoryKind,
+        source: entry.source,
+        debitBaseMinor: entryDebitBase(lines.value),
+      },
     });
   }
-  rows.sort((left, right) => (left.date < right.date ? 1 : left.date > right.date ? -1 : left.entryId < right.entryId ? 1 : -1));
+  tagged.sort((left, right) => (left.row.date < right.row.date ? 1 : left.row.date > right.row.date ? -1 : left.row.entryId < right.row.entryId ? 1 : -1));
   const days: StreamModel["days"][number][] = [];
-  for (const row of rows) {
+  let flows: DayFlowEntry[] = [];
+  for (const item of tagged) {
     const last = days[days.length - 1];
-    if (last && last.date === row.date) {
-      days[days.length - 1] = { date: last.date, rows: [...last.rows, row] };
+    if (last && last.date === item.row.date) {
+      flows = [...flows, item.flow];
+      days[days.length - 1] = { date: last.date, rows: [...last.rows, item.row], ...summarizeDayFlow(flows, last.date) };
     } else {
-      days.push({ date: row.date, rows: [row] });
+      flows = [item.flow];
+      days.push({ date: item.row.date, rows: [item.row], ...summarizeDayFlow(flows, item.row.date) });
     }
   }
   return { ok: true, days };

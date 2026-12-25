@@ -21,7 +21,6 @@ interface MoneyTextProps {
   readonly showCurrency?: boolean;
   readonly sign?: MoneySign;
   readonly align?: MoneyAlign;
-  readonly fontSizeOverride?: number;
 }
 
 export function MoneyText(props: MoneyTextProps) {
@@ -37,7 +36,7 @@ export function MoneyText(props: MoneyTextProps) {
         {
           color: props.toneColor ?? theme.ink,
           fontFamily: moneyFontFamily(),
-          fontSize: moneyTextFontSize(size, props.fontSizeOverride),
+          fontSize: moneyTextFontSize(size),
           textAlign: moneyTextAlign(size, props.align),
         },
       ]}

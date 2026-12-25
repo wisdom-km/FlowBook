@@ -40,3 +40,22 @@ Phase 6 已合入 main `36c1b1207b129cec88a1ff63e5c3ee1a830aa07c`（PR #12，普
 | Git | `git ls-files "*.apk"` 为空。`git check-ignore -v` 命中根 `.gitignore` 第 25 行 `/apk/` |
 
 真机安装与像素对照未核实。M-10 第 5 条和 M-11 仍未通过。本计划不把切片说成完成。
+
+## 审查修复
+
+独立双轴审查之后，在同一分支继续改，PR #13 保持 OPEN。
+
+- 未闭合的 json 代码围栏按截断 JSON 处理：`truncated` 为 true，能取出的 `say` 留下，草稿卡和动作为空。普通 Markdown 代码块仍原样返回。合法 JSON 没有 `say` 但有草稿卡时，用「请确认这笔记账草稿。」并保留卡片。空回复的两次日志收成 `rejectEmpty`。
+- 当日收支改为 `summarizeDayFlow`。跳过已冲销和冲销分录。退款冲减支出，不记成收入。转账和借贷不计入。界面 0 元显示 `0.00`。跨币种副行用 `row.flowSign`。
+- 资产分组小计用 `totalMinor` 走 `formatNumberOnly`，带千分位。账户副行用 `cardLast4`。币种圆标使用 ¥ / H / $ / € / £ / S。汇率行使用 `tabularNums`。眼睛热区四边 14。
+- 添加账户的币种、分层、计入净资产和保存按钮收进同一张自定义账户卡片。搜索框和筛选热区至少 44。
+- 发送失败或异常会清掉等待态。流式正文若是 JSON 或围栏，只显示已解出的 `say`。去掉未使用的 `fontSizeOverride`。账务指标使用 `size="metric"`。
+- Android 用已有 `WindowCompat` 做真 Edge-to-Edge，并关闭导航栏对比度强制。Dock 图标 24，Tab 行最小高度 58，底部同色延伸 `insets.bottom`。全屏层含底部安全区。侧栏铺到物理顶边和底边。
+
+审查修复后的命令结果写在下面，以实测为准。
+
+| 项 | 结果 |
+| --- | --- |
+| `pnpm install --frozen-lockfile` | 2026-12-25 审查修复退出码 0。Already up to date，519ms |
+| `.\scripts\check.ps1` | 2026-12-25 审查修复退出码 0。44 test files，179 tests，0 skip。core 25 files / 90 tests。mobile 19 files / 89 tests。密钥扫描通过 |
+| `assembleRelease` | 2026-12-25 审查修复退出码 0。`BUILD SUCCESSFUL in 1m 49s`。只跑 Release。`JAVA_HOME=D:\Andiord\jbr`，SDK `D:\DevAndroidSdk`。`apk/流记-release.apk` 与 `app-release.apk` 都是 83921444 字节。zip 含 `assets/index.android.bundle`（4048852 字节）。`aapt dump badging`：`application-label:'流记'`，包名 `io.github.wisdomkm.flowbook`。`git ls-files "*.apk"` 为空，`.gitignore` 第 25 行 `/apk/`。同日首交是 51s、83919380 字节、bundle 4046824 字节 |

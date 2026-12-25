@@ -57,9 +57,11 @@ export type {
 export {
   calculateAssets,
   calculateHistoricalActivity,
+  entryDebitBase,
   setIncludeInNetWorth,
+  summarizeDayFlow,
 } from "./application/useCases/calculateAssets";
-export type { AccountSnapshot, ActivityReport, AssetLayers } from "./application/useCases/calculateAssets";
+export type { AccountSnapshot, ActivityReport, AssetLayers, DayFlowEntry, DayFlowTotals } from "./application/useCases/calculateAssets";
 export type { CommandContext } from "./application/commandContext";
 export { LogLine } from "./logging/logger";
 export type { AppLogger, LogFields, LogLevel, LogRecord } from "./logging/logger";

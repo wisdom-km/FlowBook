@@ -114,7 +114,7 @@ function Metric(props: { readonly label: string; readonly amountMinor: number; r
   return (
     <View style={styles.metric}>
       <Text style={[styles.muted, { color: theme.inkMuted }]}>{props.label}</Text>
-      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} showCurrency={false} align="left" size="section" toneColor={props.tone} />
+      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} showCurrency={false} align="left" size="metric" toneColor={props.tone} />
     </View>
   );
 }
