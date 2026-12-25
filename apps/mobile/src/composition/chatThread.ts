@@ -11,6 +11,7 @@ import type { ChatSlice } from "./appLedger";
 import { thinkGearOf } from "./appearanceOps";
 import { recordChatTurn, type ChatSelection } from "./chatHistory";
 import type { AppControllerDeps } from "./appControllerTypes";
+import { liveRatesFor } from "./assetRead";
 import { calendarQuery, todayOf } from "./controllerSupport";
 import type { InvoiceConfirmInput } from "./invoicePost";
 
@@ -128,6 +129,9 @@ export async function sendAssistantMessage(input: {
   if (!query.ok) {
     return fail(requestId, query.error.message);
   }
+  const liveRates = await liveRatesFor(deps, workspace);
+  const listed = deps.store.listCategories(deps.actor, workspace.id);
+  const categoryNames = listed.ok ? Object.fromEntries(listed.value.map((category) => [category.id, category.name])) : undefined;
   const turned = await runAssistantTurn({
     requestId,
     gear,
@@ -138,6 +142,9 @@ export async function sendAssistantMessage(input: {
       store: deps.store,
       actor: deps.actor,
       workspaceId: workspace.id,
+      accrualPeriod: todayOf(deps.now()).slice(0, 7),
+      liveRates,
+      categoryNames,
       rules: rules.value,
       calendar: query.value,
       history,

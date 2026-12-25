@@ -4,7 +4,8 @@ export type FormatBlock =
   | { readonly kind: "ul"; readonly items: readonly string[] }
   | { readonly kind: "ol"; readonly items: readonly string[] }
   | { readonly kind: "callout"; readonly text: string }
-  | { readonly kind: "divider" };
+  | { readonly kind: "divider" }
+  | { readonly kind: "spacer" };
 
 export interface FoldedCards<T> {
   readonly visible: readonly T[];
@@ -14,11 +15,42 @@ export interface FoldedCards<T> {
 
 const HASH_HEADING = /^#{1,6}\s+(.+)$/;
 const WHOLE_BOLD = /^\*\*([^*]+)\*\*$/;
-const UNORDERED = /^[-*]\s+(.+)$/;
-const ORDERED = /^\d+\.\s+(.+)$/;
-const CALLOUT = /^(?:提示[:：]\s*|>\s*)(.+)$/;
+const UNORDERED = /^(?:-\s+|\*\s+|·\s+|•\s+)(.+)$/;
+const ORDERED = /^(\d+)(?:\.\s+|[、)]\s*)(.+)$/;
+const CALLOUT = /^(?:>\s*|＞\s*|提示[:：]\s*)(.+)$/;
 const DIVIDER = /^(?:---|___|\*\*\*)$/;
 const BOLD_SPAN = /\*\*([^*]+)\*\*/g;
+
+function boldClosed(text: string): boolean {
+  if (!text.endsWith("**")) {
+    return false;
+  }
+  let open = false;
+  let index = 0;
+  while (index < text.length) {
+    if (text.startsWith("**", index)) {
+      open = !open;
+      index += 2;
+    } else {
+      index += 1;
+    }
+  }
+  return !open;
+}
+
+/** Drops a trailing or unclosed star so a streaming reply does not flash a bare marker. */
+export function stripDanglingStars(text: string): string {
+  let value = text;
+  while (value.endsWith("*") && !boldClosed(value)) {
+    value = value.endsWith("**") ? value.slice(0, -2) : value.slice(0, -1);
+  }
+  const markers = value.split("**").length - 1;
+  if (markers % 2 === 1) {
+    const at = value.lastIndexOf("**");
+    value = `${value.slice(0, at)}${value.slice(at + 2)}`;
+  }
+  return value;
+}
 
 function headingText(line: string): string | null {
   const hashed = HASH_HEADING.exec(line);
@@ -28,6 +60,14 @@ function headingText(line: string): string | null {
   const bold = WHOLE_BOLD.exec(line);
   if (bold?.[1] !== undefined) {
     return bold[1];
+  }
+  return null;
+}
+
+function shortHeading(line: string): string | null {
+  const count = Array.from(line).length;
+  if (count > 0 && count <= 16 && (line.endsWith(":") || line.endsWith("："))) {
+    return line;
   }
   return null;
 }
@@ -42,15 +82,16 @@ function boldsIn(line: string): string[] {
   return found;
 }
 
-function takeList(lines: readonly string[], start: number, pattern: RegExp): { readonly items: string[]; readonly next: number } {
+function takeList(lines: readonly string[], start: number, pattern: RegExp, group: number): { readonly items: string[]; readonly next: number } {
   const items: string[] = [];
   let index = start;
   while (index < lines.length) {
-    const matched = pattern.exec((lines[index] ?? "").trim());
-    if (matched?.[1] === undefined) {
+    const matched = pattern.exec(stripDanglingStars((lines[index] ?? "").trim()));
+    const body = matched?.[group];
+    if (body === undefined) {
       break;
     }
-    items.push(matched[1]);
+    items.push(stripDanglingStars(body).trim());
     index += 1;
   }
   return { items, next: index };
@@ -61,8 +102,12 @@ export function parseReplyBlocks(source: string): readonly FormatBlock[] {
   const lines = source.split(/\r?\n/);
   let index = 0;
   while (index < lines.length) {
-    const trimmed = (lines[index] ?? "").trim();
+    const trimmed = stripDanglingStars(lines[index] ?? "").trim();
     if (trimmed.length === 0) {
+      const last = blocks[blocks.length - 1];
+      if (last !== undefined && last.kind !== "spacer") {
+        blocks.push({ kind: "spacer" });
+      }
       index += 1;
       continue;
     }
@@ -84,19 +129,28 @@ export function parseReplyBlocks(source: string): readonly FormatBlock[] {
       continue;
     }
     if (UNORDERED.test(trimmed)) {
-      const list = takeList(lines, index, UNORDERED);
+      const list = takeList(lines, index, UNORDERED, 1);
       blocks.push({ kind: "ul", items: list.items });
       index = list.next;
       continue;
     }
     if (ORDERED.test(trimmed)) {
-      const list = takeList(lines, index, ORDERED);
+      const list = takeList(lines, index, ORDERED, 2);
       blocks.push({ kind: "ol", items: list.items });
       index = list.next;
       continue;
     }
+    const colon = shortHeading(trimmed);
+    if (colon !== null) {
+      blocks.push({ kind: "heading", text: colon });
+      index += 1;
+      continue;
+    }
     blocks.push({ kind: "paragraph", text: trimmed, bolds: boldsIn(trimmed) });
     index += 1;
+  }
+  while (blocks[blocks.length - 1]?.kind === "spacer") {
+    blocks.pop();
   }
   return blocks;
 }

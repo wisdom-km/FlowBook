@@ -27,11 +27,10 @@ export function FlowTabBar(props: FlowTabBarProps) {
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
   return (
-    <View style={[styles.bar, { backgroundColor: theme.dock, borderTopColor: theme.border }]}>
+    <View style={[styles.bar, { backgroundColor: theme.dock }]}>
       <View style={styles.row}>
         {TABS.map((tab) => {
           const active = tab.id === props.selected;
-          const tint = active ? theme.primary : theme.inkMuted;
           const Icon = tab.Icon;
           return (
             <Pressable
@@ -42,8 +41,12 @@ export function FlowTabBar(props: FlowTabBarProps) {
               onPress={() => props.onSelect(tab.id)}
               style={styles.tab}
             >
-              <Icon color={tint} size={24} strokeWidth={active ? 2 : 1.75} />
-              <Text style={[styles.label, { color: tint }, active ? styles.labelOn : null]}>{tab.label}</Text>
+              <View style={[styles.capsule, active ? { backgroundColor: theme.primary } : null]}>
+                <Icon color={active ? theme.onPrimary : theme.inkSubtle} size={20} strokeWidth={active ? 2 : 1.75} />
+              </View>
+              <Text style={[styles.label, { color: active ? theme.primary : theme.inkSubtle, fontWeight: active ? "700" : "400" }]}>
+                {tab.label}
+              </Text>
             </Pressable>
           );
         })}
@@ -54,28 +57,9 @@ export function FlowTabBar(props: FlowTabBarProps) {
 }
 
 const styles = StyleSheet.create({
-  bar: {
-    borderTopWidth: 0.8,
-    width: "100%",
-  },
-  row: {
-    flexDirection: "row",
-    minHeight: 58,
-  },
-  tab: {
-    alignItems: "center",
-    flex: 1,
-    justifyContent: "center",
-    paddingBottom: 6,
-    paddingTop: 8,
-  },
-  label: {
-    fontSize: 11,
-    lineHeight: 14,
-    marginTop: 4,
-    textAlign: "center",
-  },
-  labelOn: {
-    fontWeight: "700",
-  },
+  bar: { width: "100%" },
+  row: { flexDirection: "row", minHeight: 58 },
+  tab: { alignItems: "center", flex: 1, justifyContent: "center", paddingBottom: 6, paddingTop: 6 },
+  capsule: { alignItems: "center", borderRadius: 15, height: 30, justifyContent: "center", width: 56 },
+  label: { fontSize: 11, lineHeight: 14, marginTop: 4, textAlign: "center" },
 });

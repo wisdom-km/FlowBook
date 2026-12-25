@@ -5,6 +5,7 @@ import { unpackAssistantReply } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
 import { AiBubble } from "../components/AiBubble";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
+import { ScreenTopBar } from "../components/ScreenTopBar";
 import { WorkspacePill } from "../components/WorkspacePill";
 import type { ChatMessageModel } from "../model/core5Models";
 import { useAppTheme } from "../tokens/ThemeContext";
@@ -70,6 +71,12 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   };
   const stickRef = useRef(stick);
   stickRef.current = stick;
+  const tailId = messages[messages.length - 1]?.id ?? "";
+  useEffect(() => {
+    if (!awayFromTail.current) {
+      requestAnimationFrame(() => stickRef.current());
+    }
+  }, [messages.length, tailId, live.length, liveThinking.length, pending]);
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", () => {
       keyboardOpenRef.current = true;
@@ -129,15 +136,19 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   const canSend = draft.trim().length > 0 && !pending;
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
-      <View style={styles.top}>
-        <Pressable accessibilityRole="button" accessibilityLabel="打开侧栏" onPress={props.onOpenMenu} style={styles.side}>
-          <Menu color={theme.ink} size={22} strokeWidth={ICON_STROKE} />
-        </Pressable>
-        <WorkspacePill kind={kind} name={workspace?.name ?? "还没有账本"} onPress={props.onOpenSwitch} />
-        <Pressable accessibilityRole="button" accessibilityLabel="手动记一笔" onPress={props.onOpenManual} style={styles.side}>
-          <SquarePen color={theme.ink} size={22} strokeWidth={ICON_STROKE} />
-        </Pressable>
-      </View>
+      <ScreenTopBar
+        left={(
+          <Pressable accessibilityRole="button" accessibilityLabel="打开侧栏" onPress={props.onOpenMenu} style={styles.side}>
+            <Menu color={theme.ink} size={22} strokeWidth={ICON_STROKE} />
+          </Pressable>
+        )}
+        title={<WorkspacePill kind={kind} name={workspace?.name ?? "还没有账本"} onPress={props.onOpenSwitch} />}
+        right={(
+          <Pressable accessibilityRole="button" accessibilityLabel="手动记一笔" onPress={props.onOpenManual} style={styles.side}>
+            <SquarePen color={theme.ink} size={22} strokeWidth={ICON_STROKE} />
+          </Pressable>
+        )}
+      />
       <Pressable accessibilityRole="button" hitSlop={{ top: 5, bottom: 5 }} onPress={() => setCollapsed((value) => !value)} style={[styles.strip, { backgroundColor: theme.wash }]}>
         <Text style={[styles.stripText, { color: theme.ink }]}>
           {collapsed ? "展开行动项" : `待审 ${strip.reviewCount} · 待确认 ${strip.confirmCount} · 临期 ${strip.dueCount}`}
@@ -151,6 +162,11 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         keyExtractor={(item) => item.id}
         style={styles.list}
         contentContainerStyle={styles.listContent}
+        onContentSizeChange={() => {
+          if (!awayFromTail.current) {
+            stickRef.current();
+          }
+        }}
         onScrollBeginDrag={() => props.controller.beginUserDrag()}
         onScrollEndDrag={() => props.controller.endUserDrag()}
         keyboardDismissMode="on-drag"
@@ -170,25 +186,30 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
             props.controller.clearDismissKeyboard();
           }
         }}
-        onContentSizeChange={stick}
         ListEmptyComponent={<Text style={[styles.empty, { color: theme.inkMuted }]}>直接说你要记的账。模型未配置时也可以手动记。</Text>}
-        ListFooterComponent={pending ? (
-          <AiBubble
-            role="assistant"
-            kind={kind}
-            text={liveBody}
-            blocks={[]}
-            alert={null}
-            thinking={liveThinking}
-            thoughtSeconds={0}
-            live={true}
-            defaultThinkingOpen={true}
-            cards={[]}
-            hiddenCount={0}
-            onPressCard={props.onOpenCard}
-          />
-        ) : undefined}
-        renderItem={({ item }) => (
+        ListFooterComponent={(
+          <View>
+            {pending ? (
+              <AiBubble
+                role="assistant"
+                kind={kind}
+                text={liveBody}
+                blocks={[]}
+                alert={null}
+                thinking={liveThinking}
+                thoughtSeconds={0}
+                live={true}
+                defaultThinkingOpen={true}
+                cards={[]}
+                hiddenCount={0}
+                onPressCard={props.onOpenCard}
+                onLayoutExpand={() => requestAnimationFrame(() => stickRef.current())}
+              />
+            ) : null}
+            <View style={styles.tailSpace} />
+          </View>
+        )}
+        renderItem={({ item, index }) => (
           <AiBubble
             role={item.role}
             kind={kind}
@@ -200,6 +221,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
             cards={item.cards}
             hiddenCount={item.hiddenCount}
             onPressCard={props.onOpenCard}
+            onLayoutExpand={index === messages.length - 1 ? () => requestAnimationFrame(() => stickRef.current()) : undefined}
           />
         )}
       />
@@ -232,13 +254,13 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  top: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 8, paddingTop: 4 },
   side: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
   strip: { alignItems: "center", alignSelf: "center", borderRadius: radius.pill, flexDirection: "row", gap: 4, marginTop: 4, minHeight: 34, paddingHorizontal: 12 },
   stripText: { fontSize: 13, fontWeight: typeRole.emphasis },
   degrade: { fontWeight: typeRole.emphasis, paddingHorizontal: 16, paddingTop: 8 },
   list: { flex: 1, paddingHorizontal: 12 },
-  listContent: { paddingBottom: 28 },
+  listContent: { paddingBottom: 16 },
+  tailSpace: { height: 16 },
   empty: { padding: 16 },
   composerRow: { alignItems: "center", flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 12 },
   composer: { alignItems: "center", borderRadius: 24, borderWidth: 1, flex: 1, flexDirection: "row", minHeight: 46, paddingRight: 8 },

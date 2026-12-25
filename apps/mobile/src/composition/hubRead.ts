@@ -6,9 +6,15 @@ import {
   lockAccrualPeriod,
   monthlyEquivalentMinor,
   nativeBalance,
+  personalPeriodShortTitle,
+  personalPeriodTitle,
+  selectionFor,
   subtractMinor,
+  summarizePersonalPeriod,
   type ActorContext,
   type AppLogger,
+  type PeriodFlow,
+  type PersonalPeriodSelection,
   type Workspace,
 } from "@flowbook/core";
 import type { AppLedger } from "./appLedger";
@@ -29,12 +35,46 @@ function fail(requestId: string, message: string): ScreenFailure {
   return { ok: false, requestId, message };
 }
 
-export function readPersonalHub(env: HubEnv, workspace: Workspace): PersonalHubModel | ScreenFailure {
-  const period = env.nowIso.slice(0, 7);
-  const activity = calculateHistoricalActivity(env.store, env.actor, workspace.id, period);
-  if (!activity.ok) {
-    return fail(env.requestId, activity.error.message);
+function personalFlows(env: HubEnv, workspaceId: string): PeriodFlow[] | ScreenFailure {
+  const entries = env.store.listEntries(env.actor, workspaceId);
+  if (!entries.ok) {
+    return fail(env.requestId, entries.error.message);
   }
+  const flows: PeriodFlow[] = [];
+  for (const entry of entries.value) {
+    const lines = env.store.listEntryLines(env.actor, entry.id);
+    if (!lines.ok) {
+      return fail(env.requestId, lines.error.message);
+    }
+    let debitBaseMinor = 0;
+    for (const line of lines.value) {
+      if (line.direction === "debit") {
+        debitBaseMinor = addMinor(debitBaseMinor, line.baseAmountMinor);
+      }
+    }
+    flows.push({
+      accrualPeriod: entry.accrualPeriod,
+      entryKind: entry.entryKind,
+      approvalStatus: entry.approvalStatus,
+      source: entry.source,
+      categoryId: entry.categoryId,
+      categoryKind: entry.categoryKind,
+      debitBaseMinor,
+    });
+  }
+  return flows;
+}
+
+export function readPersonalHub(env: HubEnv, workspace: Workspace, selection?: PersonalPeriodSelection): PersonalHubModel | ScreenFailure {
+  const today = env.nowIso.slice(0, 10);
+  const applied = selection ?? selectionFor(today, "month");
+  const flows = personalFlows(env, workspace.id);
+  if (!Array.isArray(flows)) {
+    return flows;
+  }
+  const summary = summarizePersonalPeriod(flows, applied);
+  const listed = env.store.listCategories(env.actor, workspace.id);
+  const names = new Map(listed.ok ? listed.value.map((category) => [category.id, category.name]) : []);
   const rules = env.store.listRecurringRules(env.actor, workspace.id);
   if (!rules.ok) {
     return fail(env.requestId, rules.error.message);
@@ -71,9 +111,20 @@ export function readPersonalHub(env: HubEnv, workspace: Workspace): PersonalHubM
   return {
     ok: true,
     currency: workspace.baseCurrency,
-    expenseMinor: activity.value.expenseMinor,
-    netExpenseMinor: activity.value.netExpenseMinor,
-    incomeMinor: activity.value.incomeMinor,
+    today,
+    selection: applied,
+    periodTitle: personalPeriodTitle(applied),
+    periodShortTitle: personalPeriodShortTitle(applied),
+    expenseMinor: summary.expenseMinor,
+    netExpenseMinor: summary.netExpenseMinor,
+    incomeMinor: summary.incomeMinor,
+    categories: summary.categories.map((row) => ({
+      categoryId: row.categoryId,
+      name: row.categoryId.length === 0 ? "未分类" : names.get(row.categoryId) ?? row.categoryId,
+      amountMinor: row.amountMinor,
+      shareBps: row.shareBps,
+      percent: row.percent,
+    })),
     monthlyMinor,
     annualMinor,
     subscriptions,

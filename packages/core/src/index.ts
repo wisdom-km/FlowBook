@@ -164,8 +164,23 @@ export type {
   ThinkingRetry,
   UnpackedReply,
 } from "./application/assistant/streamReplyParser";
-export { foldDraftCards, parseReplyBlocks } from "./application/assistant/replyFormat";
+export { foldDraftCards, parseReplyBlocks, stripDanglingStars } from "./application/assistant/replyFormat";
 export type { FoldedCards, FormatBlock } from "./application/assistant/replyFormat";
+export {
+  accrualPeriodsOf,
+  personalPeriodShortTitle,
+  personalPeriodTitle,
+  selectionFor,
+  shiftPersonalPeriod,
+  summarizePersonalPeriod,
+} from "./application/personalPeriod";
+export type {
+  CategorySpend,
+  PeriodFlow,
+  PersonalPeriodMode,
+  PersonalPeriodSelection,
+  PersonalPeriodSummary,
+} from "./application/personalPeriod";
 export { runAssistantTurn } from "./application/assistant/runAssistantTurn";
 export type { AssistantTurnInput, AssistantTurnValue, CrossWorkspaceAlert } from "./application/assistant/runAssistantTurn";
 export { extractPdfReceipts, extractReceiptImages } from "./application/assistant/extractReceipts";

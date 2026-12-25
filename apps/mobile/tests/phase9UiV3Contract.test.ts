@@ -1,0 +1,172 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { currencyMarkOf } from "../src/ui/tokens/currencyPalette";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+function source(rel: string): string {
+  return readFileSync(path.join(here, "..", rel), "utf8");
+}
+
+function pathData(xml: string): string[] {
+  return [...xml.matchAll(/android:pathData="([^"]+)"/g)].map((match) => match[1] ?? "");
+}
+
+function pathPoints(data: string): Array<{ x: number; y: number }> {
+  const tokens = data.match(/[a-zA-Z]|-?\d*\.?\d+/g) ?? [];
+  const points: Array<{ x: number; y: number }> = [];
+  let index = 0;
+  let x = 0;
+  let y = 0;
+  let startX = 0;
+  let startY = 0;
+  const take = (): number => Number(tokens[index++] ?? "NaN");
+  while (index < tokens.length) {
+    const command = tokens[index++] ?? "";
+    const relative = command === command.toLowerCase();
+    const op = command.toUpperCase();
+    if (op === "M" || op === "L") {
+      const nextX = take();
+      const nextY = take();
+      x = relative ? x + nextX : nextX;
+      y = relative ? y + nextY : nextY;
+      if (op === "M") {
+        startX = x;
+        startY = y;
+      }
+      points.push({ x, y });
+    } else if (op === "H") {
+      const nextX = take();
+      x = relative ? x + nextX : nextX;
+      points.push({ x, y });
+    } else if (op === "V") {
+      const nextY = take();
+      y = relative ? y + nextY : nextY;
+      points.push({ x, y });
+    } else if (op === "Q") {
+      const cx = take();
+      const cy = take();
+      const nextX = take();
+      const nextY = take();
+      points.push({ x: relative ? x + cx : cx, y: relative ? y + cy : cy });
+      x = relative ? x + nextX : nextX;
+      y = relative ? y + nextY : nextY;
+      points.push({ x, y });
+    } else if (op === "A") {
+      take();
+      take();
+      take();
+      take();
+      take();
+      const nextX = take();
+      const nextY = take();
+      x = relative ? x + nextX : nextX;
+      y = relative ? y + nextY : nextY;
+      points.push({ x, y });
+    } else if (op === "Z") {
+      x = startX;
+      y = startY;
+    }
+  }
+  return points;
+}
+
+describe("phase 9 ui v3 contract", () => {
+  it("uses one 48dp top bar with 76dp slots on the four tabs", () => {
+    const bar = source("src/ui/components/ScreenTopBar.tsx");
+    expect(bar).toContain("height: 48");
+    expect(bar).toContain("width: 76");
+    expect(bar).toContain('fontSize: 20');
+    expect(bar).toContain('fontWeight: "700"');
+    for (const file of [
+      "src/ui/screens/AiHomeScreen.tsx",
+      "src/ui/screens/LedgerCalendarScreen.tsx",
+      "src/ui/screens/FinanceHubPersonalScreen.tsx",
+      "src/ui/screens/FinanceHubCompanyScreen.tsx",
+      "src/ui/screens/AssetsOverviewScreen.tsx",
+    ]) {
+      expect(source(file)).toContain("ScreenTopBar");
+    }
+    expect(source("src/ui/screens/LedgerStreamScreen.tsx")).not.toContain("ScreenTopBar");
+    expect(source("src/ui/screens/FinanceHubPersonalScreen.tsx")).toContain('title="账务"');
+    expect(source("src/ui/screens/FinanceHubCompanyScreen.tsx")).toContain(">账务<");
+    expect(source("src/ui/screens/FinanceHubCompanyScreen.tsx")).toContain(">公司<");
+    expect(source("src/ui/screens/AssetsOverviewScreen.tsx")).toContain('title="资产"');
+  });
+
+  it("keeps four lucide line icons and a solid primary capsule", () => {
+    const dock = source("src/ui/components/FlowTabBar.tsx");
+    expect(dock).toContain('import { Layers, ReceiptText, Sparkles, Wallet } from "lucide-react-native"');
+    expect(dock).not.toContain("PiggyBank");
+    expect(dock).not.toContain("Robot");
+    expect(dock).toContain("backgroundColor: theme.primary");
+    expect(dock).toContain("width: 56");
+    expect(dock).toContain("height: 30");
+    expect(dock).toContain("borderRadius: 15");
+    expect(dock).toContain("size={20}");
+    expect(dock).toContain('fontWeight: active ? "700" : "400"');
+    expect(dock).toContain("backgroundColor: theme.dock");
+  });
+
+  it("shares one equal-height currency card and a seven-color high contrast palette", () => {
+    const marks = [
+      ["CNY", "#C93B2B", "¥", "人民币"],
+      ["HKD", "#2563EB", "港", "港币"],
+      ["USD", "#15803D", "$", "美元"],
+      ["EUR", "#4338CA", "€", "欧元"],
+      ["GBP", "#7E22CE", "£", "英镑"],
+      ["SGD", "#0E7490", "S$", "新币"],
+      ["JPY", "#B45309", "円", "日元"],
+    ] as const;
+    for (const [code, bg, glyph, zh] of marks) {
+      expect(currencyMarkOf(code)).toEqual({ bg, ink: "#FFFFFF", glyph, zh });
+    }
+    expect(currencyMarkOf("XYZ")).toMatchObject({ bg: "#334155", ink: "#FFFFFF", glyph: "X", zh: "其他" });
+    const assets = source("src/ui/screens/AssetsOverviewScreen.tsx");
+    expect(assets).toContain("currencyMarkOf");
+    expect(assets).toContain("minHeight: 58");
+    expect(assets).toContain("borderRadius: 14");
+    expect(assets).toContain("styles.currencyCard");
+    expect(assets).toContain("split={split}");
+    expect(assets).not.toContain("fxCard");
+    expect(assets).not.toContain("splitRow");
+    expect(assets).toContain("原币");
+    expect(assets).toContain("占比");
+  });
+
+  it("keeps the launcher mark inside the 56 percent safe circle on a full-bleed background", () => {
+    const foreground = pathData(source("android/app/src/main/res/drawable/ic_liuqi_fg.xml")).flatMap(pathPoints);
+    expect(foreground.length).toBeGreaterThan(8);
+    for (const point of foreground) {
+      expect(point.x).toBeGreaterThanOrEqual(27);
+      expect(point.x).toBeLessThanOrEqual(81);
+      expect(point.y).toBeGreaterThanOrEqual(27);
+      expect(point.y).toBeLessThanOrEqual(81);
+    }
+    const background = pathData(source("android/app/src/main/res/drawable/ic_liuqi_bg.xml"));
+    expect(background.some((data) => /[aA]/.test(data.replace(/^[mM]/, "")))).toBe(false);
+    const sheet = background.flatMap(pathPoints);
+    expect(sheet.some((point) => point.x === 0 && point.y === 0)).toBe(true);
+    expect(sheet.some((point) => point.x === 108)).toBe(true);
+    expect(sheet.some((point) => point.y === 108)).toBe(true);
+  });
+
+  it("formats a live reply and follows an expanded bubble with the asset rate period", () => {
+    const bubble = source("src/ui/components/AiBubble.tsx");
+    expect(bubble).toContain("parseReplyBlocks");
+    expect(bubble).toContain("<ReplyBlocks");
+    expect(bubble).toContain("onLayoutExpand?");
+    expect(bubble).toContain("live ? parseReplyBlocks(props.text)");
+    expect(bubble).toContain("height: 8");
+    expect(bubble).toContain("fontSize: 15.5");
+    const home = source("src/ui/screens/AiHomeScreen.tsx");
+    expect(home).toContain("onLayoutExpand={() => requestAnimationFrame(() => stickRef.current())}");
+    expect(home).toContain("onLayoutExpand={index === messages.length - 1 ? () => requestAnimationFrame(() => stickRef.current()) : undefined}");
+    expect(home).toContain("messages.length, tailId, live.length, liveThinking.length, pending");
+    const thread = source("src/composition/chatThread.ts");
+    expect(thread).toContain("liveRates");
+    expect(thread).toContain('accrualPeriod: todayOf(deps.now()).slice(0, 7)');
+  });
+});

@@ -49,6 +49,11 @@ async function liveTable(deps: AppControllerDeps, workspace: Workspace): Promise
   return { table, offline };
 }
 
+export async function liveRatesFor(deps: AppControllerDeps, workspace: Workspace): Promise<CnyPerUnitE6 | undefined> {
+  const quoted = await liveTable(deps, workspace);
+  return quoted.table;
+}
+
 export async function readAssets(
   deps: AppControllerDeps,
   workspace: Workspace,

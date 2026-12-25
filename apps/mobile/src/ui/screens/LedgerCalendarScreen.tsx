@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import type { AppController } from "../../composition/appController";
 import { CalendarGrid } from "../components/CalendarGrid";
 import { ChoiceChip } from "../components/ChoiceChip";
+import { ScreenTopBar } from "../components/ScreenTopBar";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { SemanticBadge } from "../components/SemanticBadge";
 import { useAppTheme } from "../tokens/ThemeContext";
@@ -36,15 +37,16 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
   const dayHeading = `${Number(parts[1])}月${Number(parts[2])}日 · ${selected?.isToday ? "今日记录" : "当日记录"}`;
   return (
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
-      <View style={styles.top}>
-        <View style={styles.side} />
-        <Text style={[styles.title, { color: theme.ink }]}>{month}</Text>
-        {mode === "calendar" ? (
+      <ScreenTopBar
+        title={month}
+        right={mode === "calendar" ? (
           <Pressable accessibilityRole="button" accessibilityLabel="回今天" hitSlop={{ top: 6, bottom: 6 }} onPress={() => { props.controller.jumpToday(); props.onChange(); }} style={[styles.today, { backgroundColor: theme.wash }]}>
             <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>回今天</Text>
           </Pressable>
-        ) : <View style={styles.side} />}
-      </View>
+        ) : (
+          <View style={styles.todaySlot} />
+        )}
+      />
       <View style={styles.segment}>
         <SegmentedControl
           options={[{ id: "detail", label: "明细" }, { id: "calendar", label: "日历" }]}
@@ -118,11 +120,10 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { padding: 12 },
-  top: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 12 },
-  side: { width: 72 },
   title: { fontSize: 20, fontWeight: typeRole.emphasis },
-  today: { alignItems: "center", borderRadius: radius.pill, height: 32, justifyContent: "center", paddingHorizontal: 12 },
-  segment: { alignSelf: "center", marginVertical: 8, width: 196 },
+  today: { alignItems: "center", borderRadius: radius.pill, height: 32, justifyContent: "center", paddingHorizontal: 10 },
+  todaySlot: { height: 32, width: 76 },
+  segment: { alignSelf: "center", marginTop: 8, width: 196 },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   card: { borderRadius: radius.card, borderWidth: 1, marginTop: 12, padding: 8 },
   monthNav: { flexDirection: "row", justifyContent: "space-between" },

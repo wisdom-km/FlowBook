@@ -1,4 +1,4 @@
-import type { CurrencyCode } from "@flowbook/core";
+import type { CurrencyCode, PersonalPeriodSelection } from "@flowbook/core";
 
 export type StreamFilter = "all" | "expense" | "income" | "transfer" | "lending_refund";
 export type EntryBadge = "void" | "refund" | "advance";
@@ -71,12 +71,25 @@ export interface SubscriptionRowModel {
   readonly toCancel: boolean;
 }
 
+export interface PersonalCategoryShare {
+  readonly categoryId: string;
+  readonly name: string;
+  readonly amountMinor: number;
+  readonly shareBps: number;
+  readonly percent: number;
+}
+
 export interface PersonalHubModel {
   readonly ok: true;
   readonly currency: CurrencyCode;
+  readonly today: string;
+  readonly selection: PersonalPeriodSelection;
+  readonly periodTitle: string;
+  readonly periodShortTitle: string;
   readonly expenseMinor: number;
   readonly netExpenseMinor: number;
   readonly incomeMinor: number;
+  readonly categories: readonly PersonalCategoryShare[];
   readonly monthlyMinor: number;
   readonly annualMinor: number;
   readonly subscriptions: readonly SubscriptionRowModel[];
