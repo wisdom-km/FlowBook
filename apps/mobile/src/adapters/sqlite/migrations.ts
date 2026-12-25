@@ -71,6 +71,7 @@ export function rollbackMigration(db: SqlExecutor, targetVersion: number, steps:
     .filter((step) => step.version > targetVersion && step.version <= current)
     .slice()
     .sort((left, right) => right.version - left.version);
+  const pending: Array<{ readonly version: number; readonly down: (db: SqlExecutor) => void }> = [];
   let expected = current;
   for (const step of downward) {
     if (step.version !== expected) {
@@ -79,16 +80,14 @@ export function rollbackMigration(db: SqlExecutor, targetVersion: number, steps:
     if (step.down === undefined) {
       throw new Error(`迁移 ${step.version} 没有 down，拒绝回退。见 ARCHITECTURE.md 第 9.2 节。`);
     }
+    pending.push({ version: step.version, down: step.down });
     expected = step.version - 1;
   }
   if (expected !== targetVersion) {
     throw new Error(`回退停在 ${expected}，没有到达 ${targetVersion}。见 ARCHITECTURE.md 第 9.2 节。`);
   }
   db.withTransactionSync(() => {
-    for (const step of downward) {
-      if (step.down === undefined) {
-        throw new Error(`迁移 ${step.version} 没有 down，拒绝回退。见 ARCHITECTURE.md 第 9.2 节。`);
-      }
+    for (const step of pending) {
       step.down(db);
       setUserVersion(db, step.version - 1);
     }

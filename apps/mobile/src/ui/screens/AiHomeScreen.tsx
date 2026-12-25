@@ -58,6 +58,11 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   const messages = props.controller.messages();
   const listRef = useRef<FlatList<ChatMessageModel>>(null);
   const awayFromTail = useRef(false);
+  const keyboardOpenRef = useRef(false);
+  const firstMessageId = messages[0]?.id ?? null;
+  useEffect(() => {
+    awayFromTail.current = false;
+  }, [workspaceId, firstMessageId]);
   const stick = () => {
     props.controller.beginProgrammaticScroll();
     listRef.current?.scrollToEnd({ animated: false });
@@ -67,12 +72,19 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   stickRef.current = stick;
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", () => {
-      if (props.controller.messages().length > 0 && !awayFromTail.current) {
-        stickRef.current();
-      }
+      keyboardOpenRef.current = true;
+      requestAnimationFrame(() => {
+        if (props.controller.messages().length > 0 && !awayFromTail.current) {
+          stickRef.current();
+        }
+      });
+    });
+    const hide = Keyboard.addListener("keyboardDidHide", () => {
+      keyboardOpenRef.current = false;
     });
     return () => {
       show.remove();
+      hide.remove();
     };
   }, [props.controller]);
   const send = () => {
@@ -143,6 +155,11 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         onScrollEndDrag={() => props.controller.endUserDrag()}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
+        onLayout={() => {
+          if (keyboardOpenRef.current && props.controller.messages().length > 0 && !awayFromTail.current) {
+            stickRef.current();
+          }
+        }}
         onScroll={(event) => {
           const native = event.nativeEvent;
           const gap = native.contentSize.height - native.layoutMeasurement.height - native.contentOffset.y;

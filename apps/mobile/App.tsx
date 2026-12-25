@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Platform, StatusBar, Text, View } from "react-native";
-import { APP_VERSION } from "@flowbook/core";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as Font from "expo-font";
-import { installGlobalErrorCapture } from "./src/adapters/logging/globalErrorCapture";
 import { createAppGraph, type AppGraph } from "./src/composition/appGraph";
 import { AppErrorBoundary } from "./src/ui/AppErrorBoundary";
 import { FlowShell } from "./src/ui/screens/FlowShell";
@@ -64,12 +62,7 @@ function Boot() {
     if (graph === null) {
       return;
     }
-    return installGlobalErrorCapture({
-      logger: graph.logger,
-      platform: Platform.OS,
-      appVersion: APP_VERSION,
-      makeRequestId: () => `err_${Date.now()}`,
-    });
+    return graph.attachErrorCapture(Platform.OS);
   }, [graph]);
   if (bootId !== null) {
     return (

@@ -13,10 +13,18 @@ interface RejectionEvent {
   reason?: unknown;
 }
 
+interface PromiseRejectionTrackerOptions {
+  allRejections: boolean;
+  onUnhandled?: (id: number, error: unknown) => void;
+}
+
 export interface ErrorHost {
   ErrorUtils?: ErrorUtilsLike;
   addEventListener?: (type: "unhandledrejection", listener: (event: RejectionEvent) => void) => void;
   removeEventListener?: (type: "unhandledrejection", listener: (event: RejectionEvent) => void) => void;
+  HermesInternal?: {
+    enablePromiseRejectionTracker?: (options: PromiseRejectionTrackerOptions) => void;
+  };
 }
 
 export interface GlobalErrorCaptureOptions {
@@ -36,37 +44,46 @@ function errorCode(error: unknown): string {
 
 export function installGlobalErrorCapture(options: GlobalErrorCaptureOptions): () => void {
   const host = options.host ?? (globalThis as ErrorHost);
+  let active = true;
   const utils = host.ErrorUtils;
   const previous = utils?.getGlobalHandler?.();
+  const recordRejection = (error: unknown): void => {
+    if (!active) {
+      return;
+    }
+    options.logger.error("js_unhandled_rejection", options.makeRequestId(), MODULE, {
+      version: options.appVersion,
+      platform: options.platform,
+      error_code: errorCode(error),
+    });
+  };
   if (utils) {
     utils.setGlobalHandler((error, isFatal) => {
-      options.logger.error("js_unhandled_error", options.makeRequestId(), MODULE, {
-        version: options.appVersion,
-        platform: options.platform,
-        error_code: errorCode(error),
-        fatal: isFatal === true,
-      });
+      if (active) {
+        options.logger.error("js_unhandled_error", options.makeRequestId(), MODULE, {
+          version: options.appVersion,
+          platform: options.platform,
+          error_code: errorCode(error),
+          fatal: isFatal === true,
+        });
+      }
       previous?.(error, isFatal);
     });
   }
   const onRejection = (event: RejectionEvent): void => {
-    options.logger.error("js_unhandled_rejection", options.makeRequestId(), MODULE, {
-      version: options.appVersion,
-      platform: options.platform,
-      error_code: errorCode(event.reason),
-    });
+    recordRejection(event.reason);
   };
-  const add = host.addEventListener;
-  const remove = host.removeEventListener;
-  if (typeof add === "function") {
-    add("unhandledrejection", onRejection);
-  }
+  host.addEventListener?.("unhandledrejection", onRejection);
+  host.HermesInternal?.enablePromiseRejectionTracker?.({
+    allRejections: true,
+    onUnhandled: (_id, error) => recordRejection(error),
+  });
   return () => {
+    active = false;
     if (utils && previous) {
       utils.setGlobalHandler(previous);
     }
-    if (typeof remove === "function") {
-      remove("unhandledrejection", onRejection);
-    }
+    host.removeEventListener?.("unhandledrejection", onRejection);
+    host.HermesInternal?.enablePromiseRejectionTracker?.({ allRejections: false });
   };
 }

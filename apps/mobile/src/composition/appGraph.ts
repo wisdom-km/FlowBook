@@ -1,6 +1,7 @@
-import type { ActorContext, AiGatewayPort, AppLogger } from "@flowbook/core";
+import { APP_VERSION, createAiRateLimiter, type ActorContext, type AiGatewayPort, type AiRateLimiter, type AppLogger } from "@flowbook/core";
 import { createOpenAiGateway } from "../adapters/ai/openAiGateway";
 import { createFxRateService } from "../adapters/fx/fxRateService";
+import { installGlobalErrorCapture } from "../adapters/logging/globalErrorCapture";
 import { RollingFileLogger } from "../adapters/logging/rollingFileLogger";
 import { loadAiConfig } from "../adapters/secrets/aiConfigStore";
 import { createExpoSecretStore } from "../adapters/secrets/expoSecretStore";
@@ -18,6 +19,7 @@ import { createIdGenerator } from "./idGenerator";
 export interface AppGraph {
   readonly controller: AppController;
   readonly logger: AppLogger;
+  readonly attachErrorCapture: (platform: string) => () => void;
 }
 
 function workspaceIds(db: SqlExecutor): readonly string[] {
@@ -40,7 +42,7 @@ function bootFailure(requestId: string, name: string): Error {
   return error;
 }
 
-async function openGateway(logger: AppLogger, requestId: string): Promise<AiGatewayPort | null> {
+async function openGateway(logger: AppLogger, requestId: string, rateGate: AiRateLimiter): Promise<AiGatewayPort | null> {
   try {
     const loaded = await loadAiConfig(createExpoSecretStore());
     if (!loaded.ok) {
@@ -48,7 +50,7 @@ async function openGateway(logger: AppLogger, requestId: string): Promise<AiGate
       return null;
     }
     return gatewayOrNull(loaded.value, (config) =>
-      createOpenAiGateway({ chat: config.chat, vision: config.vision, logger }),
+      createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate }),
     );
   } catch (error) {
     const name = error instanceof Error ? error.name : "Error";
@@ -59,7 +61,9 @@ async function openGateway(logger: AppLogger, requestId: string): Promise<AiGate
 
 export async function createAppGraph(): Promise<AppGraph> {
   const nextRequestId = createIdGenerator("req", () => Date.now());
+  const nextErrorId = createIdGenerator("err", () => Date.now());
   const nextEntryId = createIdGenerator("ent", () => Date.now());
+  const rateGate = createAiRateLimiter();
   const requestId = nextRequestId();
   const fs = createDeviceFilePort();
   const logger = new RollingFileLogger({
@@ -78,7 +82,7 @@ export async function createAppGraph(): Promise<AppGraph> {
       role: "owner",
       authorizedWorkspaceIds: workspaceIds(db),
     };
-    const gateway = await openGateway(logger, requestId);
+    const gateway = await openGateway(logger, requestId, rateGate);
     const controller = createAppController({
       store,
       logger,
@@ -100,7 +104,7 @@ export async function createAppGraph(): Promise<AppGraph> {
         dbPath,
         filesRoot,
         secrets,
-        openGateway: (config) => createOpenAiGateway({ chat: config.chat, vision: config.vision, logger }),
+        openGateway: (config) => createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate }),
         biometric: createExpoBiometric(),
         share: createExpoShareAndPick(),
         openAt: (targetPath) => {
@@ -115,7 +119,13 @@ export async function createAppGraph(): Promise<AppGraph> {
         },
       },
     });
-    return { controller, logger };
+    const attachErrorCapture = (platform: string): (() => void) => installGlobalErrorCapture({
+      logger,
+      platform,
+      appVersion: APP_VERSION,
+      makeRequestId: nextErrorId,
+    });
+    return { controller, logger, attachErrorCapture };
   } catch (error) {
     const name = error instanceof Error ? error.name : "Error";
     logger.error("ui_render_failed", requestId, "mobile.ui", { reason_code: name });

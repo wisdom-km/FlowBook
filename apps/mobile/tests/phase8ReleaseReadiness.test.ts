@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { REASON, THINKING_OUTPUT_BUDGET, domainError, err, type AiRateLimiter, type AppLogger, type LogFields, type StreamChatRequest } from "@flowbook/core";
+import { createAiRateLimiter, DB_SCHEMA_VERSION, REASON, THINKING_OUTPUT_BUDGET, domainError, err, type AiRateLimiter, type AppLogger, type LogFields, type StreamChatRequest } from "@flowbook/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { createOpenAiGateway, type GatewayFetch } from "../src/adapters/ai/openAiGateway";
 import { installGlobalErrorCapture, type ErrorHost } from "../src/adapters/logging/globalErrorCapture";
@@ -194,8 +194,132 @@ describe("phase 8 release readiness", () => {
     expect(text).toContain("platform=android");
     expect(text).toContain("error_code=Error");
     expect(text).toContain("fatal=true");
+    expect(text).toContain("2026-12-25T09:00:00.000Z | ERROR | js_unhandled_error | err-phase8 | mobile.app | version=1.0.0 platform=android error_code=Error fatal=true");
     expect(text).not.toContain("zz-apikey");
     expect(text).not.toContain("amt-4242");
+  });
+
+  it("keeps unhandledrejection bound to its host and stops writing after uninstall", async () => {
+    const dir = logsDir();
+    const logger = new RollingFileLogger({ fs: nodeFileSystem(), logsDir: dir, now: () => new Date("2026-12-25T09:05:00.000Z") });
+    const listeners = new Set<(event: { reason?: unknown }) => void>();
+    let handler: (error: unknown, isFatal?: boolean) => void = () => undefined;
+    const host: ErrorHost = {
+      ErrorUtils: {
+        getGlobalHandler: () => undefined,
+        setGlobalHandler: (next) => {
+          handler = next;
+        },
+      },
+      addEventListener(type, listener) {
+        if (this !== host) {
+          throw new TypeError("Illegal invocation");
+        }
+        if (type === "unhandledrejection") {
+          listeners.add(listener);
+        }
+      },
+      removeEventListener(type, listener) {
+        if (this !== host) {
+          throw new TypeError("Illegal invocation");
+        }
+        listeners.delete(listener);
+      },
+    };
+    const uninstall = installGlobalErrorCapture({
+      logger,
+      platform: "android",
+      appVersion: "1.0.0",
+      makeRequestId: () => "err-reject",
+      host,
+    });
+    for (const listener of listeners) {
+      listener({ reason: new Error("zz-secret") });
+    }
+    handler(new Error("zz-secret"), false);
+    uninstall();
+    for (const listener of listeners) {
+      listener({ reason: new Error("zz-secret-after") });
+    }
+    handler(new Error("zz-secret-after"), true);
+    await logger.flush();
+    const text = await logger.exportMergedLogs("err-reject");
+    expect(text.split("js_unhandled_rejection").length - 1).toBe(1);
+    expect(text.split("js_unhandled_error").length - 1).toBe(1);
+    expect(text).toContain("2026-12-25T09:05:00.000Z | ERROR | js_unhandled_rejection | err-reject | mobile.app | version=1.0.0 platform=android error_code=Error");
+    expect(text).not.toContain("zz-secret");
+  });
+
+  it("records a Hermes promise rejection without the rejection text", async () => {
+    const dir = logsDir();
+    const logger = new RollingFileLogger({ fs: nodeFileSystem(), logsDir: dir, now: () => new Date("2026-12-25T09:06:00.000Z") });
+    let onUnhandled: ((id: number, error: unknown) => void) | undefined;
+    const internal = {
+      enablePromiseRejectionTracker(options: { allRejections: boolean; onUnhandled?: (id: number, error: unknown) => void }) {
+        if (this !== internal) {
+          throw new TypeError("Illegal invocation");
+        }
+        onUnhandled = options.allRejections ? options.onUnhandled : undefined;
+      },
+    };
+    const uninstall = installGlobalErrorCapture({
+      logger,
+      platform: "android",
+      appVersion: "1.0.0",
+      makeRequestId: () => "err-hermes",
+      host: { HermesInternal: internal },
+    });
+    onUnhandled?.(7, new Error("zz-secret"));
+    uninstall();
+    onUnhandled?.(8, new Error("zz-secret-after"));
+    await logger.flush();
+    const text = await logger.exportMergedLogs("err-hermes");
+    expect(text.split("js_unhandled_rejection").length - 1).toBe(1);
+    expect(text).toContain("2026-12-25T09:06:00.000Z | ERROR | js_unhandled_rejection | err-hermes | mobile.app | version=1.0.0 platform=android error_code=Error");
+    expect(text).not.toContain("zz-secret");
+  });
+
+  it("shares a rate gate across a new gateway and still lets a probe through", async () => {
+    let calls = 0;
+    const fetchFn: GatewayFetch = async (_url, init) => {
+      calls += 1;
+      const streaming = init.body.includes('"stream":true');
+      return new Response(streaming ? "no" : "ok", { status: streaming ? 500 : 200 });
+    };
+    const now = (): number => Date.parse("2026-12-25T10:00:00.000Z");
+    const rateGate = createAiRateLimiter({ now, maxPerMinute: 1, maxPerDay: 1 });
+    const { logger, lines } = recorder();
+    const options = {
+      chat: { baseUrl: "https://example.invalid/v1", model: "chat", apiKey: "zz-apikey" },
+      vision: { baseUrl: "https://example.invalid/v1", model: "vision", apiKey: "zz-apikey" },
+      logger,
+      fetchFn,
+      now,
+      rateGate,
+    };
+    const first = createOpenAiGateway(options);
+    const opened = await first.streamChat({ ...chatRequest(), requestId: "req-open" });
+    expect(opened.ok).toBe(false);
+    const second = createOpenAiGateway(options);
+    const blocked = await second.streamChat({ ...chatRequest(), requestId: "req-again" });
+    expect(calls).toBe(1);
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) {
+      expect(blocked.error.reasonCode).toBe("rate_limited");
+    }
+    const probed = await second.testModelConnection({
+      requestId: "req-probe",
+      role: "chat",
+      baseUrl: "https://example.invalid/v1",
+      model: "chat",
+      apiKey: "zz-apikey",
+    });
+    expect(calls).toBe(2);
+    expect(probed.ok).toBe(true);
+    const joined = lines.join("\n");
+    expect(joined).toContain("ai_request_rate_limited");
+    expect(joined).toContain("req-again");
+    expect(joined).not.toContain("zz-apikey");
   });
 
   it("keeps Android IME padding in the activity and out of the JS keyboard pad", () => {
@@ -216,5 +340,19 @@ describe("phase 8 release readiness", () => {
     expect(home).toContain("onSubmitEditing");
     expect(home).toContain('keyboardDismissMode="on-drag"');
     expect(home).not.toContain("multiline");
+    expect(source("App.tsx")).not.toContain("./src/adapters/");
+    const graph = source("src/composition/appGraph.ts");
+    expect(graph.match(/createAiRateLimiter\(/g)).toHaveLength(1);
+    const repo = path.resolve(here, "..", "..", "..");
+    const versionSource = readFileSync(path.join(repo, "packages/core/src/version.ts"), "utf8");
+    const declared = Number(/export const DB_SCHEMA_VERSION = (\d+);/.exec(versionSource)?.[1]);
+    expect(declared).toBe(DB_SCHEMA_VERSION);
+    expect(declared).toBe(Math.max(...MIGRATIONS.map((step) => step.version)));
+    const checker = readFileSync(path.join(repo, "scripts/check-release.mjs"), "utf8");
+    expect(checker).toContain("DB_SCHEMA_VERSION");
+    expect(checker).toContain("versionCode");
+    expect(checker).toContain("package-ecosystem: npm");
+    expect(checker).toContain("package-ecosystem: github-actions");
+    expect(checker).toContain("^## \\\\");
   });
 });

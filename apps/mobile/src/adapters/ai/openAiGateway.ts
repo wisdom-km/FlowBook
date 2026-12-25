@@ -43,8 +43,6 @@ export interface OpenAiGatewayOptions {
   readonly fetchFn?: GatewayFetch;
   readonly now?: () => number;
   readonly timeoutMs?: number;
-  readonly maxPerMinute?: number;
-  readonly maxPerDay?: number;
   readonly rateGate?: AiRateLimiter;
 }
 
@@ -160,11 +158,7 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
     });
   const now = options.now ?? (() => Date.now());
   const timeoutMs = options.timeoutMs ?? 20_000;
-  const gate = options.rateGate ?? createAiRateLimiter({
-    now,
-    maxPerMinute: options.maxPerMinute,
-    maxPerDay: options.maxPerDay,
-  });
+  const gate = options.rateGate ?? createAiRateLimiter({ now });
   const downgrade = new Set<string>();
 
   async function post(endpoint: ModelEndpoint, body: unknown): Promise<Response> {

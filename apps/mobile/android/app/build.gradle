@@ -82,6 +82,11 @@ def enableMinifyInReleaseBuilds = (findProperty('android.enableMinifyInReleaseBu
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
 android {
+    def releaseStoreFile = System.getenv("FLOWBOOK_RELEASE_STORE_FILE")
+    def releaseStorePassword = System.getenv("FLOWBOOK_RELEASE_STORE_PASSWORD")
+    def releaseKeyAlias = System.getenv("FLOWBOOK_RELEASE_KEY_ALIAS")
+    def releaseKeyPassword = System.getenv("FLOWBOOK_RELEASE_KEY_PASSWORD")
+
     ndkVersion rootProject.ext.ndkVersion
 
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -105,12 +110,14 @@ android {
             keyPassword 'android'
         }
         release {
-            def releaseStore = System.getenv("FLOWBOOK_RELEASE_STORE_FILE")
-            if (releaseStore) {
-                storeFile file(releaseStore)
-                storePassword System.getenv("FLOWBOOK_RELEASE_STORE_PASSWORD")
-                keyAlias System.getenv("FLOWBOOK_RELEASE_KEY_ALIAS")
-                keyPassword System.getenv("FLOWBOOK_RELEASE_KEY_PASSWORD")
+            if (releaseStoreFile) {
+                if (!releaseStorePassword || !releaseKeyAlias || !releaseKeyPassword) {
+                    throw new GradleException("FLOWBOOK_RELEASE_STORE_FILE is set, but FLOWBOOK_RELEASE_STORE_PASSWORD, FLOWBOOK_RELEASE_KEY_ALIAS, and FLOWBOOK_RELEASE_KEY_PASSWORD must all be non-empty.")
+                }
+                storeFile file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
             }
         }
     }
@@ -121,8 +128,7 @@ android {
         release {
             // Optional external keystore. Passwords stay in the environment and never enter git.
             // Without FLOWBOOK_RELEASE_STORE_FILE, release keeps the debug keystore so local upgrades still install.
-            def releaseStore = System.getenv("FLOWBOOK_RELEASE_STORE_FILE")
-            signingConfig releaseStore ? signingConfigs.release : signingConfigs.debug
+            signingConfig releaseStoreFile ? signingConfigs.release : signingConfigs.debug
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
