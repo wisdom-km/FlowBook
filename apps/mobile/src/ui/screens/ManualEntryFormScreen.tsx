@@ -4,6 +4,7 @@ import { Check } from "lucide-react-native";
 import type { AccountChoice, AppController } from "../../composition/appController";
 import { EXPENSE_CHIPS, INCOME_CHIPS, fundingChoices, transitionAccountId } from "../../composition/manualEntryChoices";
 import { BankBadge } from "../components/BankBadge";
+import { SegmentedControl } from "../components/SegmentedControl";
 import { PrimaryButton } from "../components/FlowButtons";
 import { FlowTextField } from "../components/FlowTextField";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
@@ -74,23 +75,18 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={[styles.title, { color: theme.ink }]}>手动记一笔</Text>
         <Text style={[styles.muted, { color: theme.inkMuted }]}>语音请用系统输入法。分类在后台入账，不展示内部过渡户。</Text>
-        <View style={[styles.segment, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          {KINDS.map((item) => {
-            const on = kind === item.id;
-            return (
-              <Pressable key={item.id} accessibilityRole="button" onPress={() => {
-                setKind(item.id);
-                if (item.id === "income") {
-                  setChip("工资");
-                } else if (item.id === "expense") {
-                  setChip("餐饮");
-                }
-              }} style={[styles.segmentItem, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border, borderWidth: 1 }]}>
-                <Text style={[styles.segmentText, { color: on ? theme.onPrimary : theme.ink }]}>{item.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <SegmentedControl
+          options={KINDS}
+          value={kind}
+          onChange={(id) => {
+            setKind(id);
+            if (id === "income") {
+              setChip("工资");
+            } else if (id === "expense") {
+              setChip("餐饮");
+            }
+          }}
+        />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.templates}>
           {TEMPLATES.map((item) => (
             <Pressable

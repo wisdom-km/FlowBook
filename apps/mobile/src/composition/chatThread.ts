@@ -43,6 +43,9 @@ export function storedTurns(
     if (turn.role !== "user" && turn.role !== "assistant") {
       continue;
     }
+    if (turn.role === "assistant" && turn.text.trim().length === 0) {
+      continue;
+    }
     stored.push({ id: entryId(), role: turn.role, text: turn.text, alert: null, cards: [], degraded: false });
   }
   return stored;
@@ -77,8 +80,9 @@ export async function sendAssistantMessage(input: {
   const { deps, workspace } = input;
   const requestId = deps.requestId();
   const history = (input.threads.get(workspace.id) ?? []).filter((turn) => !turn.degraded).map((turn) => ({ role: turn.role, text: turn.text }));
-  const thread = input.threads.get(workspace.id) ?? [];
+  const thread = [...(input.threads.get(workspace.id) ?? [])];
   thread.push({ id: deps.entryId(), role: "user", text: input.text, alert: null, cards: [], degraded: false });
+  input.threads.set(workspace.id, thread);
   await recordChatTurn(deps, input.selection, workspace.id, "user", input.text);
   deps.chat.getState().setDraft(workspace.id, "");
   const show = async (turn: StoredTurn): Promise<ChatMessageModel> => {

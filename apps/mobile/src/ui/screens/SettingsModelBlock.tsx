@@ -4,7 +4,7 @@ import type { AppController } from "../../composition/appController";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
 import { FlowTextField } from "../components/FlowTextField";
 import { GroupedCard } from "../components/GroupedCard";
-import { ChoiceChip } from "../components/ChoiceChip";
+import { SegmentedControl } from "../components/SegmentedControl";
 import type { ScreenFailure } from "../model/core5Models";
 import type { ThinkGear } from "../../composition/appearanceOps";
 import { useAppTheme } from "../tokens/ThemeContext";
@@ -127,21 +127,23 @@ export function SettingsModelBlock(props: SettingsModelBlockProps) {
             </View>
           ) : null}
           <Text style={[styles.name, { color: theme.ink }]}>AI 思考强度</Text>
-          <View style={styles.gears}>
-            {GEARS.map((item) => (
-              <ChoiceChip key={item.id} label={item.label} selected={gear === item.id} onPress={() => {
-                setGear(item.id);
-                void props.controller.saveAppearance({ thinkGear: item.id }).then((saved) => {
-                  if (!saved.ok) {
-                    props.onSaved(saved, null);
-                    return;
-                  }
-                  props.onSaved(null, "已保存思考强度。");
-                  props.onChange();
-                });
-              }} />
-            ))}
-          </View>
+          <Text style={{ color: theme.inkMuted, fontSize: 12 }}>默认最低，记账问答更快</Text>
+          <SegmentedControl
+            variant="card"
+            options={GEARS}
+            value={gear}
+            onChange={(id) => {
+              setGear(id);
+              void props.controller.saveAppearance({ thinkGear: id }).then((saved) => {
+                if (!saved.ok) {
+                  props.onSaved(saved, null);
+                  return;
+                }
+                props.onSaved(null, "已保存思考强度。");
+                props.onChange();
+              });
+            }}
+          />
         </View>
       </GroupedCard>
     </View>
@@ -152,8 +154,11 @@ function Fold(props: { readonly title: string; readonly summary: string; readonl
   const theme = useAppTheme();
   return (
     <Pressable accessibilityRole="button" onPress={props.onToggle} style={styles.fold}>
-      <Text style={[styles.name, { color: theme.ink }]}>{props.title}</Text>
-      <Text style={{ color: theme.inkMuted }}>{`${props.summary}  ${props.open ? "收起 ▴" : "编辑 ▾"}`}</Text>
+      <View style={styles.foldCopy}>
+        <Text style={[styles.name, { color: theme.ink }]}>{props.title}</Text>
+        <Text style={{ color: theme.inkMuted, fontSize: 12 }}>{props.summary}</Text>
+      </View>
+      <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{props.open ? "收起 ▴" : "编辑 ▾"}</Text>
     </Pressable>
   );
 }
@@ -162,11 +167,11 @@ const styles = StyleSheet.create({
   section: { marginTop: 12 },
   pad: { gap: 8, padding: 12 },
   gap: { gap: 8 },
-  fold: { justifyContent: "center", minHeight: 52 },
+  fold: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: 52 },
+  foldCopy: { flex: 1 },
   name: { fontWeight: typeRole.emphasis },
   actions: { flexDirection: "row", gap: 8 },
   action: { flex: 1 },
-  gears: { flexDirection: "row", gap: 8 },
   hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET },
   probe: {},
 });

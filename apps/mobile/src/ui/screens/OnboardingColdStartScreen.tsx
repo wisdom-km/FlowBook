@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SUPPORTED_CURRENCIES, type CurrencyCode } from "@flowbook/core";
 import { Check } from "lucide-react-native";
 import type { AppController } from "../../composition/appController";
 import { BankBadge } from "../components/BankBadge";
+import { FlowSwitch } from "../components/FlowSwitch";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
 import { FlowTextField } from "../components/FlowTextField";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
@@ -83,7 +84,7 @@ export function OnboardingColdStartScreen(props: OnboardingColdStartScreenProps)
             </View>
             <View style={styles.switchRow}>
               <Text style={[styles.name, { color: theme.ink }]}>同时开通公司账本</Text>
-              <Switch value={company} onValueChange={setCompany} trackColor={{ false: theme.border, true: theme.primary }} />
+              <FlowSwitch value={company} onValueChange={setCompany} />
             </View>
             {company ? <FlowTextField label="公司账本" value={companyName} onChangeText={setCompanyName} placeholder="公司账本名称" /> : null}
             <PrimaryButton kind="personal" label="下一步" onPress={() => setStep(2)} />

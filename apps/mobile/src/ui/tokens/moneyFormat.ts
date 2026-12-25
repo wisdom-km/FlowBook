@@ -1,6 +1,18 @@
 import { minorScale, type CurrencyCode } from "@flowbook/core";
 
 export type MoneySign = "expense" | "income" | "neutral";
+export type MoneyAlign = "left" | "center" | "right";
+export type MoneySize = "hero" | "metric" | "section" | "body";
+
+const MONEY_FONT: Readonly<Record<MoneySize, number>> = { hero: 36, metric: 20, section: 20, body: 16 };
+
+export function moneyTextAlign(size: MoneySize, align?: MoneyAlign): MoneyAlign {
+  return align ?? (size === "hero" ? "center" : "right");
+}
+
+export function moneyTextFontSize(size: MoneySize, fontSizeOverride?: number): number {
+  return fontSizeOverride ?? MONEY_FONT[size];
+}
 
 function grouped(whole: string): string {
   return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");

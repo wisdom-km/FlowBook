@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ChevronRight } from "lucide-react-native";
 import type { AppController } from "../../composition/appController";
 import { PrimaryButton } from "../components/FlowButtons";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
@@ -7,7 +8,7 @@ import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenNotice } from "../components/ScreenNotice";
 import type { ScreenFailure } from "../model/core5Models";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { color, typeRole, type FontPreference } from "../tokens/tokens";
+import { ICON_STROKE, color, typeRole, type FontPreference } from "../tokens/tokens";
 import { SettingsModelBlock } from "./SettingsModelBlock";
 import { SettingsThemeBlock } from "./SettingsThemeBlock";
 
@@ -162,6 +163,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
                 });
               });
             }} />
+            <View style={[styles.hairline, { backgroundColor: theme.border }]} />
             <Pressable accessibilityRole="button" onPress={() => {
               if (logsOpen) {
                 setLogsOpen(false);
@@ -181,7 +183,8 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
                 setLogsOpen(true);
               });
             }} style={styles.logToggle}>
-              <Text style={[styles.name, { color: theme.ink }]}>{logsOpen ? "收起最近 3 条日志" : "最近 3 条日志"}</Text>
+              <Text style={[styles.name, { color: theme.ink }]}>最近 3 条日志</Text>
+              <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{logsOpen ? "收起 ▴" : "展开 ▾"}</Text>
             </Pressable>
             {logsOpen ? tail.map((line) => <Text key={line} selectable style={{ color: theme.inkMuted }}>{line}</Text>) : null}
           </View>
@@ -195,9 +198,12 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
 function RowCopy(props: { readonly title: string; readonly detail: string }) {
   const theme = useAppTheme();
   return (
-    <View>
-      <Text style={[styles.name, { color: theme.ink }]}>{`${props.title}  ›`}</Text>
-      <Text style={{ color: theme.inkMuted }}>{props.detail}</Text>
+    <View style={styles.rowCopy}>
+      <View style={styles.rowText}>
+        <Text style={[styles.name, { color: theme.ink }]}>{props.title}</Text>
+        <Text style={{ color: theme.inkMuted }}>{props.detail}</Text>
+      </View>
+      <ChevronRight color={theme.inkSubtle} size={18} strokeWidth={ICON_STROKE} />
     </View>
   );
 }
@@ -212,6 +218,9 @@ const styles = StyleSheet.create({
   name: { fontWeight: typeRole.emphasis },
   ok: { color: color.success, fontWeight: typeRole.emphasis },
   pad: { gap: 8, padding: 12 },
-  logToggle: { justifyContent: "center", minHeight: 52 },
+  hairline: { height: 1 },
+  logToggle: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: 52 },
+  rowCopy: { alignItems: "center", flexDirection: "row", gap: 8 },
+  rowText: { flex: 1 },
   footer: { marginTop: 12, textAlign: "center" },
 });

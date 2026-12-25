@@ -7,7 +7,7 @@ import type { ChatSessionSummary } from "../../composition/chatHistory";
 import { AppMark } from "../components/AppMark";
 import { calendarPaint } from "../tokens/themes";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { ICON_STROKE, MIN_TOUCH_TARGET, color, typeRole } from "../tokens/tokens";
+import { ICON_STROKE, MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 
 interface SidebarDrawerProps {
   readonly open: boolean;
@@ -112,7 +112,7 @@ export function SidebarDrawer(props: SidebarDrawerProps) {
             }
           });
         }} style={styles.iconHit}>
-          <Pin color={on ? theme.onPrimary : theme.inkMuted} size={16} strokeWidth={ICON_STROKE} />
+          <Pin color={on ? theme.onPrimary : theme.inkSubtle} size={15} strokeWidth={ICON_STROKE} />
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="删除对话" onPress={() => {
           void props.controller.deleteChatSession(row.id).then((removed) => {
@@ -121,7 +121,7 @@ export function SidebarDrawer(props: SidebarDrawerProps) {
             }
           });
         }} style={styles.iconHit}>
-          <Trash2 color={on ? theme.onPrimary : theme.inkMuted} size={16} strokeWidth={ICON_STROKE} />
+          <Trash2 color={on ? theme.onPrimary : theme.inkSubtle} size={15} strokeWidth={ICON_STROKE} />
         </Pressable>
       </Pressable>
     );
@@ -154,6 +154,7 @@ export function SidebarDrawer(props: SidebarDrawerProps) {
           </Pressable>
         ))}
         {problem !== null ? <Text selectable style={[styles.problem, { color: color.danger }]}>{problem}</Text> : null}
+        <View style={[styles.rule, { backgroundColor: theme.border }]} />
         <ScrollView style={styles.list}>
           {pinned.length > 0 ? <Text style={[styles.group, { color: theme.inkMuted }]}>置顶</Text> : null}
           {pinned.map(paint)}
@@ -162,8 +163,10 @@ export function SidebarDrawer(props: SidebarDrawerProps) {
         </ScrollView>
         <View style={[styles.footer, { borderTopColor: theme.border }]}>
           <Pressable accessibilityRole="button" accessibilityLabel="切换账本" onPress={props.onOpenSwitch} style={styles.ledger}>
-            <LedgerIcon color={theme.ink} size={20} strokeWidth={ICON_STROKE} />
-            <Text numberOfLines={1} style={[styles.ledgerName, { color: theme.ink }]}>{`${workspace?.name ?? "账本"} ›`}</Text>
+            <View style={[styles.ledgerBadge, { backgroundColor: theme.wash }]}>
+              <LedgerIcon color={theme.ink} size={16} strokeWidth={ICON_STROKE} />
+            </View>
+            <Text numberOfLines={1} style={[styles.ledgerName, { color: theme.ink }]}>{workspace?.name ?? "账本"}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="设置" onPress={props.onOpenSettings} style={styles.iconHit}>
             <Settings color={theme.ink} size={22} strokeWidth={ICON_STROKE} />
@@ -184,12 +187,14 @@ const styles = StyleSheet.create({
   shortcut: { alignItems: "center", flexDirection: "row", gap: 10, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 16 },
   shortcutText: { fontWeight: typeRole.emphasis },
   problem: { marginHorizontal: 16, marginTop: 4 },
+  rule: { height: 1, marginHorizontal: 16, marginVertical: 10 },
   list: { flex: 1, marginTop: 8 },
   group: { marginLeft: 16, marginTop: 8 },
-  session: { alignItems: "center", borderRadius: 12, flexDirection: "row", marginHorizontal: 12, minHeight: MIN_TOUCH_TARGET, paddingLeft: 12 },
+  session: { alignItems: "center", borderRadius: radius.pill, flexDirection: "row", marginHorizontal: 12, minHeight: MIN_TOUCH_TARGET, paddingLeft: 12 },
   sessionText: { flex: 1, fontWeight: typeRole.emphasis },
   iconHit: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
   footer: { alignItems: "center", borderTopWidth: 1, flexDirection: "row", paddingHorizontal: 8 },
   ledger: { alignItems: "center", flex: 1, flexDirection: "row", gap: 8, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 8 },
+  ledgerBadge: { alignItems: "center", borderRadius: 16, height: 32, justifyContent: "center", width: 32 },
   ledgerName: { flex: 1, fontWeight: typeRole.emphasis },
 });

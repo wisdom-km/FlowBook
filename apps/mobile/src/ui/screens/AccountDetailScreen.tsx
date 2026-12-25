@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
 import { BankBadge } from "../components/BankBadge";
+import { FlowSwitch } from "../components/FlowSwitch";
 import { FlowBottomSheet } from "../components/FlowBottomSheet";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { PrimaryButton } from "../components/FlowButtons";
@@ -65,7 +66,7 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
         <MoneyText amountMinor={model.balanceMinor} currency={model.currency} hidden={hidden} size="section" />
         <View style={styles.switchRow}>
           <Text style={[styles.name, { color: theme.ink }]}>计入净资产</Text>
-          <Switch
+          <FlowSwitch
             value={model.includeInNetWorth}
             onValueChange={(include) => {
               const saved = props.controller.setAccountInNetWorth(model.accountId, include);
@@ -75,7 +76,6 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
                 props.onChange();
               }
             }}
-            trackColor={{ true: theme.primary, false: color.border }}
           />
         </View>
         <PrimaryButton kind={kind} label={ACTION_LABEL[model.action]} onPress={() => setOpen(true)} />

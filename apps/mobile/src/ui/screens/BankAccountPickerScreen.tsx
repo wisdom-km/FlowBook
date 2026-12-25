@@ -1,14 +1,17 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Search } from "lucide-react-native";
 import { SUPPORTED_CURRENCIES, type CurrencyCode, type GroupKind } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
 import { BankBadge } from "../components/BankBadge";
+import { FlowSwitch } from "../components/FlowSwitch";
 import { PrimaryButton } from "../components/FlowButtons";
+import { GroupedCard, ListRow } from "../components/GroupedCard";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenNotice } from "../components/ScreenNotice";
 import type { ScreenFailure } from "../model/core5Models";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
+import { ICON_STROKE, MIN_TOUCH_TARGET, radius, typeRole } from "../tokens/tokens";
 
 const REGIONS = [
   { id: "all", label: "全部" },
@@ -21,7 +24,7 @@ const REGIONS = [
 const GROUPS: readonly { id: GroupKind; label: string }[] = [
   { id: "liquid", label: "流动" },
   { id: "valuation", label: "估值" },
-  { id: "receivable", label: "应收" },
+  { id: "receivable", label: "借出" },
   { id: "liability", label: "负债" },
 ];
 
@@ -44,92 +47,97 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
   const [presetCode, setPresetCode] = useState<string | null>(null);
   const [failure, setFailure] = useState<ScreenFailure | null>(null);
   const banks = props.controller.searchBanks(query, region);
-  const field = [styles.input, { backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }];
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={[styles.title, { color: theme.ink }]}>选择银行或账户</Text>
-      {failure !== null ? <ScreenNotice title="账户没有保存" detail={failure.message} requestId={failure.requestId} /> : null}
-      <TextInput value={query} onChangeText={setQuery} placeholder="搜索国内银行、港卡、美卡或钱包" placeholderTextColor={theme.inkSubtle} style={field} />
-      <View style={styles.row}>
-        {REGIONS.map((item) => {
-          const on = region === item.id;
-          return (
-            <Pressable key={item.id} accessibilityRole="button" onPress={() => setRegion(item.id)} style={[styles.pill, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}>
-              <Text style={[styles.name, { color: on ? theme.onPrimary : theme.ink }]}>{item.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      {banks.length === 0 ? <ScreenNotice title="没有匹配的银行" detail="可以在下面自定义账户名称。" /> : null}
-      {banks.map((item) => {
-        const on = presetCode === item.code;
-        return (
-          <Pressable
-            key={item.code}
-            accessibilityRole="button"
-            onPress={() => {
-              setPresetCode(item.code);
-              setName(item.name);
-              setCurrency(item.currency);
-              setGroupKind(item.groupKind);
-            }}
-            style={[styles.bank, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}
-          >
-            <BankBadge bankPresetCode={item.code} />
-            <Text style={[styles.name, { color: on ? theme.onPrimary : theme.ink }]}>{item.name}</Text>
-          </Pressable>
-        );
-      })}
-      <Text style={[styles.section, { color: theme.ink }]}>自定义账户</Text>
-      <TextInput value={name} onChangeText={setName} placeholder="账户名称" placeholderTextColor={theme.inkSubtle} style={field} />
-      <TextInput value={last4} onChangeText={setLast4} placeholder="4 位尾号，可空" placeholderTextColor={theme.inkSubtle} keyboardType="number-pad" style={field} />
-      <TextInput value={opening} onChangeText={setOpening} placeholder="期初余额，例如 88.00" placeholderTextColor={theme.inkSubtle} style={field} />
-      <View style={styles.row}>
-        {SUPPORTED_CURRENCIES.map((item) => {
-          const on = currency === item;
-          return (
-            <Pressable key={item} accessibilityRole="button" onPress={() => setCurrency(item)} style={[styles.pill, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}>
-              <Text style={[styles.name, { color: on ? theme.onPrimary : theme.ink }]}>{item}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <View style={styles.row}>
-        {GROUPS.map((item) => {
-          const on = groupKind === item.id;
-          return (
-            <Pressable key={item.id} accessibilityRole="button" onPress={() => setGroupKind(item.id)} style={[styles.pill, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}>
-              <Text style={[styles.name, { color: on ? theme.onPrimary : theme.ink }]}>{item.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <View style={styles.switchRow}>
-        <Text style={[styles.name, { color: theme.ink }]}>计入净资产</Text>
-        <Switch value={net} onValueChange={setNet} trackColor={{ false: color.border, true: theme.primary }} />
-      </View>
-      <PrimaryButton
-        kind={props.controller.currentWorkspace()?.type ?? "personal"}
-        label="保存账户"
-        onPress={() => {
-          const saved = props.controller.createAccountFromPicker({
-            name,
-            last4,
-            currency,
-            groupKind,
-            openingBalanceText: opening,
-            includeInNetWorth: net,
-            presetCode,
-          });
-          if (!saved.ok) {
-            setFailure(saved);
-            return;
-          }
-          props.onSaved();
-        }}
-      />
-    </ScrollView>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <Text style={[styles.title, { color: theme.ink }]}>添加账户</Text>
+        {failure !== null ? <ScreenNotice title="账户没有保存" detail={failure.message} requestId={failure.requestId} /> : null}
+        <View style={[styles.search, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <Search color={theme.inkSubtle} size={16} strokeWidth={ICON_STROKE} />
+          <TextInput value={query} onChangeText={setQuery} placeholder="搜索国内银行、港卡、美卡或钱包" placeholderTextColor={theme.inkSubtle} style={[styles.searchInput, { color: theme.ink }]} />
+        </View>
+        <View style={styles.row}>
+          {REGIONS.map((item) => {
+            const on = region === item.id;
+            return (
+              <Pressable key={item.id} accessibilityRole="button" hitSlop={{ top: 6, bottom: 6 }} onPress={() => setRegion(item.id)} style={[styles.pill, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}>
+                <Text style={{ color: on ? theme.onPrimary : theme.ink, fontSize: 13, fontWeight: typeRole.emphasis }}>{item.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {banks.length === 0 ? <ScreenNotice title="没有匹配的银行" detail="可以在下面自定义账户名称。" /> : (
+          <GroupedCard>
+            {banks.map((item, index) => {
+              const on = presetCode === item.code;
+              return (
+                <ListRow key={item.code} last={index === banks.length - 1} onPress={() => { setPresetCode(item.code); setName(item.name); setCurrency(item.currency); setGroupKind(item.groupKind); }}>
+                  <View style={[styles.bank, { backgroundColor: on ? theme.primary : "transparent" }]}>
+                    <BankBadge bankPresetCode={item.code} />
+                    <Text style={[styles.name, { color: on ? theme.onPrimary : theme.ink }]}>{item.name}</Text>
+                    <Text style={[styles.currency, { backgroundColor: on ? theme.card : theme.surfaceSubtle, color: on ? theme.ink : theme.inkMuted }]}>{item.currency}</Text>
+                  </View>
+                </ListRow>
+              );
+            })}
+          </GroupedCard>
+        )}
+        <Text style={[styles.section, { color: theme.ink }]}>自定义账户</Text>
+        <GroupedCard>
+          <View style={styles.fields}>
+            <Text style={{ color: theme.inkMuted }}>账户名称</Text>
+            <TextInput value={name} onChangeText={setName} placeholder="例如 工资卡" placeholderTextColor={theme.inkSubtle} style={[styles.input, { backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }]} />
+            <Text style={{ color: theme.inkMuted }}>4 位尾号（选填）</Text>
+            <TextInput value={last4} onChangeText={setLast4} placeholder="8842" placeholderTextColor={theme.inkSubtle} keyboardType="number-pad" style={[styles.input, { backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }]} />
+            <Text style={{ color: theme.inkMuted }}>期初余额</Text>
+            <TextInput value={opening} onChangeText={setOpening} placeholder="例如 88.00" placeholderTextColor={theme.inkSubtle} style={[styles.input, { backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }]} />
+          </View>
+        </GroupedCard>
+        <View style={styles.row}>
+          {SUPPORTED_CURRENCIES.map((item) => {
+            const on = currency === item;
+            return (
+              <Pressable key={item} accessibilityRole="button" hitSlop={{ top: 6, bottom: 6 }} onPress={() => setCurrency(item)} style={[styles.pill, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}>
+                <Text style={{ color: on ? theme.onPrimary : theme.ink, fontSize: 13, fontWeight: typeRole.emphasis }}>{item}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={styles.row}>
+          {GROUPS.map((item) => {
+            const on = groupKind === item.id;
+            return (
+              <Pressable key={item.id} accessibilityRole="button" hitSlop={{ top: 6, bottom: 6 }} onPress={() => setGroupKind(item.id)} style={[styles.pill, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}>
+                <Text style={{ color: on ? theme.onPrimary : theme.ink, fontSize: 13, fontWeight: typeRole.emphasis }}>{item.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={styles.switchRow}>
+          <Text style={[styles.name, { color: theme.ink }]}>计入净资产</Text>
+          <FlowSwitch value={net} onValueChange={setNet} />
+        </View>
+        <PrimaryButton
+          kind={props.controller.currentWorkspace()?.type ?? "personal"}
+          label="保存账户"
+          onPress={() => {
+            const saved = props.controller.createAccountFromPicker({
+              name,
+              last4,
+              currency,
+              groupKind,
+              openingBalanceText: opening,
+              includeInNetWorth: net,
+              presetCode,
+            });
+            if (!saved.ok) {
+              setFailure(saved);
+              return;
+            }
+            props.onSaved();
+          }}
+        />
+      </ScrollView>
     </KeyboardSafeView>
   );
 }
@@ -137,12 +145,16 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { gap: 8, padding: 12 },
-  title: { fontSize: 22, fontWeight: typeRole.emphasis },
+  title: { fontSize: 20, fontWeight: typeRole.emphasis, textAlign: "center" },
   section: { fontWeight: typeRole.emphasis, marginTop: 8 },
-  name: { fontWeight: typeRole.emphasis },
+  name: { flex: 1, fontWeight: typeRole.emphasis },
+  search: { alignItems: "center", borderRadius: radius.pill, borderWidth: 1, flexDirection: "row", minHeight: 40, paddingHorizontal: 12 },
+  searchInput: { flex: 1, minHeight: 40, paddingLeft: 8 },
   input: { borderRadius: radius.thumb, borderWidth: 1, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
+  fields: { gap: 6, padding: 12 },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  pill: { borderRadius: radius.pill, borderWidth: 1, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
-  bank: { alignItems: "center", borderRadius: radius.card, borderWidth: 1, flexDirection: "row", gap: 10, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
+  pill: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 6 },
+  bank: { alignItems: "center", borderRadius: radius.thumb, flexDirection: "row", gap: 10, marginHorizontal: -6, paddingHorizontal: 6, paddingVertical: 2 },
+  currency: { borderRadius: radius.pill, fontSize: 12, overflow: "hidden", paddingHorizontal: 8, paddingVertical: 2 },
   switchRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: MIN_TOUCH_TARGET },
 });

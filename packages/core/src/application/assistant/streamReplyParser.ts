@@ -172,6 +172,15 @@ function closedSay(raw: string): string {
   return decodeSayPrefix(raw.slice(match.index + match[0].length));
 }
 
+const CARD_SAY = "请确认这笔记账草稿。";
+const FENCE = /^```(?:json)?[ \t]*\r?\n?([\s\S]*?)\r?\n?```$/i;
+
+function preparedReply(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = FENCE.exec(trimmed);
+  return fenced?.[1]?.trim() ?? trimmed;
+}
+
 function unpackComplete(parsed: unknown): UnpackedReply {
   const record = asRecord(parsed);
   if (!record) {
@@ -183,9 +192,11 @@ function unpackComplete(parsed: unknown): UnpackedReply {
       truncated: true,
     };
   }
+  const draftCards = asCards(record.draftCards);
+  const say = typeof record.say === "string" ? record.say : draftCards.length > 0 ? CARD_SAY : "";
   return {
-    say: typeof record.say === "string" ? record.say : "",
-    draftCards: asCards(record.draftCards),
+    say,
+    draftCards,
     suggestedWorkspaceType: workspaceHint(record.suggestedWorkspaceType),
     actions: asActions(record.actions),
     truncated: false,
@@ -193,14 +204,18 @@ function unpackComplete(parsed: unknown): UnpackedReply {
 }
 
 export function unpackAssistantReply(raw: string): UnpackedReply {
+  const text = preparedReply(raw);
+  if (!text.startsWith("{")) {
+    return { say: text, draftCards: [], suggestedWorkspaceType: null, actions: [], truncated: false };
+  }
   try {
-    return unpackComplete(JSON.parse(raw) as unknown);
+    return unpackComplete(JSON.parse(text) as unknown);
   } catch (error) {
     if (!(error instanceof SyntaxError)) {
       throw error;
     }
     return {
-      say: closedSay(raw),
+      say: closedSay(text),
       draftCards: [],
       suggestedWorkspaceType: null,
       actions: [],

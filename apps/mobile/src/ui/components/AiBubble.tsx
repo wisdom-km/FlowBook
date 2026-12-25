@@ -93,8 +93,9 @@ export function AiBubble(props: AiBubbleProps) {
   const user = props.role === "user";
   const visible = openCards ? props.cards : props.cards.slice(0, props.hiddenCount > 0 ? 4 : props.cards.length);
   const bubbleTone = user
-    ? { backgroundColor: theme.wash, borderColor: theme.border, borderWidth: 1 }
-    : { backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1 };
+    ? { alignSelf: "flex-end" as const, maxWidth: "82%" as const, backgroundColor: theme.wash, borderBottomRightRadius: 6 }
+    : { alignSelf: "flex-start" as const, maxWidth: "92%" as const, backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1, borderBottomLeftRadius: 6 };
+  const assistantText = !user && props.blocks.length === 0 && props.text.trim().length > 0;
   return (
     <View style={[styles.bubble, bubbleTone]}>
       {props.thinking !== null && props.thinking.length > 0 ? (
@@ -103,7 +104,7 @@ export function AiBubble(props: AiBubbleProps) {
           {openThinking ? <Text style={[styles.thinking, { color: theme.inkMuted }]}>{props.thinking}</Text> : null}
         </Pressable>
       ) : null}
-      {user ? <Text style={[styles.body, { color: theme.ink }]}>{props.text}</Text> : <ReplyBlocks blocks={props.blocks} />}
+      {user ? <Text style={[styles.body, { color: theme.ink }]}>{props.text}</Text> : props.blocks.length > 0 ? <ReplyBlocks blocks={props.blocks} /> : assistantText ? <Text style={[styles.body, { color: theme.ink }]}>{props.text}</Text> : null}
       {props.alert !== null ? (
         <View style={styles.alert}>
           <Text style={styles.alertText}>{props.alert}</Text>
@@ -128,7 +129,10 @@ export function AiBubble(props: AiBubbleProps) {
 
 const styles = StyleSheet.create({
   bubble: {
-    borderRadius: radius.bubble,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
     marginVertical: 6,
     padding: 12,
   },

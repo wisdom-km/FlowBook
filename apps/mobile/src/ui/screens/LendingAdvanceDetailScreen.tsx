@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
 import { FlowBottomSheet } from "../components/FlowBottomSheet";
+import { SegmentedControl } from "../components/SegmentedControl";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
@@ -59,14 +60,11 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={[styles.title, { color: theme.ink }]}>借贷与垫付</Text>
-        <View style={styles.pills}>
-          <Pressable accessibilityRole="button" onPress={() => setMode("loans")} style={[styles.pill, { backgroundColor: mode === "loans" ? theme.primary : theme.card, borderColor: mode === "loans" ? theme.primary : theme.border }]}>
-            <Text style={[styles.pillText, { color: mode === "loans" ? theme.onPrimary : theme.ink }]}>借贷</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => setMode("advances")} style={[styles.pill, { backgroundColor: mode === "advances" ? theme.primary : theme.card, borderColor: mode === "advances" ? theme.primary : theme.border }]}>
-            <Text style={[styles.pillText, { color: mode === "advances" ? theme.onPrimary : theme.ink }]}>垫付核销</Text>
-          </Pressable>
-        </View>
+        <SegmentedControl
+          options={[{ id: "loans", label: "借贷" }, { id: "advances", label: "垫付核销" }]}
+          value={mode}
+          onChange={setMode}
+        />
         {notice !== null ? <Text selectable style={styles.warn}>{notice}</Text> : null}
         {mode === "loans" ? (
           model.loans.length === 0 ? <ScreenNotice title="还没有借出或借入" /> : (

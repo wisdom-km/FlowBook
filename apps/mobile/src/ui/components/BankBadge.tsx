@@ -11,7 +11,7 @@ export function BankBadge(props: BankBadgeProps) {
   void props.customLogoSource;
   const tone = bankToneFor(props.bankPresetCode);
   const label = bankShort(props.bankPresetCode);
-  const fontSize = label.length >= 4 ? 10 : label.length === 3 ? 11 : 13;
+  const fontSize = label.length >= 3 ? 10 : 13;
   return (
     <View style={[styles.badge, { backgroundColor: tone?.fill ?? color.inkMuted }]}>
       <Text style={[styles.label, { color: tone?.ink ?? color.surface, fontSize }]}>{label}</Text>
@@ -29,6 +29,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontWeight: typeRole.emphasis,
+    paddingHorizontal: 2,
     textAlign: "center",
   },
 });

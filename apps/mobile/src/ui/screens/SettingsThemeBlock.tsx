@@ -1,11 +1,13 @@
-import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { ChevronRight } from "lucide-react-native";
 import type { AppController } from "../../composition/appController";
+import { FlowSwitch } from "../components/FlowSwitch";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
 import type { AppearanceState } from "../../composition/appearanceOps";
 import type { ScreenFailure } from "../model/core5Models";
 import { APP_THEMES } from "../tokens/themes";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { typeRole, type FontPreference } from "../tokens/tokens";
+import { ICON_STROKE, typeRole, type FontPreference } from "../tokens/tokens";
 
 interface SettingsThemeBlockProps {
   readonly controller: AppController;
@@ -26,6 +28,7 @@ export function SettingsThemeBlock(props: SettingsThemeBlockProps) {
   const theme = useAppTheme();
   const company = props.controller.currentWorkspace()?.type === "company";
   const activeId = company && props.companyIndependentTheme ? props.companyThemeId : props.personalThemeId;
+  const active = APP_THEMES.find((item) => item.id === activeId);
   const pick = (id: string) => {
     const patch = company && props.companyIndependentTheme ? { companyThemeId: id } : { personalThemeId: id };
     void props.controller.saveAppearance(patch).then((saved) => {
@@ -38,19 +41,25 @@ export function SettingsThemeBlock(props: SettingsThemeBlockProps) {
       props.onChange();
     });
   };
+  const fontLabel = props.font === "system_inter" ? "系统默认 + Inter" : "思源黑体";
   return (
     <View>
       <Text style={[styles.section, { color: theme.inkMuted }]}>外观与主题</Text>
       <GroupedCard>
+        <View style={styles.themeHead}>
+          <Text style={[styles.name, styles.grow, { color: theme.ink }]}>主题配色</Text>
+          <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{active?.name ?? ""}</Text>
+        </View>
         <View style={styles.grid}>
           {APP_THEMES.map((item) => {
             const on = item.id === activeId;
             return (
               <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.name} accessibilityState={{ selected: on }} onPress={() => pick(item.id)} style={styles.swatchHit}>
-                <View style={[styles.swatch, { backgroundColor: item.canvas, borderColor: on ? theme.primary : theme.border, borderWidth: on ? 2 : 1 }]}>
-                  <View style={[styles.dot, { backgroundColor: item.primary }]} />
+                <View style={[styles.swatch, { backgroundColor: item.canvas, borderColor: on ? theme.primary : theme.border, borderWidth: on ? 2.5 : 1 }]}>
+                  <View style={[styles.primaryDisc, { backgroundColor: item.primary }]} />
+                  <View style={[styles.dockDisc, { backgroundColor: item.dock }]} />
                 </View>
-                <Text style={[styles.swatchName, { color: theme.ink }]}>{item.name}</Text>
+                <Text style={[styles.swatchName, { color: on ? theme.primary : theme.ink }, on ? styles.name : null]}>{item.name}</Text>
               </Pressable>
             );
           })}
@@ -60,7 +69,7 @@ export function SettingsThemeBlock(props: SettingsThemeBlockProps) {
             <Text style={[styles.name, { color: theme.ink }]}>公司账本使用独立主题</Text>
             <Text style={{ color: theme.inkMuted }}>开启后公司默认使用海盐靛青强隔离；关闭则自动跟随个人主题</Text>
           </View>
-          <Switch
+          <FlowSwitch
             value={props.companyIndependentTheme}
             onValueChange={(value) => {
               void props.controller.saveAppearance({ companyIndependentTheme: value }).then((saved) => {
@@ -73,40 +82,40 @@ export function SettingsThemeBlock(props: SettingsThemeBlockProps) {
                 props.onChange();
               });
             }}
-            trackColor={{ false: theme.border, true: theme.primary }}
           />
         </View>
-        <ListRow onPress={() => props.onFontPrivacy("system_inter", props.privacy)}>
-          <Text style={[styles.name, { color: onFont(props.font, "system_inter") ? theme.primary : theme.ink }]}>{props.font === "system_inter" ? "已选" : "选用"} 系统默认 + Inter 金融数字</Text>
-        </ListRow>
-        <ListRow onPress={() => props.onFontPrivacy("noto_sans_sc", props.privacy)}>
-          <Text style={[styles.name, { color: onFont(props.font, "noto_sans_sc") ? theme.primary : theme.ink }]}>{props.font === "noto_sans_sc" ? "已选" : "选用"} 思源黑体 Noto Sans SC</Text>
+        <ListRow onPress={() => props.onFontPrivacy(props.font === "system_inter" ? "noto_sans_sc" : "system_inter", props.privacy)}>
+          <View style={styles.fontRow}>
+            <Text style={[styles.name, styles.grow, { color: theme.ink }]}>字体风格</Text>
+            <Text style={{ color: theme.inkMuted }}>{fontLabel}</Text>
+            <ChevronRight color={theme.inkSubtle} size={18} strokeWidth={ICON_STROKE} />
+          </View>
         </ListRow>
         <View style={styles.switchRow}>
           <Text style={[styles.name, { color: theme.ink }]}>默认隐藏金额</Text>
-          <Switch value={props.privacy} onValueChange={(value) => props.onFontPrivacy(props.font, value)} trackColor={{ false: theme.border, true: theme.primary }} />
+          <FlowSwitch value={props.privacy} onValueChange={(value) => props.onFontPrivacy(props.font, value)} />
         </View>
         <View style={styles.switchRow}>
           <Text style={[styles.name, { color: theme.ink }]}>生物识别锁</Text>
-          <Switch value={props.biometric} onValueChange={props.onBiometric} trackColor={{ false: theme.border, true: theme.primary }} />
+          <FlowSwitch value={props.biometric} onValueChange={props.onBiometric} />
         </View>
       </GroupedCard>
     </View>
   );
 }
 
-function onFont(current: FontPreference, value: FontPreference): boolean {
-  return current === value;
-}
-
 const styles = StyleSheet.create({
   section: { marginTop: 8 },
+  themeHead: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 12, paddingTop: 12 },
   grid: { flexDirection: "row", flexWrap: "wrap", padding: 8 },
   swatchHit: { alignItems: "center", width: "20%" },
-  swatch: { alignItems: "center", borderRadius: 22, height: 44, justifyContent: "center", width: 44 },
-  dot: { borderRadius: 8, height: 16, width: 16 },
+  swatch: { borderRadius: 22, height: 44, overflow: "hidden", width: 44 },
+  primaryDisc: { borderRadius: 12, height: 24, left: 6, position: "absolute", top: 10, width: 24 },
+  dockDisc: { borderRadius: 8, bottom: 6, height: 16, position: "absolute", right: 5, width: 16 },
   swatchName: { fontSize: 10, marginTop: 4, textAlign: "center" },
   switchRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: 52, paddingHorizontal: 12 },
   switchCopy: { flex: 1, paddingRight: 8 },
+  fontRow: { alignItems: "center", flexDirection: "row", gap: 6 },
   name: { fontWeight: typeRole.emphasis },
+  grow: { flex: 1 },
 });

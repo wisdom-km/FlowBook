@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { calendarPaint } from "../tokens/themes";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
+import { MIN_TOUCH_TARGET, radius, typeRole } from "../tokens/tokens";
 import type { CalendarCellModel } from "../model/core5Models";
 
 interface CalendarGridProps {
@@ -35,7 +35,7 @@ export function CalendarGrid(props: CalendarGridProps) {
     <View>
       <View style={styles.week}>
         {WEEKDAYS.map((label) => (
-          <Text key={label} style={styles.weekday}>
+          <Text key={label} style={[styles.weekday, { color: theme.inkMuted }]}>
             {label}
           </Text>
         ))}
@@ -87,7 +87,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
   },
   weekday: {
-    color: color.inkMuted,
     flex: 1,
     fontSize: 12,
     textAlign: "center",

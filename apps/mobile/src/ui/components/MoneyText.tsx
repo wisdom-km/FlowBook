@@ -1,10 +1,16 @@
 import { StyleSheet, Text } from "react-native";
 import type { CurrencyCode } from "@flowbook/core";
-import { formatDisplayMoney, formatSignedNumber, type MoneySign } from "../tokens/moneyFormat";
+import {
+  formatDisplayMoney,
+  formatSignedNumber,
+  moneyTextAlign,
+  moneyTextFontSize,
+  type MoneyAlign,
+  type MoneySign,
+  type MoneySize,
+} from "../tokens/moneyFormat";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { moneyFontFamily, tabularNums, typeRole } from "../tokens/tokens";
-
-type MoneySize = "hero" | "section" | "body";
 
 interface MoneyTextProps {
   readonly amountMinor: number;
@@ -14,9 +20,9 @@ interface MoneyTextProps {
   readonly size?: MoneySize;
   readonly showCurrency?: boolean;
   readonly sign?: MoneySign;
+  readonly align?: MoneyAlign;
+  readonly fontSizeOverride?: number;
 }
-
-const FONT_SIZE: Readonly<Record<MoneySize, number>> = { hero: 32, section: 20, body: 16 };
 
 export function MoneyText(props: MoneyTextProps) {
   const theme = useAppTheme();
@@ -28,7 +34,12 @@ export function MoneyText(props: MoneyTextProps) {
     <Text
       style={[
         styles.money,
-        { color: props.toneColor ?? theme.ink, fontFamily: moneyFontFamily(), fontSize: FONT_SIZE[size], textAlign: size === "hero" ? "center" : "right" },
+        {
+          color: props.toneColor ?? theme.ink,
+          fontFamily: moneyFontFamily(),
+          fontSize: moneyTextFontSize(size, props.fontSizeOverride),
+          textAlign: moneyTextAlign(size, props.align),
+        },
       ]}
     >
       {label}
