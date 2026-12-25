@@ -3,10 +3,12 @@ import {
   crossRateE6,
   domainError,
   err,
+  findAssetPreset,
   findBankPreset,
   minorScale,
   ok,
   searchBankPresets,
+  searchValuationPresets,
   SUPPORTED_CURRENCIES,
   type ActorContext,
   type BankRegion,
@@ -141,15 +143,17 @@ function presetAccounts(
   return null;
 }
 
+function asChoice(item: { readonly code: string; readonly name: string; readonly region: BankRegion; readonly defaultCurrency: CurrencyCode; readonly groupKind: GroupKind }): BankChoice {
+  return { code: item.code, name: item.name, region: item.region, currency: item.defaultCurrency, groupKind: item.groupKind };
+}
+
 export function searchBanks(query: string, region: "all" | BankRegion): readonly BankChoice[] {
   const found = region === "all" ? searchBankPresets(query) : searchBankPresets(query, region);
-  return found.map((item) => ({
-    code: item.code,
-    name: item.name,
-    region: item.region,
-    currency: item.defaultCurrency,
-    groupKind: item.groupKind,
-  }));
+  return found.map(asChoice);
+}
+
+export function searchValuationAssets(query: string): readonly BankChoice[] {
+  return searchValuationPresets(query).map(asChoice);
 }
 
 export function completeColdStart(host: UtilityHost, input: ColdStartInput): ColdStartValue | ScreenFailure {
@@ -223,7 +227,7 @@ export function createAccountFromPicker(host: UtilityHost, input: PickerInput): 
   if (workspace === null) {
     return fail(requestId, "还没有账本。");
   }
-  const preset = input.presetCode === null || input.presetCode.length === 0 ? null : findBankPreset(input.presetCode);
+  const preset = input.presetCode === null || input.presetCode.length === 0 ? null : findAssetPreset(input.presetCode);
   if (input.presetCode !== null && input.presetCode.length > 0 && preset === null) {
     return fail(requestId, "不认识这个银行预设。");
   }

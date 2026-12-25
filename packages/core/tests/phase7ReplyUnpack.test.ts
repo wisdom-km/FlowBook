@@ -4,10 +4,16 @@ import {
   domainError,
   err,
   ok,
+  BANK_PRESETS,
+  VALUATION_PRESETS,
+  findAssetPreset,
+  findBankPreset,
   runAssistantTurn,
+  searchValuationPresets,
   summarizeDayFlow,
   unpackAssistantReply,
   type AiGatewayPort,
+  type AppLogger,
   type DayFlowEntry,
   type StreamChatRequest,
   type StreamChatResult,
@@ -138,5 +144,73 @@ describe("phase 7 plain assistant replies", () => {
     expect(wash.expenseMinor).toBe(0);
     expect(wash.incomeMinor).toBe(0);
     expect(Object.is(wash.expenseMinor, -0)).toBe(false);
+  });
+
+  it("returns thinking without writing the chain, and keeps valuation presets beside the banks", async () => {
+    const secret = "思维链正文不应进日志";
+    const seen: string[] = [];
+    const logger: AppLogger = {
+      info(_event, _requestId, _module, fields) {
+        seen.push(JSON.stringify(fields ?? {}));
+      },
+      warn(_event, _requestId, _module, fields) {
+        seen.push(JSON.stringify(fields ?? {}));
+      },
+      error(_event, _requestId, _module, fields) {
+        seen.push(JSON.stringify(fields ?? {}));
+      },
+    };
+    const book = personalBook();
+    const digest = {
+      store: book.store,
+      actor: book.ctx.actor,
+      workspaceId: book.ws.id,
+      accrualPeriod: PERIOD,
+      rules: [],
+      calendar: { year: 2026, month: 12, rules: [], cards: [], agreements: [], workspaceType: "personal" as const, filter: "all" as const },
+      history: [],
+      userText: "记一笔午饭",
+    };
+    const chat = (text: string): StreamChatResult => ({
+      text,
+      reasoningText: secret,
+      finishReason: "stop",
+      reasoningChars: secret.length,
+      outChars: text.trim().length,
+      inChars: 4,
+      durationMs: 2500,
+      httpStatus: 200,
+      model: "chat-fixture",
+      gear: "low",
+      truncated: false,
+    });
+    const port = (text: string): AiGatewayPort => ({
+      async streamChat(_request: StreamChatRequest) {
+        return ok(chat(text));
+      },
+      async extractVision() {
+        return err(domainError(REASON.gatewayFailed, "unused"));
+      },
+      async testModelConnection() {
+        return err(domainError(REASON.gatewayFailed, "network"));
+      },
+    });
+    const result = await runAssistantTurn({ requestId: "req_think", gear: "low", digest, gateway: port("已记下午饭"), logger });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.thinking).toBe(secret);
+      expect(result.value.thoughtSeconds).toBe(3);
+    }
+    const blank = await runAssistantTurn({ requestId: "req_think_blank", gear: "low", digest, gateway: port("  "), logger });
+    expect(blank.ok).toBe(false);
+    expect(seen.join("\n")).not.toContain(secret);
+    expect(seen.join("\n")).toContain("reasoning_chars");
+    expect(BANK_PRESETS).toHaveLength(34);
+    expect(VALUATION_PRESETS).toHaveLength(10);
+    expect(searchValuationPresets("黄金").some((item) => item.code === "gold")).toBe(true);
+    expect(searchValuationPresets("期权").some((item) => item.code === "options")).toBe(true);
+    expect(findAssetPreset("gold")?.subtype).toBe("precious_metal");
+    expect(findBankPreset("gold")).toBeNull();
+    expect(findAssetPreset("icbc")?.name).toBe("工商银行");
   });
 });

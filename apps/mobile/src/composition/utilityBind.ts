@@ -1,6 +1,6 @@
 import type { BankRegion, WorkspaceType } from "@flowbook/core";
 import type { AiSaveInput, ColdStartInput, DraftSeed, PickerInput, PreferenceInput } from "../ui/model/utilityModels";
-import { addCompanyBook, completeColdStart, createAccountFromPicker, searchBanks } from "./onboardingOps";
+import { addCompanyBook, completeColdStart, createAccountFromPicker, searchBanks, searchValuationAssets } from "./onboardingOps";
 import {
   commitImport,
   confirmBatchCards,
@@ -54,6 +54,9 @@ export function bindUtility(host: UtilityHost, chats: ChatSelection) {
     },
     searchBanks(query: string, region: "all" | BankRegion) {
       return searchBanks(query, region);
+    },
+    searchValuationAssets(query: string) {
+      return searchValuationAssets(query);
     },
     completeColdStart(input: ColdStartInput) {
       return completeColdStart(host, input);

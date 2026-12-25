@@ -7,7 +7,7 @@ import type { ChatSessionSummary } from "../../composition/chatHistory";
 import { AppMark } from "../components/AppMark";
 import { calendarPaint } from "../tokens/themes";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { ICON_STROKE, MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
+import { ICON_STROKE, MIN_TOUCH_TARGET, color, typeRole } from "../tokens/tokens";
 
 interface SidebarDrawerProps {
   readonly open: boolean;
@@ -187,10 +187,10 @@ const styles = StyleSheet.create({
   shortcut: { alignItems: "center", flexDirection: "row", gap: 10, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 16 },
   shortcutText: { fontWeight: typeRole.emphasis },
   problem: { marginHorizontal: 16, marginTop: 4 },
-  rule: { height: 1, marginHorizontal: 16, marginVertical: 10 },
-  list: { flex: 1, marginTop: 8 },
-  group: { marginLeft: 16, marginTop: 8 },
-  session: { alignItems: "center", borderRadius: radius.pill, flexDirection: "row", marginHorizontal: 12, minHeight: MIN_TOUCH_TARGET, paddingLeft: 12 },
+  rule: { height: 1, marginHorizontal: 16, marginTop: 8, marginBottom: 4 },
+  list: { flex: 1, marginTop: 0 },
+  group: { fontSize: 12, marginLeft: 16, marginTop: 10, marginBottom: 8 },
+  session: { alignItems: "center", borderRadius: 14, flexDirection: "row", marginHorizontal: 12, marginVertical: 3, minHeight: 46, paddingLeft: 14 },
   sessionText: { flex: 1, fontWeight: typeRole.emphasis },
   iconHit: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
   footer: { alignItems: "center", borderTopWidth: 1, flexDirection: "row", paddingHorizontal: 8 },

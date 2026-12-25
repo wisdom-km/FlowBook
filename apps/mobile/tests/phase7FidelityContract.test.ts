@@ -237,4 +237,40 @@ describe("phase 7 fidelity", () => {
     expect(source("src/ui/screens/FinanceHubPersonalScreen.tsx")).toContain('size="metric"');
     expect(source("src/ui/screens/FinanceHubCompanyScreen.tsx")).toContain('size="metric"');
   });
+
+  it("keeps the open gate flush, aligns the calendar, and can save a gold valuation account", async () => {
+    const gate = source("src/ui/screens/BiometricGate.tsx");
+    const calendar = source("src/ui/components/CalendarGrid.tsx");
+    const bubble = source("src/ui/components/AiBubble.tsx");
+    const drawer = source("src/ui/screens/SidebarDrawer.tsx");
+    expect(gate).toContain("styles.open");
+    expect(gate).toContain("noticeWrap");
+    expect(gate).not.toContain("styles.fill, { backgroundColor: theme.canvas }]}>\n      {props.children}");
+    expect(calendar).toContain("weekdayCell");
+    expect(calendar).not.toContain("minWidth: MIN_TOUCH_TARGET");
+    expect(bubble).toContain("流记助手");
+    expect(bubble).toContain("已思考");
+    expect(bubble).toContain("borderRadius: 16");
+    expect(bubble).not.toContain("borderBottomRightRadius: 6");
+    expect(drawer).toContain("marginBottom: 8");
+    const env = openEnv();
+    mustOk(env.controller.completeColdStart({ personalName: "个人日常", baseCurrency: "CNY", companyName: null, presetCodes: [] }));
+    const saved = env.controller.createAccountFromPicker({
+      name: "黄金",
+      last4: "",
+      currency: "CNY",
+      groupKind: "valuation",
+      openingBalanceText: "50000.00",
+      includeInNetWorth: true,
+      presetCode: "gold",
+    });
+    mustOk(saved);
+    const assets = await env.controller.assets();
+    expect(assets.ok).toBe(true);
+    if (assets.ok) {
+      const gold = assets.groups.flatMap((group) => group.accounts).find((account) => account.bankPresetCode === "gold");
+      expect(gold?.name).toBe("黄金");
+      expect(gold?.groupKind).toBe("valuation");
+    }
+  });
 });

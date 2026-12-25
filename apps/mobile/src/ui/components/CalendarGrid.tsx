@@ -35,9 +35,9 @@ export function CalendarGrid(props: CalendarGridProps) {
     <View>
       <View style={styles.week}>
         {WEEKDAYS.map((label) => (
-          <Text key={label} style={[styles.weekday, { color: theme.inkMuted }]}>
-            {label}
-          </Text>
+          <View key={label} style={styles.weekdayCell}>
+            <Text style={[styles.weekday, { color: theme.inkMuted }]}>{label}</Text>
+          </View>
         ))}
       </View>
       {rows.map((row, rowIndex) => (
@@ -86,23 +86,10 @@ const styles = StyleSheet.create({
   week: {
     flexDirection: "row",
   },
-  weekday: {
-    flex: 1,
-    fontSize: 12,
-    textAlign: "center",
-  },
-  hit: {
-    alignItems: "center",
-    flex: 1,
-    minHeight: MIN_TOUCH_TARGET,
-    minWidth: MIN_TOUCH_TARGET,
-  },
-  day: {
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: 40,
-    width: 36,
-  },
+  weekdayCell: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 6 },
+  weekday: { fontSize: 12, textAlign: "center" },
+  hit: { flex: 1, alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET },
+  day: { alignItems: "center", justifyContent: "center", height: 36, width: 36 },
   dayText: {
     fontSize: 14,
   },

@@ -82,8 +82,8 @@ function Metric(props: { readonly label: string; readonly amountMinor: number; r
   const theme = useAppTheme();
   return (
     <View style={styles.metric}>
-      <Text style={{ color: theme.inkMuted }}>{props.label}</Text>
-      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} showCurrency={false} align="left" size="metric" toneColor={props.tone} />
+      <Text style={{ color: theme.inkMuted, textAlign: "center" }}>{props.label}</Text>
+      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} showCurrency={false} align="center" size="metric" toneColor={props.tone} />
     </View>
   );
 }
@@ -109,7 +109,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: typeRole.emphasis, textAlign: "center" },
   head: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingTop: 12 },
   columns: { flexDirection: "row" },
-  metric: { alignItems: "flex-start", flex: 1, padding: 12 },
+  metric: { flex: 1, alignItems: "center", paddingVertical: 12, paddingHorizontal: 6, gap: 4 },
   row: { alignItems: "center", flexDirection: "row", gap: 8 },
   name: { fontWeight: typeRole.emphasis },
   grow: { flex: 1 },

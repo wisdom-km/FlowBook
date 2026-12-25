@@ -19,6 +19,7 @@ interface AssetsOverviewScreenProps {
   readonly onOpenAccount: (accountId: string) => void;
   readonly onOpenLending: () => void;
   readonly onOpenAdd: () => void;
+  readonly onOpenAddValuation: () => void;
 }
 
 const CURRENCY_MARK: Readonly<Record<string, string>> = {
@@ -112,7 +113,7 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
                     <View style={[styles.mark, { backgroundColor: theme.wash }]}><Text style={{ color: theme.ink, fontSize: 10 }}>{currencyMark(row.currency)}</Text></View>
                     <Text style={{ color: theme.inkMuted }}>{row.currency}</Text>
                   </View>
-                  <MoneyText amountMinor={row.nativeMinor} currency={row.currency} hidden={hidden} showCurrency={false} align="left" size="section" />
+                  <MoneyText amountMinor={row.nativeMinor} currency={row.currency} hidden={hidden} showCurrency={false} align="center" size="section" />
                 </View>
               ))}
             </ScrollView>
@@ -142,6 +143,7 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
           onToggle={() => setOpen((value) => ({ ...value, [group.kind]: value[group.kind] === false }))}
           onOpenAccount={props.onOpenAccount}
           onOpenAdd={props.onOpenAdd}
+          onOpenAddValuation={props.onOpenAddValuation}
           onOpenLending={props.onOpenLending}
         />
       ))}
@@ -153,8 +155,8 @@ function Metric(props: { readonly label: string; readonly amountMinor: number; r
   const theme = useAppTheme();
   return (
     <View style={styles.metric}>
-      <Text style={{ color: theme.inkMuted }}>{props.label}</Text>
-      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} showCurrency={false} align="left" />
+      <Text style={{ color: theme.inkMuted, textAlign: "center" }}>{props.label}</Text>
+      <MoneyText amountMinor={props.amountMinor} currency={props.currency} hidden={props.hidden} showCurrency={false} align="center" size="metric" />
     </View>
   );
 }
@@ -167,6 +169,7 @@ function GroupSection(props: {
   readonly onToggle: () => void;
   readonly onOpenAccount: (accountId: string) => void;
   readonly onOpenAdd: () => void;
+  readonly onOpenAddValuation: () => void;
   readonly onOpenLending: () => void;
 }) {
   const theme = useAppTheme();
@@ -175,7 +178,7 @@ function GroupSection(props: {
     return (
       <View style={styles.group}>
         <GroupedCard>
-          <ListRow last onPress={lending ? props.onOpenLending : props.onOpenAdd}>
+          <ListRow last onPress={lending ? props.onOpenLending : props.group.kind === "valuation" ? props.onOpenAddValuation : props.onOpenAdd}>
             <View style={styles.groupHead}>
               <Text style={[styles.name, { color: theme.ink }]}>{props.group.title}</Text>
               <Text style={{ color: theme.ink, fontVariant: tabularNums }}>{formatNumberOnly(props.group.totalMinor, props.base, props.hidden)}</Text>
@@ -230,14 +233,14 @@ const styles = StyleSheet.create({
   segment: { alignSelf: "center", marginTop: 10, width: 210 },
   fx: { fontSize: 12, fontVariant: tabularNums, marginTop: 8, textAlign: "center" },
   chips: { flexGrow: 1, gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
-  fxCard: { borderRadius: 12, flex: 1, minWidth: 104, padding: 10 },
+  fxCard: { alignItems: "center", borderRadius: 12, flex: 1, gap: 4, minWidth: 104, padding: 10 },
   splitList: { gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
   splitRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   currencyMark: { alignItems: "center", flexDirection: "row", gap: 8 },
   mark: { alignItems: "center", borderRadius: 10, height: 20, justifyContent: "center", width: 20 },
   hairline: { height: 1, marginHorizontal: 12, marginTop: 4 },
   grid: { flexDirection: "row" },
-  metric: { flex: 1, paddingHorizontal: 14, paddingVertical: 8 },
+  metric: { flex: 1, alignItems: "center", paddingHorizontal: 12, paddingVertical: 10, gap: 4 },
   metricHit: { flex: 1 },
   warn: { color: color.danger, marginTop: 8 },
   group: { gap: 8 },

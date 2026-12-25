@@ -46,6 +46,7 @@ export function FlowShell(props: FlowShellProps) {
   const [cardId, setCardId] = useState<string | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [overlays, setOverlays] = useState<readonly Overlay[]>([]);
+  const [pickerMode, setPickerMode] = useState<"bank" | "valuation">("bank");
   const [stack, setStack] = useState<readonly Route[]>([]);
   const [assets, setAssets] = useState<AssetsScreenModel | ScreenFailure | null>(null);
   const [exitArmedAt, setExitArmedAt] = useState<number | null>(null);
@@ -110,6 +111,10 @@ export function FlowShell(props: FlowShellProps) {
   const push = (route: Route) => setStack((value) => [...value, route]);
   const pop = () => setStack((value) => value.slice(0, -1));
   const open = (name: Overlay) => setOverlays((value) => [...value, name]);
+  const openBanks = (mode: "bank" | "valuation") => {
+    setPickerMode(mode);
+    open("banks");
+  };
   const closeOverlay = () => setOverlays((value) => value.slice(0, -1));
   const top = stack[stack.length - 1] ?? null;
   const overlay = overlays[overlays.length - 1] ?? null;
@@ -190,7 +195,8 @@ export function FlowShell(props: FlowShellProps) {
             onChange={bump}
             onOpenAccount={(accountId) => push({ kind: "account", accountId })}
             onOpenLending={() => push({ kind: "lending", focus: "loans" })}
-            onOpenAdd={() => open("banks")}
+            onOpenAdd={() => openBanks("bank")}
+            onOpenAddValuation={() => openBanks("valuation")}
           />
         ) : null}
       </View>
@@ -248,7 +254,7 @@ export function FlowShell(props: FlowShellProps) {
             <BillImportPreviewScreen controller={props.controller} onClose={closeOverlay} onImported={bump} />
           ) : null}
           {overlay === "banks" ? (
-            <BankAccountPickerScreen controller={props.controller} onClose={closeOverlay} onSaved={() => { closeOverlay(); bump(); }} />
+            <BankAccountPickerScreen controller={props.controller} initialMode={pickerMode} onClose={closeOverlay} onSaved={() => { closeOverlay(); bump(); }} />
           ) : null}
           {overlay === "batch" ? (
             <AiBatchConfirmSheet controller={props.controller} onClose={closeOverlay} onPosted={() => { closeOverlay(); bump(); }} />

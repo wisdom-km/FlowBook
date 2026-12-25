@@ -20,6 +20,8 @@ export interface AssistantTurnValue {
   readonly draftCards: readonly DraftCard[];
   readonly actions: readonly ReplyAction[];
   readonly truncated: boolean;
+  readonly thinking: string;
+  readonly thoughtSeconds: number;
   readonly crossWorkspaceAlert: CrossWorkspaceAlert | null;
 }
 
@@ -47,6 +49,13 @@ function alertFor(current: WorkspaceType, suggested: "personal" | "company" | nu
   return {
     suggestedWorkspaceType: suggested,
     message: `这笔记账更像${name}账本。当前账本没有切换。你可以一键转交到另一个账本。`,
+  };
+}
+
+function thoughtOf(chat: StreamChatResult): { readonly thinking: string; readonly thoughtSeconds: number } {
+  return {
+    thinking: (chat.reasoningText ?? "").trim(),
+    thoughtSeconds: chat.reasoningChars > 0 ? Math.max(1, Math.round(chat.durationMs / 1000)) : 0,
   };
 }
 
@@ -99,6 +108,8 @@ export async function runAssistantTurn(input: AssistantTurnInput): Promise<Resul
       draftCards: [],
       actions: [],
       truncated: false,
+      thinking: "",
+      thoughtSeconds: 0,
       crossWorkspaceAlert: null,
     });
   }
@@ -153,6 +164,7 @@ export async function runAssistantTurn(input: AssistantTurnInput): Promise<Resul
     draftCards: unpacked.draftCards,
     actions: unpacked.actions,
     truncated: unpacked.truncated,
+    ...thoughtOf(chat),
     crossWorkspaceAlert: alertFor(workspace.value.type, unpacked.suggestedWorkspaceType),
   });
 }

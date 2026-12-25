@@ -206,7 +206,7 @@ D:\FlowBook
 - **Phase 4B-2 已记的事件**：没有新事件名。偏好保存的 `settings_saved` 只有 `font_preference`（`system_inter` 或 `noto_sans_sc`）和 `privacy_hidden`。日历导出仍只有 `channel` 与 `item_count`。双模型保存仍只有 `chat_configured` 与 `vision_configured`。界面和日志不回显明文 `apiKey`。
 - **Phase 4C 已记的事件**：`backup_exported` / `backup_failed` 的 `kind` 增加 `accountant_pack`（只带 `entries` 或 `cause`，不带金额、账本名、描述）。生物识别开关的 `settings_saved` 只有 `biometric_lock`。字体加载失败记 `font_load_failed`，只有 `reason_code`。
 - **Phase 5A 已记的事件**：没有新事件名。模型探活复用 `ai_request_done` / `ai_request_failed`，字段仍是上表那一组。`in_chars` 为探活词长度。不记 `apiKey`、授权头或响应正文。汇率失败仍只记一次 `fx_rate_fallback`，不记 `rate_e6` 和响应正文。
-- **Phase 6 已记的事件**：新增 `account_calibrate_failed`。只在 `calibrateAccount` 失败时记一次。流动资金缺少同账本、同币种、未归档且 `includeInNetWorth === false`、名为「校准调整」的账户时，先按需创建这条隐藏户，再调用 `reconcileBalance`。成功不记该事件。主题 id、公司独立主题开关和思考档只写入 `preferences.json`，不新增 `settings_saved` 字段。对话历史按账本写在 `files/chats/chat-sessions-${workspaceId}.json`。`isForbiddenArchivePath` 同时拒绝 `sessions.json` 与 `chat-sessions-*.json`，两者都不进 `.flowbook` 或会计包。`degraded: true` 的失败句不写入该文件，也不进入下一轮 `history`。
+- **Phase 6 已记的事件**：新增 `account_calibrate_failed`。只在 `calibrateAccount` 失败时记一次。流动资金缺少同账本、同币种、未归档且 `includeInNetWorth === false`、名为「校准调整」的账户时，先按需创建这条隐藏户，再调用 `reconcileBalance`。成功不记该事件。主题 id、公司独立主题开关和思考档只写入 `preferences.json`，不新增 `settings_saved` 字段。对话历史按账本写在 `files/chats/chat-sessions-${workspaceId}.json`。成功的助手回合可以另存可选的 `thinking` 与 `thoughtSeconds`，这两项不进入 logger。`isForbiddenArchivePath` 同时拒绝 `sessions.json` 与 `chat-sessions-*.json`，两者都不进 `.flowbook` 或会计包。`degraded: true` 的失败句不写入该文件，也不进入下一轮 `history`。
 - **绝对禁止写入日志**：`apiKey`、`api_key`、`authorization`、`token`、`password`、`secret`、具体金额、账户余额、卡号、商户/客户/联系人姓名、票据原图、用户提示词正文、AI 回复正文、AI 思维链。`LogSanitizer` 按拆词丢掉含 `amount`、`balance`、`card`、`merchant`、`counterparty`、`prompt`、`content`、`reasoning`、`thought`、`image` 的键。最后一个词是 `chars` 或 `count` 的计数键保留，例如 `in_chars`、`out_chars`、`reasoning_chars`、`selected_count`、`item_count`。`reason_code` 保留。
 - **指标与链路**：未落地（V1 纯本地离线）。
 
@@ -231,7 +231,8 @@ D:\FlowBook
 ## 14. 质量属性场景
 
 - **财务准确性**：任意一笔复杂交易（多币种实扣、拆单、垫付联动、退款），借贷和差额严格为 `0`（整数分）。流水按日汇总只由核心 `summarizeDayFlow` 计算，UI 不累加金额。跳过 `approvalStatus === voided` 与 `entryKind === void`。标准支出计入 `expenseMinor`，退款冲减 `expenseMinor`（与净支出同一口径，不记成收入），标准收入计入 `incomeMinor`。转账、借贷、校准不计入。金额为 0 时界面显示 `0.00`，不用 `-0.00` 或 `+0.00`。
-- **沉浸式底栏**：`MainActivity` 在 `super.onCreate` 之后用已有的 `WindowCompat` 把内容铺到系统栏下面。状态栏和导航栏透明。API 29 起关闭 `isNavigationBarContrastEnforced` 与 `isStatusBarContrastEnforced`。`styles.xml` 同步 `windowLightNavigationBar` 和两项 `enforce*Contrast=false`。不新增 Gradle 依赖。Dock 背景是 `theme.dock`，Tab 行最小高度 58，图标 24，底部用 `insets.bottom` 的同色块铺到物理底边。主壳只避开顶和左右；冷启动、栈页、覆盖层和确认卡的 `SafeAreaView` 含底部。侧栏盖住状态栏和导航栏，内容用 `insets.top` 与 `insets.bottom` 内缩。键盘打开时主壳不画 Dock，由 `KeyboardSafeView` 让出键盘。
+- **沉浸式底栏**：`MainActivity` 在 `super.onCreate` 之后用已有的 `WindowCompat` 把内容铺到系统栏下面。状态栏和导航栏透明。API 29 起关闭 `isNavigationBarContrastEnforced` 与 `isStatusBarContrastEnforced`。`styles.xml` 同步 `windowLightNavigationBar` 和两项 `enforce*Contrast=false`。不新增 Gradle 依赖。Dock 背景是 `theme.dock`，Tab 行最小高度 58，图标 24，底部用 `insets.bottom` 的同色块铺到物理底边。主壳只避开顶和左右；冷启动、栈页、覆盖层和确认卡的 `SafeAreaView` 含底部。侧栏盖住状态栏和导航栏，内容用 `insets.top` 与 `insets.bottom` 内缩。键盘打开时主壳不画 Dock，由 `KeyboardSafeView` 让出键盘。生物识别开放态根视图只有 `flex: 1`，不给整棵子树加 12px 内边距；不可用提示单独包 12px。
+- **思考展示与估值预设**：助手回传 `thinking` 与 `thoughtSeconds`。思考正文可以进会话 sidecar，供气泡折叠展示。任何 logger 事件仍只保留 `reasoning_chars`，不写 `reasoningText` 或 `thinking`。`BANK_PRESETS` 保持 34 项。黄金、定投、股票、期权、定期、数字资产和固定资产在独立的 `VALUATION_PRESETS`。日历星期与日期共用 `flex: 1` 列。
 - **可诊断性**：AI 返回空正文或断网失败时，界面给出带 `request_id` 的人话提示，导出脱敏日志可在 1 分钟内定位 `finish_reason` 与出错层级（定位耗时待定标）。
 - **可恢复性**：误导入账单或误删数据前必有本地快照，破坏 `.flowbook` 包后导入失败不损坏现有账本。
 

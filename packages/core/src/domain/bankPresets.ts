@@ -94,3 +94,43 @@ export function searchBankPresets(query: string, region?: BankRegion): readonly 
     return item.aliases.some((alias) => fold(alias).includes(needle));
   });
 }
+
+const VALUATION = "valuation" as const;
+
+function listedPreset(code: string): BankPreset {
+  const found = findBankPreset(code);
+  if (found === null) {
+    throw new Error(`缺少预设 ${code}`);
+  }
+  return found;
+}
+
+export const VALUATION_PRESETS: readonly BankPreset[] = [
+  preset("gold", "黄金", ["Gold", "实物黄金", "积存金", "黄金ETF"], CN, "CNY", VALUATION, "precious_metal"),
+  preset("fund-dca", "基金定投", ["定投", "指数基金", "ETF", "DCA", "基金"], CN, "CNY", VALUATION, "fund_dca"),
+  preset("cn-stock", "A股股票", ["股票", "A股", "证券", "沪深"], CN, "CNY", VALUATION, "equity"),
+  preset("us-hk-stock", "美股 / 港股", ["美股", "港股", "富途", "盈透", "IBKR", "老虎"], GLOBAL, "USD", VALUATION, "equity"),
+  preset("options", "期权 / 衍生品", ["期权", "Options", "美股期权", "衍生品"], GLOBAL, "USD", VALUATION, "options"),
+  preset("fixed-deposit", "定期存款 / 大额存单", ["定期", "存单", "定期存款", "大额存单", "CD"], CN, "CNY", VALUATION, "fixed_deposit"),
+  preset("crypto-alt", "数字资产", ["加密", "Crypto", "BTC", "ETH", "USDT"], GLOBAL, "USD", VALUATION, "crypto"),
+  preset("fixed-asset", "固定资产（房产/车辆）", ["房产", "车辆", "固定资产", "不动产"], CN, "CNY", VALUATION, "fixed_asset"),
+  listedPreset("wechat-lqt"),
+  listedPreset("yuebao"),
+];
+
+export function searchValuationPresets(query: string): readonly BankPreset[] {
+  const needle = fold(query);
+  return VALUATION_PRESETS.filter((item) => {
+    if (needle.length === 0) {
+      return true;
+    }
+    if (fold(item.name).includes(needle) || fold(item.code).includes(needle)) {
+      return true;
+    }
+    return item.aliases.some((alias) => fold(alias).includes(needle));
+  });
+}
+
+export function findAssetPreset(code: string): BankPreset | null {
+  return findBankPreset(code) ?? VALUATION_PRESETS.find((item) => fold(item.code) === fold(code)) ?? null;
+}

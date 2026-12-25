@@ -38,6 +38,14 @@ export const BANK_PALETTE: Readonly<Record<string, BankTone>> = {
   alipay: { fill: "#1677FF", ink: "#FFFFFF" },
   yuebao: { fill: "#1677FF", ink: "#FFFFFF" },
   cash: { fill: "#0F766E", ink: "#FFFFFF" },
+  gold: { fill: "#D97706", ink: "#FFFFFF" },
+  "fund-dca": { fill: "#4F46E5", ink: "#FFFFFF" },
+  "cn-stock": { fill: "#DC2626", ink: "#FFFFFF" },
+  "us-hk-stock": { fill: "#0369A1", ink: "#FFFFFF" },
+  options: { fill: "#7C3AED", ink: "#FFFFFF" },
+  "fixed-deposit": { fill: "#047857", ink: "#FFFFFF" },
+  "crypto-alt": { fill: "#334155", ink: "#FFFFFF" },
+  "fixed-asset": { fill: "#92400E", ink: "#FFFFFF" },
 };
 
 export function bankToneFor(code: string | null): BankTone | null {
@@ -86,6 +94,14 @@ export const BANK_SHORT: Readonly<Record<string, string>> = {
   alipay: "支",
   yuebao: "余额宝",
   cash: "现金",
+  gold: "黄金",
+  "fund-dca": "定投",
+  "cn-stock": "A股",
+  "us-hk-stock": "美港",
+  options: "期权",
+  "fixed-deposit": "定期",
+  "crypto-alt": "加密",
+  "fixed-asset": "固产",
 };
 
 export function bankShort(code: string | null): string {

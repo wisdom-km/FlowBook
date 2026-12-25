@@ -110,6 +110,8 @@ export interface ChatMessageModel {
   readonly text: string;
   readonly blocks: readonly FormatBlock[];
   readonly alert: string | null;
+  readonly thinking: string | null;
+  readonly thoughtSeconds: number;
   readonly cards: readonly ChatCardModel[];
   readonly hiddenCount: number;
   readonly degraded: boolean;
@@ -342,6 +344,8 @@ export function chatMessage(input: {
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly alert: string | null;
+  readonly thinking: string | null;
+  readonly thoughtSeconds: number;
   readonly cards: readonly ChatCardModel[];
   readonly degraded: boolean;
 }): ChatMessageModel {
@@ -352,6 +356,8 @@ export function chatMessage(input: {
     text: input.text,
     blocks: input.role === "assistant" ? parseReplyBlocks(input.text) : [],
     alert: input.alert,
+    thinking: input.thinking,
+    thoughtSeconds: input.thoughtSeconds,
     cards: input.cards,
     hiddenCount: folded.hiddenCount,
     degraded: input.degraded,

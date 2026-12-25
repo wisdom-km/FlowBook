@@ -18,5 +18,5 @@ export interface UtilityHost {
   adoptStore(store: AppLedger): void;
   adoptGateway(gateway: AiGatewayPort | null): void;
   setPrivacy(value: boolean): void;
-  replaceThread(workspaceId: string, turns: readonly { readonly role: string; readonly text: string }[]): void;
+  replaceThread(workspaceId: string, turns: readonly { readonly role: string; readonly text: string; readonly thinking?: string; readonly thoughtSeconds?: number }[]): void;
 }

@@ -59,3 +59,19 @@ Phase 6 已合入 main `36c1b1207b129cec88a1ff63e5c3ee1a830aa07c`（PR #12，普
 | `pnpm install --frozen-lockfile` | 2026-12-25 审查修复退出码 0。Already up to date，519ms |
 | `.\scripts\check.ps1` | 2026-12-25 审查修复退出码 0。44 test files，179 tests，0 skip。core 25 files / 90 tests。mobile 19 files / 89 tests。密钥扫描通过 |
 | `assembleRelease` | 2026-12-25 审查修复退出码 0。`BUILD SUCCESSFUL in 1m 49s`。只跑 Release。`JAVA_HOME=D:\Andiord\jbr`，SDK `D:\DevAndroidSdk`。`apk/流记-release.apk` 与 `app-release.apk` 都是 83921444 字节。zip 含 `assets/index.android.bundle`（4048852 字节）。`aapt dump badging`：`application-label:'流记'`，包名 `io.github.wisdomkm.flowbook`。`git ls-files "*.apk"` 为空，`.gitignore` 第 25 行 `/apk/`。同日首交是 51s、83919380 字节、bundle 4046824 字节 |
+
+## 真机修复
+
+同一分支继续改，PR #13 保持 OPEN。
+
+- 生物识别开放态不再给整棵子树加 12px 内边距。Dock 与侧栏可以贴到物理屏幕边。
+- 资产、个人账务和公司账务的指标标签与数字居中。
+- 助手气泡四角 16px。思考正文进入界面和会话记录，不进入 logger。流式占位显示「思考中…」或已展开的思维链。
+- 侧栏分组与会话条收紧间距，会话圆角 14。日历星期与日期按列对齐。
+- `VALUATION_PRESETS` 提供黄金、定投、股票、期权、定期、数字资产和固定资产。`BANK_PRESETS` 仍是 34 项。添加页用分段控件切换银行与估值。
+
+| 项 | 结果 |
+| --- | --- |
+| `pnpm install --frozen-lockfile` | 2026-12-25 真机修复退出码 0。Already up to date，505ms |
+| `.\scripts\check.ps1` | 2026-12-25 真机修复退出码 0。44 test files，181 tests，0 skip。core 25 files / 91 tests。mobile 19 files / 90 tests。密钥扫描通过 |
+| `assembleRelease` | 2026-12-25 真机修复退出码 0。`BUILD SUCCESSFUL in 45s`。只跑 Release。`JAVA_HOME=D:\Andiord\jbr`，SDK `D:\DevAndroidSdk`。`apk/流记-release.apk` 与 `app-release.apk` 都是 83929296 字节。zip 含 `assets/index.android.bundle`（4056704 字节）。`aapt dump badging`：`application-label:'流记'`，包名 `io.github.wisdomkm.flowbook`。`git ls-files "*.apk"` 为空，`.gitignore` 第 25 行 `/apk/`。同日审查修复是 1m 49s、83921444 字节、bundle 4048852 字节 |

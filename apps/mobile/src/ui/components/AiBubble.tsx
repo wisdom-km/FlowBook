@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Sparkles } from "lucide-react-native";
 import type { FormatBlock } from "@flowbook/core";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, color, radius, typeRole, type WorkspaceKind } from "../tokens/tokens";
+import { MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole, type WorkspaceKind } from "../tokens/tokens";
 
 interface DraftChip {
   readonly id: string;
@@ -17,6 +18,9 @@ interface AiBubbleProps {
   readonly blocks: readonly FormatBlock[];
   readonly alert: string | null;
   readonly thinking: string | null;
+  readonly thoughtSeconds?: number;
+  readonly live?: boolean;
+  readonly defaultThinkingOpen?: boolean;
   readonly cards: readonly DraftChip[];
   readonly hiddenCount: number;
   readonly onPressCard: (id: string) => void;
@@ -86,25 +90,31 @@ export function ReplyBlocks(props: { readonly blocks: readonly FormatBlock[] }) 
   );
 }
 
+function thoughtLabel(live: boolean, seconds: number): string {
+  if (live) {
+    return "思考中…";
+  }
+  return seconds > 0 ? `已思考 ${seconds}秒` : "已思考";
+}
+
 export function AiBubble(props: AiBubbleProps) {
-  const [openThinking, setOpenThinking] = useState(false);
+  const [openThinking, setOpenThinking] = useState(props.defaultThinkingOpen === true);
   const [openCards, setOpenCards] = useState(false);
   const theme = useAppTheme();
   const user = props.role === "user";
+  const thinking = props.thinking ?? "";
+  const live = props.live === true;
+  const seconds = props.thoughtSeconds ?? 0;
+  const hasThinking = thinking.trim().length > 0;
+  const hasBody = props.blocks.length > 0 || props.text.trim().length > 0;
   const visible = openCards ? props.cards : props.cards.slice(0, props.hiddenCount > 0 ? 4 : props.cards.length);
-  const bubbleTone = user
-    ? { alignSelf: "flex-end" as const, maxWidth: "82%" as const, backgroundColor: theme.wash, borderBottomRightRadius: 6 }
-    : { alignSelf: "flex-start" as const, maxWidth: "92%" as const, backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1, borderBottomLeftRadius: 6 };
-  const assistantText = !user && props.blocks.length === 0 && props.text.trim().length > 0;
-  return (
-    <View style={[styles.bubble, bubbleTone]}>
-      {props.thinking !== null && props.thinking.length > 0 ? (
-        <Pressable accessibilityRole="button" onPress={() => setOpenThinking((value) => !value)} style={styles.hit}>
-          <Text style={[styles.thinkingTitle, { color: theme.inkMuted }]}>{openThinking ? "收起思考" : "展开思考"}</Text>
-          {openThinking ? <Text style={[styles.thinking, { color: theme.inkMuted }]}>{props.thinking}</Text> : null}
-        </Pressable>
-      ) : null}
-      {user ? <Text style={[styles.body, { color: theme.ink }]}>{props.text}</Text> : props.blocks.length > 0 ? <ReplyBlocks blocks={props.blocks} /> : assistantText ? <Text style={[styles.body, { color: theme.ink }]}>{props.text}</Text> : null}
+  const body = user || props.blocks.length === 0 ? (
+    props.text.trim().length > 0 ? <Text style={[styles.body, { color: theme.ink }]}>{props.text}</Text> : null
+  ) : (
+    <ReplyBlocks blocks={props.blocks} />
+  );
+  const extras = (
+    <>
       {props.alert !== null ? (
         <View style={styles.alert}>
           <Text style={styles.alertText}>{props.alert}</Text>
@@ -118,78 +128,84 @@ export function AiBubble(props: AiBubbleProps) {
       ))}
       {props.hiddenCount > 0 ? (
         <Pressable accessibilityRole="button" onPress={() => setOpenCards((value) => !value)} style={styles.hit}>
-          <Text style={[styles.fold, { color: theme.primary }]}>
-            {openCards ? "收起草稿" : `展开其余 ${props.hiddenCount} 张`}
-          </Text>
+          <Text style={[styles.fold, { color: theme.primary }]}>{openCards ? "收起草稿" : `展开其余 ${props.hiddenCount} 张`}</Text>
         </Pressable>
       ) : null}
+    </>
+  );
+  if (user) {
+    return <View style={[styles.userBubble, { backgroundColor: theme.wash, borderColor: theme.border }]}>{body}</View>;
+  }
+  return (
+    <View style={styles.assistant}>
+      <View style={styles.head}>
+        <View style={[styles.badge, { backgroundColor: theme.primary }]}>
+          <Sparkles color={theme.onPrimary} size={12} strokeWidth={2} />
+        </View>
+        <Text style={[styles.headText, { color: theme.inkMuted }]}>流记助手</Text>
+      </View>
+      <View style={[styles.assistantBubble, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        {live && !hasBody && !hasThinking ? (
+          <View style={[styles.capsule, { backgroundColor: theme.surfaceSubtle }]}>
+            <Text style={[styles.capsuleText, { color: theme.inkMuted }]}>思考中…</Text>
+          </View>
+        ) : null}
+        {hasThinking ? (
+          <Pressable accessibilityRole="button" hitSlop={{ top: 8, bottom: 8 }} onPress={() => setOpenThinking((value) => !value)} style={[styles.capsule, { backgroundColor: theme.surfaceSubtle }]}>
+            <Text style={[styles.capsuleText, { color: theme.inkMuted, fontVariant: tabularNums }]}>{`${thoughtLabel(live, seconds)}${openThinking ? " ▾" : " ▸"}`}</Text>
+          </Pressable>
+        ) : null}
+        {hasThinking && openThinking ? (
+          <ScrollView style={[styles.thoughtPane, { borderLeftColor: theme.border }]} nestedScrollEnabled>
+            <Text style={[styles.thought, { color: theme.inkMuted }]}>{thinking}</Text>
+          </ScrollView>
+        ) : null}
+        {hasThinking && hasBody ? <View style={[styles.rule, { backgroundColor: theme.border }]} /> : null}
+        {body}
+        {extras}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  bubble: {
-    borderBottomLeftRadius: 18,
-    borderBottomRightRadius: 18,
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
+  userBubble: {
+    alignSelf: "flex-end",
+    backgroundColor: "transparent",
+    borderRadius: 16,
+    borderWidth: 0.8,
     marginVertical: 6,
-    padding: 12,
+    maxWidth: "82%",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
-  blocks: {
-    gap: 6,
+  assistant: { alignSelf: "flex-start", gap: 6, marginVertical: 6, maxWidth: "92%" },
+  head: { alignItems: "center", flexDirection: "row", gap: 6 },
+  badge: { alignItems: "center", borderRadius: 10, height: 20, justifyContent: "center", width: 20 },
+  headText: { fontSize: 12, fontWeight: typeRole.emphasis },
+  assistantBubble: {
+    borderRadius: 16,
+    borderWidth: 0.8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
+  capsule: { alignSelf: "flex-start", borderRadius: 10, paddingHorizontal: 9, paddingVertical: 4 },
+  capsuleText: { fontSize: 12, fontWeight: typeRole.emphasis },
+  thoughtPane: { borderLeftWidth: 2, marginTop: 6, maxHeight: 160, paddingLeft: 10 },
+  thought: { fontSize: 12.5, lineHeight: 19 },
+  rule: { height: 0.5, marginVertical: 8 },
+  blocks: { gap: 6 },
   body: {},
-  bold: {
-    fontWeight: typeRole.emphasis,
-  },
-  heading: {
-    fontWeight: typeRole.emphasis,
-  },
-  callout: {
-    backgroundColor: color.warningWash,
-    borderRadius: radius.thumb,
-    padding: 8,
-  },
-  calloutText: {
-    color: color.warning,
-    fontWeight: typeRole.emphasis,
-  },
-  divider: {
-    height: 1,
-  },
-  alert: {
-    backgroundColor: color.warningWash,
-    borderRadius: radius.thumb,
-    marginTop: 8,
-    padding: 8,
-  },
-  alertText: {
-    color: color.warning,
-    fontWeight: typeRole.emphasis,
-  },
-  card: {
-    borderRadius: radius.card,
-    borderWidth: 1,
-    marginTop: 8,
-    minHeight: MIN_TOUCH_TARGET,
-    padding: 10,
-  },
-  cardTitle: {
-    fontWeight: typeRole.emphasis,
-  },
+  bold: { fontWeight: typeRole.emphasis },
+  heading: { fontWeight: typeRole.emphasis },
+  callout: { backgroundColor: color.warningWash, borderRadius: radius.thumb, padding: 8 },
+  calloutText: { color: color.warning, fontWeight: typeRole.emphasis },
+  divider: { height: 1 },
+  alert: { backgroundColor: color.warningWash, borderRadius: radius.thumb, marginTop: 8, padding: 8 },
+  alertText: { color: color.warning, fontWeight: typeRole.emphasis },
+  card: { borderRadius: radius.card, borderWidth: 1, marginTop: 8, minHeight: MIN_TOUCH_TARGET, padding: 10 },
+  cardTitle: { fontWeight: typeRole.emphasis },
   cardAmount: {},
-  hit: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-  },
-  thinkingTitle: {
-    fontWeight: typeRole.emphasis,
-  },
-  thinking: {
-    marginTop: 4,
-  },
-  fold: {
-    fontWeight: typeRole.emphasis,
-  },
+  hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET },
+  fold: { fontWeight: typeRole.emphasis },
 });

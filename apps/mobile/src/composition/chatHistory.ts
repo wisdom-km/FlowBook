@@ -1,5 +1,5 @@
 import { joinPath } from "../adapters/storage/pathJoin";
-import { readSessions, writeSessions, type ChatSession, type SidecarLog } from "../adapters/storage/sidecarJson";
+import { readSessions, writeSessions, type ChatSession, type ChatTurn, type SidecarLog } from "../adapters/storage/sidecarJson";
 import type { FileSystemPort } from "../adapters/storage/fileSystemPort";
 import type { ScreenFailure } from "../ui/model/core5Models";
 import type { AppControllerDeps } from "./appControllerTypes";
@@ -173,7 +173,22 @@ export async function deleteChatSession(
   return { ok: true };
 }
 
-export async function recordChatTurn(deps: AppControllerDeps, selection: ChatSelection, workspaceId: string, role: string, text: string): Promise<void> {
+function savedTurn(role: string, text: string, extra?: { readonly thinking?: string; readonly thoughtSeconds?: number }): ChatTurn {
+  const thinking = extra?.thinking?.trim() ?? "";
+  if (thinking.length === 0) {
+    return { role, text };
+  }
+  return { role, text, thinking, thoughtSeconds: extra?.thoughtSeconds ?? 0 };
+}
+
+export async function recordChatTurn(
+  deps: AppControllerDeps,
+  selection: ChatSelection,
+  workspaceId: string,
+  role: string,
+  text: string,
+  extra?: { readonly thinking?: string; readonly thoughtSeconds?: number },
+): Promise<void> {
   const device = deps.device;
   if (device === undefined) {
     return;
@@ -198,7 +213,7 @@ export async function recordChatTurn(deps: AppControllerDeps, selection: ChatSel
     ...current,
     title,
     updatedAt: deps.now(),
-    turns: [...current.turns, { role, text }],
+    turns: [...current.turns, savedTurn(role, text, extra)],
   };
   await writeSessions(device.fs, file, { sessions });
 }

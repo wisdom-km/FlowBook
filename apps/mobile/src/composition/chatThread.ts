@@ -28,6 +28,8 @@ export interface StoredTurn {
   readonly alert: string | null;
   readonly cards: readonly StoredCard[];
   readonly degraded: boolean;
+  readonly thinking: string | null;
+  readonly thoughtSeconds: number;
 }
 
 function fail(requestId: string, message: string): ScreenFailure {
@@ -35,7 +37,7 @@ function fail(requestId: string, message: string): ScreenFailure {
 }
 
 export function storedTurns(
-  turns: readonly { readonly role: string; readonly text: string }[],
+  turns: readonly { readonly role: string; readonly text: string; readonly thinking?: string; readonly thoughtSeconds?: number }[],
   entryId: () => string,
 ): StoredTurn[] {
   const stored: StoredTurn[] = [];
@@ -46,7 +48,9 @@ export function storedTurns(
     if (turn.role === "assistant" && turn.text.trim().length === 0) {
       continue;
     }
-    stored.push({ id: entryId(), role: turn.role, text: turn.text, alert: null, cards: [], degraded: false });
+    const thinking = typeof turn.thinking === "string" && turn.thinking.trim().length > 0 ? turn.thinking.trim() : null;
+    const thoughtSeconds = typeof turn.thoughtSeconds === "number" ? turn.thoughtSeconds : 0;
+    stored.push({ id: entryId(), role: turn.role, text: turn.text, alert: null, cards: [], degraded: false, thinking, thoughtSeconds });
   }
   return stored;
 }
@@ -58,6 +62,8 @@ export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspa
     text: turn.text,
     alert: turn.alert,
     degraded: turn.degraded,
+    thinking: turn.thinking,
+    thoughtSeconds: turn.thoughtSeconds,
     cards: turn.cards.map((card) => ({
       id: card.id,
       title: card.title,
@@ -81,7 +87,7 @@ export async function sendAssistantMessage(input: {
   const requestId = deps.requestId();
   const history = (input.threads.get(workspace.id) ?? []).filter((turn) => !turn.degraded).map((turn) => ({ role: turn.role, text: turn.text }));
   const thread = [...(input.threads.get(workspace.id) ?? [])];
-  thread.push({ id: deps.entryId(), role: "user", text: input.text, alert: null, cards: [], degraded: false });
+  thread.push({ id: deps.entryId(), role: "user", text: input.text, alert: null, cards: [], degraded: false, thinking: null, thoughtSeconds: 0 });
   input.threads.set(workspace.id, thread);
   await recordChatTurn(deps, input.selection, workspace.id, "user", input.text);
   deps.chat.getState().setDraft(workspace.id, "");
@@ -89,13 +95,16 @@ export async function sendAssistantMessage(input: {
     thread.push(turn);
     input.threads.set(workspace.id, thread);
     if (!turn.degraded) {
-      await recordChatTurn(deps, input.selection, workspace.id, "assistant", turn.text);
+      await recordChatTurn(deps, input.selection, workspace.id, "assistant", turn.text, {
+        thinking: turn.thinking ?? "",
+        thoughtSeconds: turn.thoughtSeconds,
+      });
     }
     return presentTurn(turn, input.hidden, workspace.baseCurrency);
   };
   const quick = chatQuickReply(input.text);
   if (quick !== null) {
-    return show({ id: deps.entryId(), role: "assistant", text: quick, alert: null, cards: [], degraded: false });
+    return show({ id: deps.entryId(), role: "assistant", text: quick, alert: null, cards: [], degraded: false, thinking: null, thoughtSeconds: 0 });
   }
   const storedGear = await thinkGearOf(deps);
   const gear = storedGear === "mid" ? "medium" : storedGear;
@@ -107,6 +116,8 @@ export async function sendAssistantMessage(input: {
       alert: null,
       cards: [],
       degraded: true,
+      thinking: null,
+      thoughtSeconds: 0,
     });
   }
   const rules = deps.store.listRecurringRules(deps.actor, workspace.id);
@@ -141,6 +152,8 @@ export async function sendAssistantMessage(input: {
       alert: null,
       cards: [],
       degraded: true,
+      thinking: null,
+      thoughtSeconds: 0,
     });
   }
   const cards = turned.value.draftCards.map((card) => {
@@ -176,5 +189,7 @@ export async function sendAssistantMessage(input: {
     alert: turned.value.crossWorkspaceAlert?.message ?? null,
     cards,
     degraded: false,
+    thinking: turned.value.thinking.length > 0 ? turned.value.thinking : null,
+    thoughtSeconds: turned.value.thoughtSeconds,
   });
 }

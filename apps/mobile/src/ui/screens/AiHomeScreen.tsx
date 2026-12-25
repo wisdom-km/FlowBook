@@ -27,6 +27,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   const strip = props.controller.homeStrip();
   const [collapsed, setCollapsed] = useState(false);
   const [live, setLive] = useState("");
+  const [liveThinking, setLiveThinking] = useState("");
   const [pending, setPending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [draft, setDraft] = useState(props.controller.draft());
@@ -68,10 +69,14 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
     }
     setDraft("");
     setLive("");
+    setLiveThinking("");
     setSendError(null);
     setPending(true);
     Keyboard.dismiss();
-    void props.controller.sendMessage(text, (delta) => setLive(delta.text)).then((result) => {
+    void props.controller.sendMessage(text, (delta) => {
+      setLive(delta.text);
+      setLiveThinking(delta.reasoningText ?? "");
+    }).then((result) => {
       if ("ok" in result && result.ok === false) {
         setSendError(`${result.message} ${result.requestId}`);
       }
@@ -81,17 +86,20 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
       setSendError("这次发送没有完成。请再试一次。");
     }).finally(() => {
       setLive("");
+      setLiveThinking("");
       setPending(false);
     });
     props.onChange();
   };
-  const liveText = (() => {
+  const liveBody = (() => {
     const trimmed = live.trim();
-    if (trimmed.startsWith("{") || trimmed.startsWith("```")) {
-      const say = unpackAssistantReply(live).say.trim();
-      return say.length > 0 ? say : "正在思考…";
+    if (trimmed.length === 0) {
+      return "";
     }
-    return trimmed.length > 0 ? live : "正在思考…";
+    if (trimmed.startsWith("{") || trimmed.startsWith("```")) {
+      return unpackAssistantReply(live).say.trim();
+    }
+    return live;
   })();
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
@@ -132,10 +140,13 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           <AiBubble
             role="assistant"
             kind={kind}
-            text={liveText}
+            text={liveBody}
             blocks={[]}
             alert={null}
-            thinking={null}
+            thinking={liveThinking}
+            thoughtSeconds={0}
+            live={true}
+            defaultThinkingOpen={true}
             cards={[]}
             hiddenCount={0}
             onPressCard={props.onOpenCard}
@@ -148,7 +159,8 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
             text={item.text}
             blocks={item.blocks}
             alert={item.alert}
-            thinking={null}
+            thinking={item.thinking}
+            thoughtSeconds={item.thoughtSeconds}
             cards={item.cards}
             hiddenCount={item.hiddenCount}
             onPressCard={props.onOpenCard}

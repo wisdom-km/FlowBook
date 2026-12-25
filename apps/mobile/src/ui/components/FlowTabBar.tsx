@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Layers, ReceiptText, Sparkles, Wallet } from "lucide-react-native";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { typeRole, type WorkspaceKind } from "../tokens/tokens";
+import { type WorkspaceKind } from "../tokens/tokens";
 
 export type FlowTabId = "ai" | "ledger" | "books" | "assets";
 
@@ -56,6 +56,7 @@ export function FlowTabBar(props: FlowTabBarProps) {
 const styles = StyleSheet.create({
   bar: {
     borderTopWidth: 0.8,
+    width: "100%",
   },
   row: {
     flexDirection: "row",
@@ -72,8 +73,9 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 14,
     marginTop: 4,
+    textAlign: "center",
   },
   labelOn: {
-    fontWeight: typeRole.emphasis,
+    fontWeight: "700",
   },
 });
