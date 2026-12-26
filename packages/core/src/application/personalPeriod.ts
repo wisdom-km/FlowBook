@@ -92,6 +92,48 @@ export function normalizeCustomRange(startDate: string, endDate: string): { read
   return range;
 }
 
+export type QuickRangePreset = "1m" | "3m" | "6m" | "1y";
+
+const QUICK_MONTHS: Record<QuickRangePreset, number> = {
+  "1m": 1,
+  "3m": 3,
+  "6m": 6,
+  "1y": 12,
+};
+
+export function quickRangeSelection(today: string, preset: QuickRangePreset): PersonalPeriodSelection {
+  const parsed = readDate(today) ?? { year: 2026, month: 1, day: 1 };
+  const index = parsed.year * 12 + (parsed.month - 1) - QUICK_MONTHS[preset];
+  const year = Math.floor(index / 12);
+  const month = mod(index, 12) + 1;
+  const day = Math.min(parsed.day, daysInMonth(year, month));
+  return {
+    mode: "custom_range",
+    year,
+    month,
+    quarter: Math.floor((month - 1) / 3) + 1,
+    startDate: `${year}-${pad(month)}-${pad(day)}`,
+    endDate: `${parsed.year}-${pad(parsed.month)}-${pad(parsed.day)}`,
+  };
+}
+
+export function periodDateRange(selection: PersonalPeriodSelection): { readonly startDate: string; readonly endDate: string } {
+  if (selection.startDate !== undefined && selection.endDate !== undefined) {
+    return { startDate: selection.startDate, endDate: selection.endDate };
+  }
+  if (selection.mode === "year") {
+    const range = monthRangeSelection(selection.year, 1, selection.year, 12);
+    return { startDate: range.startDate ?? `${selection.year}-01-01`, endDate: range.endDate ?? `${selection.year}-12-31` };
+  }
+  if (selection.mode === "quarter") {
+    const startMonth = (selection.quarter - 1) * 3 + 1;
+    const range = monthRangeSelection(selection.year, startMonth, selection.year, startMonth + 2);
+    return { startDate: range.startDate ?? `${selection.year}-01-01`, endDate: range.endDate ?? `${selection.year}-03-31` };
+  }
+  const range = monthRangeSelection(selection.year, selection.month, selection.year, selection.month);
+  return { startDate: range.startDate ?? `${selection.year}-01-01`, endDate: range.endDate ?? `${selection.year}-01-31` };
+}
+
 export function monthRangeSelection(startYear: number, startMonth: number, endYear: number, endMonth: number): PersonalPeriodSelection {
   let fromYear = startYear;
   let fromMonth = startMonth;

@@ -160,8 +160,8 @@ describe("phase 9 ui v3 contract", () => {
     expect(bubble).toContain("<ReplyBlocks");
     expect(bubble).toContain("onLayoutExpand?");
     expect(bubble).toContain("live ? parseReplyBlocks(props.text)");
-    expect(bubble).toContain("height: 8");
-    expect(bubble).toContain("fontSize: 15.5");
+    expect(bubble).toContain("marginTop: 8");
+    expect(bubble).toContain("fontSize: 14.5");
     const home = source("src/ui/screens/AiHomeScreen.tsx");
     expect(home).toContain("awayFromTail.current = false");
     expect(home).toContain("requestAnimationFrame(() => requestAnimationFrame(() => stickRef.current()))");

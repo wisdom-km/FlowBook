@@ -1,23 +1,31 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { daysInMonth, monthRangeSelection, tryNormalizeCustomRange } from "@flowbook/core";
+import { daysInMonth, monthRangeSelection, quickRangeSelection, tryNormalizeCustomRange, type QuickRangePreset } from "@flowbook/core";
+import { RotateCcw, X } from "lucide-react-native";
+import { DateWheelColumn } from "./DateWheelColumn";
 import { FlowBottomSheet } from "./FlowBottomSheet";
-import { SegmentedControl } from "./SegmentedControl";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, typeRole } from "../tokens/tokens";
+import { BUTTON_MIN_HEIGHT, MIN_TOUCH_TARGET, tabularNums, typeRole } from "../tokens/tokens";
 
 type Pane = "month" | "day";
 type End = "start" | "end";
+type Part = "year" | "month" | "day";
 
 interface CustomRangeSheetProps {
   readonly visible: boolean;
   readonly startDate: string;
   readonly endDate: string;
-  readonly monthLabel?: string;
-  readonly dayLabel?: string;
+  readonly today?: string;
   readonly onClose: () => void;
   readonly onApply: (startDate: string, endDate: string) => void;
 }
+
+const PRESETS: readonly { readonly id: QuickRangePreset; readonly label: string }[] = [
+  { id: "1m", label: "近一月" },
+  { id: "3m", label: "近三月" },
+  { id: "6m", label: "近半年" },
+  { id: "1y", label: "近一年" },
+];
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");
@@ -28,7 +36,7 @@ function parts(value: string): { readonly year: number; readonly month: number; 
   const month = Number(value.slice(5, 7));
   const day = Number(value.slice(8, 10));
   return {
-    year: Number.isFinite(year) ? year : 2026,
+    year: Number.isFinite(year) && year > 0 ? year : 2026,
     month: month >= 1 && month <= 12 ? month : 1,
     day: day >= 1 ? day : 1,
   };
@@ -36,14 +44,12 @@ function parts(value: string): { readonly year: number; readonly month: number; 
 
 function iso(year: number, month: number, day: number): string {
   const last = daysInMonth(year, month);
-  const safe = Math.min(Math.max(day, 1), last);
-  return `${year}-${pad(month)}-${pad(safe)}`;
+  return `${year}-${pad(month)}-${pad(Math.min(Math.max(day, 1), last))}`;
 }
 
 function monthStamp(value: string, end: End): string {
   const item = parts(value);
-  const day = end === "start" ? 1 : daysInMonth(item.year, item.month);
-  return iso(item.year, item.month, day);
+  return iso(item.year, item.month, end === "start" ? 1 : daysInMonth(item.year, item.month));
 }
 
 function wholeMonths(startDate: string, endDate: string): boolean {
@@ -54,8 +60,8 @@ function wholeMonths(startDate: string, endDate: string): boolean {
 
 export function CustomRangeSheet(props: CustomRangeSheetProps) {
   const theme = useAppTheme();
-  const monthLabel = props.monthLabel ?? "按月区间";
-  const dayLabel = props.dayLabel ?? "精确日期";
+  const today = props.today ?? props.endDate;
+  const presetRanges = PRESETS.map((item) => ({ ...item, range: quickRangeSelection(today, item.id) }));
   const [pane, setPane] = useState<Pane>("month");
   const [focus, setFocus] = useState<End>("start");
   const [start, setStart] = useState(props.startDate);
@@ -71,8 +77,12 @@ export function CustomRangeSheet(props: CustomRangeSheetProps) {
     setInvalid(false);
     setPane(wholeMonths(props.startDate, props.endDate) ? "month" : "day");
   }, [props.visible, props.startDate, props.endDate]);
-  const focused = focus === "start" ? start : end;
-  const view = parts(focused);
+  const view = parts(focus === "start" ? start : end);
+  const baseYear = parts(today).year;
+  const years = Array.from({ length: 12 }, (_, index) => String(baseYear - 8 + index));
+  const months = Array.from({ length: 12 }, (_, index) => pad(index + 1));
+  const dayCount = daysInMonth(view.year, view.month);
+  const days = Array.from({ length: dayCount }, (_, index) => pad(index + 1));
   const assign = (which: End, next: string): void => {
     if (which === "start") {
       setStart(next);
@@ -80,20 +90,44 @@ export function CustomRangeSheet(props: CustomRangeSheetProps) {
     }
     setEnd(next);
   };
-  const shiftYear = (delta: number): void => {
-    assign(focus, pane === "month" ? monthStamp(iso(view.year + delta, view.month, view.day), focus) : iso(view.year + delta, view.month, view.day));
-  };
-  const shiftMonth = (delta: number): void => {
-    const index = view.year * 12 + (view.month - 1) + delta;
-    const monthIndex = ((index % 12) + 12) % 12;
-    assign(focus, iso(Math.floor(index / 12), monthIndex + 1, view.day));
-  };
   const choosePane = (next: Pane): void => {
     if (next === "month") {
       setStart((value) => monthStamp(value, "start"));
       setEnd((value) => monthStamp(value, "end"));
     }
     setPane(next);
+    setInvalid(false);
+  };
+  const spin = (part: Part, raw: string): void => {
+    const nextYear = part === "year" ? Number(raw) : view.year;
+    const nextMonth = part === "month" ? Number(raw) : view.month;
+    const nextDay = part === "day" ? Number(raw) : view.day;
+    assign(focus, pane === "month" ? monthStamp(iso(nextYear, nextMonth, 1), focus) : iso(nextYear, nextMonth, nextDay));
+    setInvalid(false);
+  };
+  const applyPreset = (preset: QuickRangePreset): void => {
+    const range = presetRanges.find((item) => item.id === preset)?.range;
+    if (range?.startDate === undefined || range.endDate === undefined) {
+      setInvalid(true);
+      return;
+    }
+    setStart(range.startDate);
+    setEnd(range.endDate);
+    setInvalid(false);
+  };
+  const reset = (): void => {
+    const anchor = parts(today);
+    if (pane === "month") {
+      const range = monthRangeSelection(anchor.year, anchor.month, anchor.year, anchor.month);
+      setStart(range.startDate ?? iso(anchor.year, anchor.month, 1));
+      setEnd(range.endDate ?? iso(anchor.year, anchor.month, daysInMonth(anchor.year, anchor.month)));
+    } else {
+      const day = iso(anchor.year, anchor.month, anchor.day);
+      setStart(day);
+      setEnd(day);
+    }
+    setFocus("start");
+    setInvalid(false);
   };
   const apply = (): void => {
     if (pane === "month") {
@@ -118,119 +152,106 @@ export function CustomRangeSheet(props: CustomRangeSheetProps) {
     props.onApply(range.startDate, range.endDate);
     props.onClose();
   };
-  const startKey = parts(start).year * 12 + parts(start).month;
-  const endKey = parts(end).year * 12 + parts(end).month;
-  const low = Math.min(startKey, endKey);
-  const high = Math.max(startKey, endKey);
-  const lowDate = start < end ? start : end;
-  const highDate = start < end ? end : start;
-  const slotTitle = pane === "month"
-    ? { start: "开始年月", end: "结束年月" }
-    : { start: "开始日期", end: "结束日期" };
-  const slotValue = (value: string): string => {
+  const slotText = (value: string): string => {
     const item = parts(value);
-    return pane === "month" ? `${item.year}年${item.month}月` : value;
+    return pane === "month" ? `${item.year}-${pad(item.month)}` : iso(item.year, item.month, item.day);
   };
+  const slot = (which: End) => {
+    const on = focus === which;
+    return (
+      <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setFocus(which)} style={[styles.slot, { borderBottomColor: on ? theme.primary : theme.border, borderBottomWidth: on ? 2 : 1 }]}>
+        <Text style={{ color: on ? theme.primary : theme.ink, fontVariant: tabularNums, fontWeight: on ? typeRole.emphasis : "400" }}>{slotText(which === "start" ? start : end)}</Text>
+      </Pressable>
+    );
+  };
+  const column = (label: string, values: readonly string[], value: string, part: Part) => (
+    <View key={label} style={styles.wheelCol}>
+      <Text style={[styles.wheelLabel, { color: theme.inkMuted }]}>{label}</Text>
+      <DateWheelColumn values={values} value={value} visible={props.visible} onSelect={(next) => spin(part, next)} />
+    </View>
+  );
   return (
     <FlowBottomSheet visible={props.visible} onClose={props.onClose}>
-      <ScrollView style={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-      <SegmentedControl
-        options={[{ id: "month" as const, label: monthLabel }, { id: "day" as const, label: dayLabel }]}
-        value={pane}
-        onChange={choosePane}
-        itemMinHeight={MIN_TOUCH_TARGET}
-      />
-      <View style={styles.slots}>
-        {(["start", "end"] as const).map((which) => {
-          const on = focus === which;
-          return (
-            <Pressable
-              key={which}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              onPress={() => setFocus(which)}
-              style={[styles.slot, { backgroundColor: on ? theme.wash : theme.canvas, borderColor: on ? theme.primary : theme.border }]}
-            >
-              <Text style={{ color: theme.inkMuted }}>{slotTitle[which]}</Text>
-              <Text style={{ color: theme.ink, fontWeight: typeRole.emphasis }}>{slotValue(which === "start" ? start : end)}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <View style={styles.step}>
-        <Pressable accessibilityRole="button" accessibilityLabel="上一年" onPress={() => shiftYear(-1)} style={styles.hit}>
-          <Text style={[styles.mark, { color: theme.primary }]}>‹</Text>
-        </Pressable>
-        <Text style={[styles.stepLabel, { color: theme.ink }]}>{`${view.year}年`}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="下一年" onPress={() => shiftYear(1)} style={styles.hit}>
-          <Text style={[styles.mark, { color: theme.primary }]}>›</Text>
-        </Pressable>
-      </View>
-      {pane === "day" ? (
-        <View style={styles.step}>
-          <Pressable accessibilityRole="button" accessibilityLabel="上一月" onPress={() => shiftMonth(-1)} style={styles.hit}>
-            <Text style={[styles.mark, { color: theme.primary }]}>‹</Text>
-          </Pressable>
-          <Text style={[styles.stepLabel, { color: theme.ink }]}>{`${view.month}月`}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="下一月" onPress={() => shiftMonth(1)} style={styles.hit}>
-            <Text style={[styles.mark, { color: theme.primary }]}>›</Text>
+      <ScrollView style={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+        <View style={styles.nav}>
+          <View style={styles.tabs}>
+            {(["month", "day"] as const).map((id) => {
+              const on = pane === id;
+              return (
+                <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => choosePane(id)} style={styles.tab}>
+                  <Text style={{ color: on ? theme.primary : theme.inkMuted, fontWeight: on ? typeRole.emphasis : "400" }}>{id === "month" ? "月份选择" : "自定义时间"}</Text>
+                  <View style={[styles.indicator, { backgroundColor: on ? theme.primary : "transparent" }]} />
+                </Pressable>
+              );
+            })}
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭" onPress={props.onClose} style={styles.iconHit}>
+            <X size={20} color={theme.inkMuted} />
           </Pressable>
         </View>
-      ) : null}
-      <View style={styles.grid}>
-        {pane === "month"
-          ? Array.from({ length: 12 }, (_, index) => index + 1).map((month) => {
-            const key = view.year * 12 + month;
-            const endpoint = key === startKey || key === endKey;
-            const inside = key > low && key < high;
-            return (
-              <Pressable
-                key={month}
-                accessibilityRole="button"
-                accessibilityLabel={`${view.year}年${month}月`}
-                onPress={() => assign(focus, monthStamp(iso(view.year, month, 1), focus))}
-                style={[styles.cell, { backgroundColor: endpoint ? theme.primary : inside ? theme.wash : "transparent" }]}
-              >
-                <Text style={{ color: endpoint ? theme.onPrimary : theme.ink }}>{`${month}月`}</Text>
-              </Pressable>
-            );
-          })
-          : Array.from({ length: daysInMonth(view.year, view.month) }, (_, index) => index + 1).map((day) => {
-            const date = iso(view.year, view.month, day);
-            const endpoint = date === start || date === end;
-            const inside = date > lowDate && date < highDate;
-            return (
-              <Pressable
-                key={day}
-                accessibilityRole="button"
-                accessibilityLabel={date}
-                onPress={() => assign(focus, date)}
-                style={[styles.cell, { backgroundColor: endpoint ? theme.primary : inside ? theme.wash : "transparent" }]}
-              >
-                <Text style={{ color: endpoint ? theme.onPrimary : theme.ink }}>{day}</Text>
-              </Pressable>
-            );
-          })}
-      </View>
-      {invalid ? <Text style={[styles.invalid, { color: theme.ink }]}>日期范围无效，请重新选择</Text> : null}
-      <Pressable accessibilityRole="button" onPress={apply} style={[styles.apply, { backgroundColor: theme.primary }]}>
-        <Text style={{ color: theme.onPrimary, fontWeight: typeRole.emphasis }}>应用该区间</Text>
-      </Pressable>
+        <View style={[styles.hairline, { backgroundColor: theme.border }]} />
+        {pane === "day" ? (
+          <View style={styles.quick}>
+            <Text style={[styles.quickTitle, { color: theme.inkMuted }]}>快捷区间</Text>
+            <View style={styles.chips}>
+              {presetRanges.map((item) => {
+                const on = item.range.startDate === start && item.range.endDate === end;
+                return (
+                  <Pressable key={item.id} accessibilityRole="button" hitSlop={{ top: 4, bottom: 4 }} onPress={() => applyPreset(item.id)} style={[styles.chip, { backgroundColor: on ? theme.wash : theme.canvas, borderColor: on ? theme.primary : theme.border }]}>
+                    <Text style={{ color: on ? theme.primary : theme.ink, fontWeight: on ? typeRole.emphasis : "400" }}>{item.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+        <View style={styles.titleRow}>
+          <Text style={{ color: theme.ink, fontWeight: typeRole.emphasis }}>{pane === "month" ? "月份区间" : "自定义"}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="重置" onPress={reset} style={styles.iconHit}>
+            <RotateCcw size={17} color={theme.inkMuted} />
+          </Pressable>
+        </View>
+        <View style={styles.slots}>
+          {slot("start")}
+          <Text style={[styles.until, { color: theme.inkMuted }]}>至</Text>
+          {slot("end")}
+        </View>
+        <Text style={[styles.hint, { color: theme.inkMuted }]}>支持跨月与跨年查询，点上方时间切换起止日期</Text>
+        <View style={styles.wheels}>
+          {column("年", years, String(view.year), "year")}
+          {column("月", months, pad(view.month), "month")}
+          {pane === "day" ? column("日", days, pad(Math.min(view.day, dayCount)), "day") : null}
+        </View>
+        {invalid ? <Text style={[styles.invalid, { color: theme.ink }]}>日期范围无效，请重新选择</Text> : null}
+        <Pressable accessibilityRole="button" onPress={apply} style={[styles.apply, { backgroundColor: theme.primary }]}>
+          <Text style={[styles.applyText, { color: theme.onPrimary }]}>确定</Text>
+        </Pressable>
       </ScrollView>
     </FlowBottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { maxHeight: 520 },
-  slots: { flexDirection: "row", gap: 8, marginTop: 12 },
-  slot: { borderRadius: 12, borderWidth: 1, flex: 1, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
-  step: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
-  hit: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
-  mark: { fontSize: 22, fontWeight: "700" },
-  stepLabel: { fontSize: 16, fontWeight: "700" },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
-  cell: { alignItems: "center", borderRadius: 10, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
+  body: { maxHeight: 560 },
+  nav: { alignItems: "center", flexDirection: "row" },
+  tabs: { flex: 1, flexDirection: "row", gap: 8 },
+  tab: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 4 },
+  indicator: { borderRadius: 2, height: 2.5, marginTop: 4, width: 28 },
+  iconHit: { alignItems: "center", height: MIN_TOUCH_TARGET, justifyContent: "center", width: MIN_TOUCH_TARGET },
+  hairline: { height: StyleSheet.hairlineWidth },
+  quick: { marginTop: 10 },
+  quickTitle: { fontSize: 13 },
+  chips: { flexDirection: "row", gap: 8, marginTop: 8 },
+  chip: { alignItems: "center", borderRadius: 8, borderWidth: 1, flex: 1, justifyContent: "center", minHeight: 36 },
+  titleRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  slots: { alignItems: "center", flexDirection: "row", gap: 8 },
+  slot: { alignItems: "center", flex: 1, justifyContent: "center", minHeight: MIN_TOUCH_TARGET },
+  until: { fontSize: 13 },
+  hint: { fontSize: 12, marginTop: 8, textAlign: "center" },
+  wheels: { flexDirection: "row", marginTop: 4 },
+  wheelCol: { flex: 1 },
+  wheelLabel: { fontSize: 12, textAlign: "center" },
   invalid: { marginTop: 8 },
-  apply: { alignItems: "center", borderRadius: 14, marginTop: 16, minHeight: MIN_TOUCH_TARGET, justifyContent: "center" },
+  apply: { alignItems: "center", borderRadius: 14, justifyContent: "center", marginTop: 12, minHeight: BUTTON_MIN_HEIGHT },
+  applyText: { fontWeight: typeRole.emphasis },
 });
