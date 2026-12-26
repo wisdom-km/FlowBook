@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide-react-native";
 import type { AppController } from "../../composition/appController";
 import { FlowBottomSheet } from "../components/FlowBottomSheet";
 import { PrimaryButton } from "../components/FlowButtons";
+import { ScreenTopBar } from "../components/ScreenTopBar";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
 import { MoneyText } from "../components/MoneyText";
 import { ScreenNotice } from "../components/ScreenNotice";
@@ -41,13 +42,17 @@ export function FinanceHubCompanyScreen(props: FinanceHubCompanyScreenProps) {
   const hidden = props.controller.privacyHidden();
   return (
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.head}>
-          <Text style={[styles.title, { color: theme.ink }]}>账务 · 公司</Text>
-          <View style={[styles.gold, { backgroundColor: calendarPaint.companyGoldBg }]}>
-            <Text style={{ color: calendarPaint.companyGoldInk, fontWeight: typeRole.emphasis }}>公司</Text>
+      <ScreenTopBar
+        title={(
+          <View style={styles.head}>
+            <Text style={[styles.title, { color: theme.ink }]}>账务</Text>
+            <View style={[styles.gold, { backgroundColor: calendarPaint.companyGoldBg }]}>
+              <Text style={{ color: calendarPaint.companyGoldInk, fontWeight: typeRole.emphasis }}>公司</Text>
+            </View>
           </View>
-        </View>
+        )}
+      />
+      <ScrollView contentContainerStyle={styles.content}>
         <GroupedCard>
           <View style={styles.cardHead}>
             <Text style={[styles.name, { color: theme.ink }]}>本月收支概览</Text>
@@ -136,7 +141,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { padding: 12, gap: 12 },
   head: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "center" },
-  title: { fontSize: 22, fontWeight: typeRole.emphasis },
+  title: { fontSize: 20, fontWeight: "700" },
   cardHead: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingTop: 12 },
   gold: { borderRadius: 999, justifyContent: "center", paddingHorizontal: 8, paddingVertical: 2 },
   columns: { flexDirection: "row" },

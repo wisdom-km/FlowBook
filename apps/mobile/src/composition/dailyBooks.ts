@@ -1,4 +1,4 @@
-import { minorScale, type Workspace } from "@flowbook/core";
+import { minorScale, type PersonalPeriodSelection, type Workspace } from "@flowbook/core";
 import type { ScreenFailure } from "../ui/model/core5Models";
 import type { EntryFormInput, RatePreviewInput, StreamFilter } from "../ui/model/dailyModels";
 import { calibrateAccount, readAccountDetail, toggleNetWorth } from "./accountOps";
@@ -104,13 +104,13 @@ export function bindDaily(
         const requestId = deps.requestId();
         return flag(voidPosted(envFor(requestId), workspace.id, entryId), requestId, "已红字冲销");
       },
-      personalHub() {
+      personalHub(selection?: PersonalPeriodSelection) {
         const workspace = book();
         const requestId = deps.requestId();
         if (workspace === null) {
           return { ok: false as const, requestId, message: "还没有账本。" };
         }
-        return readPersonalHub(envFor(requestId), workspace);
+        return readPersonalHub(envFor(requestId), workspace, selection);
       },
       companyHub() {
         const workspace = book();

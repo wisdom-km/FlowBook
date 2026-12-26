@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Sparkles } from "lucide-react-native";
-import type { FormatBlock } from "@flowbook/core";
+import { parseReplyBlocks, type FormatBlock } from "@flowbook/core";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole, type WorkspaceKind } from "../tokens/tokens";
 
@@ -24,18 +24,17 @@ interface AiBubbleProps {
   readonly cards: readonly DraftChip[];
   readonly hiddenCount: number;
   readonly onPressCard: (id: string) => void;
+  readonly onLayoutExpand?: () => void;
 }
 
-function RichLine(props: { readonly text: string; readonly bold?: boolean }) {
+function RichLine(props: { readonly text: string; readonly heading?: boolean; readonly inRow?: boolean; readonly callout?: boolean }) {
   const theme = useAppTheme();
   const parts = props.text.split("**");
   return (
-    <Text style={[styles.body, { color: theme.ink }, props.bold ? styles.bold : null]}>
+    <Text style={[props.heading ? styles.heading : styles.body, { color: theme.ink }, props.inRow ? styles.flexFill : null, props.callout ? styles.calloutText : null]}>
       {parts.map((part, index) =>
         index % 2 === 1 ? (
-          <Text key={`${index}-${part}`} style={styles.bold}>
-            {part}
-          </Text>
+          <Text key={`${index}-${part}`} style={styles.bold}>{part}</Text>
         ) : (
           <Text key={`${index}-${part}`}>{part}</Text>
         ),
@@ -44,43 +43,45 @@ function RichLine(props: { readonly text: string; readonly bold?: boolean }) {
   );
 }
 
+function ListBlock(props: { readonly block: Extract<FormatBlock, { kind: "ul" | "ol" }> }) {
+  const theme = useAppTheme();
+  const rows = props.block.kind === "ul"
+    ? props.block.items.map((text) => ({ marker: "•", text }))
+    : props.block.items.map((item) => ({ marker: `${item.number}.`, text: item.text }));
+  return (
+    <View style={styles.list}>
+      {rows.map((row, step) => (
+        <View key={`${props.block.kind}-${step}`} style={styles.item}>
+          <Text style={[styles.marker, { color: theme.primary }]}>{row.marker}</Text>
+          <RichLine text={row.text} inRow />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function ReplyBlocks(props: { readonly blocks: readonly FormatBlock[] }) {
   const theme = useAppTheme();
   return (
     <View style={styles.blocks}>
       {props.blocks.map((block, index) => {
+        if (block.kind === "spacer") {
+          return <View key={`s-${index}`} style={styles.spacer} />;
+        }
         if (block.kind === "paragraph") {
           return <RichLine key={`p-${index}`} text={block.text} />;
         }
         if (block.kind === "heading") {
-          return (
-            <Text key={`h-${index}`} style={[styles.heading, { color: theme.ink }]}>
-              {block.text}
-            </Text>
-          );
+          return <RichLine key={`h-${index}`} text={block.text} heading />;
         }
-        if (block.kind === "ul") {
-          return (
-            <View key={`u-${index}`}>
-              {block.items.map((item, step) => (
-                <RichLine key={`${index}-${step}`} text={`· ${item}`} />
-              ))}
-            </View>
-          );
-        }
-        if (block.kind === "ol") {
-          return (
-            <View key={`o-${index}`}>
-              {block.items.map((item, step) => (
-                <RichLine key={`${index}-${step}`} text={`${step + 1}. ${item}`} />
-              ))}
-            </View>
-          );
+        if (block.kind === "ul" || block.kind === "ol") {
+          return <ListBlock key={`${block.kind}-${index}`} block={block} />;
         }
         if (block.kind === "callout") {
           return (
-            <View key={`c-${index}`} style={styles.callout}>
-              <Text style={styles.calloutText}>{block.text}</Text>
+            <View key={`c-${index}`} style={[styles.callout, { backgroundColor: theme.wash }]}>
+              <View style={[styles.calloutBar, { backgroundColor: theme.primary }]} />
+              <RichLine text={block.text} inRow callout />
             </View>
           );
         }
@@ -100,19 +101,28 @@ function thoughtLabel(live: boolean, seconds: number): string {
 export function AiBubble(props: AiBubbleProps) {
   const [openThinking, setOpenThinking] = useState(props.defaultThinkingOpen === true);
   const [openCards, setOpenCards] = useState(false);
+  const skipExpand = useRef(true);
   const theme = useAppTheme();
+  useEffect(() => {
+    if (skipExpand.current) {
+      skipExpand.current = false;
+      return;
+    }
+    props.onLayoutExpand?.();
+  }, [openThinking, openCards]);
   const user = props.role === "user";
   const thinking = props.thinking ?? "";
   const live = props.live === true;
   const seconds = props.thoughtSeconds ?? 0;
   const hasThinking = thinking.trim().length > 0;
-  const hasBody = props.blocks.length > 0 || props.text.trim().length > 0;
+  const blocks = user ? [] : live ? parseReplyBlocks(props.text) : props.blocks;
+  const hasBody = blocks.length > 0 || props.text.trim().length > 0;
   const visible = openCards ? props.cards : props.cards.slice(0, props.hiddenCount > 0 ? 4 : props.cards.length);
-  const body = user || props.blocks.length === 0 ? (
+  const body = user ? (
     props.text.trim().length > 0 ? <Text style={[styles.body, { color: theme.ink }]}>{props.text}</Text> : null
-  ) : (
-    <ReplyBlocks blocks={props.blocks} />
-  );
+  ) : blocks.length > 0 ? (
+    <ReplyBlocks blocks={blocks} />
+  ) : null;
   const extras = (
     <>
       {props.alert !== null ? (
@@ -151,7 +161,12 @@ export function AiBubble(props: AiBubbleProps) {
           </View>
         ) : null}
         {hasThinking ? (
-          <Pressable accessibilityRole="button" hitSlop={{ top: 8, bottom: 8 }} onPress={() => setOpenThinking((value) => !value)} style={[styles.capsule, { backgroundColor: theme.surfaceSubtle }]}>
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={{ top: 8, bottom: 8 }}
+            onPress={() => setOpenThinking((value) => !value)}
+            style={[styles.capsule, { backgroundColor: theme.surfaceSubtle }]}
+          >
             <Text style={[styles.capsuleText, { color: theme.inkMuted, fontVariant: tabularNums }]}>{`${thoughtLabel(live, seconds)}${openThinking ? " ▾" : " ▸"}`}</Text>
           </Pressable>
         ) : null}
@@ -183,23 +198,24 @@ const styles = StyleSheet.create({
   head: { alignItems: "center", flexDirection: "row", gap: 6 },
   badge: { alignItems: "center", borderRadius: 10, height: 20, justifyContent: "center", width: 20 },
   headText: { fontSize: 12, fontWeight: typeRole.emphasis },
-  assistantBubble: {
-    borderRadius: 16,
-    borderWidth: 0.8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
+  assistantBubble: { borderRadius: 16, borderWidth: 0.8, paddingHorizontal: 14, paddingVertical: 10 },
   capsule: { alignSelf: "flex-start", borderRadius: 10, paddingHorizontal: 9, paddingVertical: 4 },
   capsuleText: { fontSize: 12, fontWeight: typeRole.emphasis },
   thoughtPane: { borderLeftWidth: 2, marginTop: 6, maxHeight: 160, paddingLeft: 10 },
   thought: { fontSize: 12.5, lineHeight: 19 },
   rule: { height: 0.5, marginVertical: 8 },
-  blocks: { gap: 6 },
-  body: {},
+  blocks: { gap: 4 },
+  body: { fontSize: 15, lineHeight: 22 },
   bold: { fontWeight: typeRole.emphasis },
-  heading: { fontWeight: typeRole.emphasis },
-  callout: { backgroundColor: color.warningWash, borderRadius: radius.thumb, padding: 8 },
-  calloutText: { color: color.warning, fontWeight: typeRole.emphasis },
+  heading: { fontSize: 15.5, fontWeight: "700", lineHeight: 22 },
+  spacer: { height: 8 },
+  list: { gap: 2 },
+  item: { alignItems: "flex-start", flexDirection: "row" },
+  marker: { fontSize: 15, fontWeight: "700", lineHeight: 22, marginRight: 7 },
+  callout: { alignItems: "stretch", borderRadius: 8, flexDirection: "row", overflow: "hidden" },
+  calloutBar: { width: 3 },
+  flexFill: { flex: 1 },
+  calloutText: { paddingHorizontal: 10, paddingVertical: 7 },
   divider: { height: 1 },
   alert: { backgroundColor: color.warningWash, borderRadius: radius.thumb, marginTop: 8, padding: 8 },
   alertText: { color: color.warning, fontWeight: typeRole.emphasis },

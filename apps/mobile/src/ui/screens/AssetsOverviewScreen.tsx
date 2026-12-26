@@ -6,8 +6,10 @@ import type { AppController } from "../../composition/appController";
 import { BankBadge } from "../components/BankBadge";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
 import { MoneyText } from "../components/MoneyText";
+import { ScreenTopBar } from "../components/ScreenTopBar";
 import { SegmentedControl } from "../components/SegmentedControl";
 import type { AssetGroupModel, AssetsScreenModel, ScreenFailure } from "../model/core5Models";
+import { currencyMarkOf } from "../tokens/currencyPalette";
 import { formatDisplayMoney, formatNumberOnly } from "../tokens/moneyFormat";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { ICON_STROKE, MIN_TOUCH_TARGET, color, tabularNums, typeRole } from "../tokens/tokens";
@@ -20,20 +22,6 @@ interface AssetsOverviewScreenProps {
   readonly onOpenLending: () => void;
   readonly onOpenAdd: () => void;
   readonly onOpenAddValuation: () => void;
-}
-
-const CURRENCY_MARK: Readonly<Record<string, string>> = {
-  CNY: "¥",
-  HKD: "H",
-  USD: "$",
-  EUR: "€",
-  GBP: "£",
-  SGD: "S",
-  JPY: "¥",
-};
-
-function currencyMark(code: string): string {
-  return CURRENCY_MARK[code] ?? code.slice(0, 1);
 }
 
 function accountHint(cardLast4: string | null, currency: string, base: string): string | null {
@@ -65,14 +53,16 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
   const model = props.model;
   const hidden = props.controller.privacyHidden();
   return (
-    <ScrollView style={[styles.screen, { backgroundColor: theme.canvas }]} contentContainerStyle={styles.content}>
-      <View style={styles.toolbar}>
-        <View style={styles.iconHit} />
-        <Text style={[styles.title, { color: theme.ink }]}>资产</Text>
+    <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
+    <ScreenTopBar
+      title="资产"
+      right={(
         <Pressable accessibilityRole="button" accessibilityLabel="添加账户" onPress={props.onOpenAdd} style={styles.iconHit}>
           <Plus color={theme.ink} size={22} strokeWidth={ICON_STROKE} />
         </Pressable>
-      </View>
+      )}
+    />
+    <ScrollView contentContainerStyle={styles.content}>
       <GroupedCard>
         <View style={styles.hero}>
           <View style={styles.heroLabel}>
@@ -90,34 +80,20 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
             />
           </View>
           {model.fxNote.length > 0 ? <Text style={[styles.fx, { color: theme.inkMuted }]}>{model.fxNote}</Text> : null}
-          {split ? (
-            <View style={styles.splitList}>
-              {model.currencyTotals.map((row) => (
-                <View key={row.currency} style={styles.splitRow}>
-                  <View style={styles.currencyMark}>
-                    <View style={[styles.mark, { backgroundColor: theme.wash }]}><Text style={{ color: theme.ink, fontSize: 10 }}>{currencyMark(row.currency)}</Text></View>
-                    <Text style={{ color: theme.ink }}>{row.currency}</Text>
-                  </View>
-                  <View style={styles.amountCol}>
-                    <MoneyText amountMinor={row.nativeMinor} currency={row.currency} hidden={hidden} showCurrency={false} align="right" size="section" />
-                    {row.currency !== model.currency ? <Text style={[styles.approx, { color: theme.inkSubtle }]}>{`≈ ${formatDisplayMoney(row.baseEquivalentMinor, model.currency, hidden, "neutral")}`}</Text> : null}
-                  </View>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-              {model.currencyTotals.map((row) => (
-                <View key={row.currency} style={[styles.fxCard, { backgroundColor: theme.surfaceSubtle }]}>
-                  <View style={styles.currencyMark}>
-                    <View style={[styles.mark, { backgroundColor: theme.wash }]}><Text style={{ color: theme.ink, fontSize: 10 }}>{currencyMark(row.currency)}</Text></View>
-                    <Text style={{ color: theme.inkMuted }}>{row.currency}</Text>
-                  </View>
-                  <MoneyText amountMinor={row.nativeMinor} currency={row.currency} hidden={hidden} showCurrency={false} align="center" size="section" />
-                </View>
-              ))}
-            </ScrollView>
-          )}
+          <View style={styles.currencyList}>
+            {model.currencyTotals.map((row) => (
+              <CurrencyLine
+                key={row.currency}
+                currency={row.currency}
+                nativeMinor={row.nativeMinor}
+                baseEquivalentMinor={row.baseEquivalentMinor}
+                base={model.currency}
+                hidden={hidden}
+                split={split}
+                percent={row.percent}
+              />
+            ))}
+          </View>
           <View style={[styles.hairline, { backgroundColor: theme.border }]} />
           <View style={styles.grid}>
             <Metric label="总资产" amountMinor={model.assetMinor} currency={model.currency} hidden={hidden} />
@@ -148,6 +124,41 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
         />
       ))}
     </ScrollView>
+    </View>
+  );
+}
+
+function CurrencyLine(props: {
+  readonly currency: CurrencyCode;
+  readonly nativeMinor: number;
+  readonly baseEquivalentMinor: number;
+  readonly base: CurrencyCode;
+  readonly hidden: boolean;
+  readonly split: boolean;
+  readonly percent: number;
+}) {
+  const theme = useAppTheme();
+  const mark = currencyMarkOf(props.currency);
+  const native = formatNumberOnly(props.nativeMinor, props.currency, props.hidden);
+  const equated = formatNumberOnly(props.baseEquivalentMinor, props.base, props.hidden);
+  const share = props.hidden ? "**%" : `${props.percent}%`;
+  const primary = props.split ? native : props.currency === props.base ? equated : `≈ ${equated}`;
+  const secondary = props.split
+    ? props.currency === props.base ? `占比 ${share}` : `≈ ${equated} ${props.base}`
+    : `原币 ${native} · 占比 ${share}`;
+  return (
+    <View style={[styles.currencyCard, { backgroundColor: theme.surfaceSubtle }]}>
+      <View style={styles.currencyMark}>
+        <View style={[styles.badge, { backgroundColor: mark.bg }]}>
+          <Text style={{ color: mark.ink, fontSize: mark.glyph.length > 1 ? 10 : 13, fontWeight: "700" }}>{mark.glyph}</Text>
+        </View>
+        <Text style={[styles.codeName, { color: theme.ink }]}>{`${props.currency} ${mark.zh}`}</Text>
+      </View>
+      <View style={styles.amountCol}>
+        <Text style={[styles.primaryAmount, { color: theme.ink }]}>{primary}</Text>
+        <Text style={[styles.approx, { color: theme.inkMuted }]}>{secondary}</Text>
+      </View>
+    </View>
   );
 }
 
@@ -225,19 +236,26 @@ function GroupSection(props: {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { padding: 12, gap: 12 },
-  toolbar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   title: { fontSize: 20, fontWeight: typeRole.emphasis },
   iconHit: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
   hero: { paddingBottom: 8, paddingTop: 14 },
   heroLabel: { alignItems: "center", flexDirection: "row", gap: 6, justifyContent: "center" },
   segment: { alignSelf: "center", marginTop: 10, width: 210 },
   fx: { fontSize: 12, fontVariant: tabularNums, marginTop: 8, textAlign: "center" },
-  chips: { flexGrow: 1, gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
-  fxCard: { alignItems: "center", borderRadius: 12, flex: 1, gap: 4, minWidth: 104, padding: 10 },
-  splitList: { gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
-  splitRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
-  currencyMark: { alignItems: "center", flexDirection: "row", gap: 8 },
-  mark: { alignItems: "center", borderRadius: 10, height: 20, justifyContent: "center", width: 20 },
+  currencyList: { gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
+  currencyCard: {
+    alignItems: "center",
+    borderRadius: 14,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    minHeight: 58,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  currencyMark: { alignItems: "center", flex: 1, flexDirection: "row", gap: 8 },
+  badge: { alignItems: "center", borderRadius: 14, height: 28, justifyContent: "center", width: 28 },
+  codeName: { flex: 1, fontWeight: "700" },
+  primaryAmount: { fontVariant: tabularNums, fontWeight: "700", textAlign: "right" },
   hairline: { height: 1, marginHorizontal: 12, marginTop: 4 },
   grid: { flexDirection: "row" },
   metric: { flex: 1, alignItems: "center", paddingHorizontal: 12, paddingVertical: 10, gap: 4 },

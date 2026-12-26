@@ -214,11 +214,11 @@ describe("phase 7 fidelity", () => {
     expect(assets).not.toContain("function accountHint(tail");
     expect(assets).toContain("formatNumberOnly(props.group.totalMinor");
     expect(assets).toContain("fontVariant: tabularNums");
-    expect(assets).toContain('CNY: "¥"');
+    expect(source("src/ui/tokens/currencyPalette.ts")).toContain('CNY: { bg: "#C93B2B", ink: "#FFFFFF", glyph: "¥", zh: "人民币" }');
     expect(assets).toContain("hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}");
     expect(assets).toContain("iconHit");
     expect(dock).not.toContain("Keyboard.addListener");
-    expect(dock).toContain("size={24}");
+    expect(dock).toContain("size={20}");
     expect(dock).toContain("height: insets.bottom");
     expect(dock).toContain("backgroundColor: theme.dock");
     expect(activity).toContain("WindowCompat.setDecorFitsSystemWindows(window, false)");
