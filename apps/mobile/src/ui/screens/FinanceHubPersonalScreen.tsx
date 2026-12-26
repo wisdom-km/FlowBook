@@ -58,6 +58,7 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
     }
     setSelection(selectionFor(model.today, mode));
   };
+  const periodLabel = <Text numberOfLines={1} style={[styles.periodTitle, { color: theme.ink }]}>{model.periodTitle}</Text>;
   return (
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <ScreenTopBar title="账务" />
@@ -71,10 +72,16 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
           </Pressable>
         )}
         <View style={styles.periodMid}>
-          <Pressable accessibilityRole="button" accessibilityLabel="修改区间" hitSlop={{ top: 4, bottom: 4 }} onPress={() => setPicking(true)} style={[styles.periodCapsule, { backgroundColor: theme.wash }]}>
-            <Text numberOfLines={1} style={[styles.periodTitle, { color: theme.ink }]}>{model.periodTitle}</Text>
-            <ChevronDown size={15} color={theme.inkMuted} strokeWidth={ICON_STROKE} />
-          </Pressable>
+          {current.mode === "quarter" ? (
+            <View style={[styles.periodCapsule, { backgroundColor: theme.wash }]}>
+              {periodLabel}
+            </View>
+          ) : (
+            <Pressable accessibilityRole="button" accessibilityLabel="修改区间" hitSlop={{ top: 4, bottom: 4 }} onPress={() => setPicking(true)} style={[styles.periodCapsule, { backgroundColor: theme.wash }]}>
+              {periodLabel}
+              <ChevronDown size={15} color={theme.inkMuted} strokeWidth={ICON_STROKE} />
+            </Pressable>
+          )}
         </View>
         {current.mode === "custom_range" ? <View style={styles.arrowSlot} /> : (
           <Pressable accessibilityRole="button" accessibilityLabel="下一期间" onPress={() => setSelection(shiftPersonalPeriod(current, 1))} style={styles.arrowSlot}>
