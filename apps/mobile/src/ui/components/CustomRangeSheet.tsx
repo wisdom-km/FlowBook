@@ -5,7 +5,7 @@ import { RotateCcw, X } from "lucide-react-native";
 import { DateWheelColumn } from "./DateWheelColumn";
 import { FlowBottomSheet } from "./FlowBottomSheet";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, tabularNums } from "../tokens/tokens";
+import { BUTTON_MIN_HEIGHT, MIN_TOUCH_TARGET, tabularNums, typeRole } from "../tokens/tokens";
 
 type Pane = "month" | "day";
 type End = "start" | "end";
@@ -61,6 +61,7 @@ function wholeMonths(startDate: string, endDate: string): boolean {
 export function CustomRangeSheet(props: CustomRangeSheetProps) {
   const theme = useAppTheme();
   const today = props.today ?? props.endDate;
+  const presetRanges = PRESETS.map((item) => ({ ...item, range: quickRangeSelection(today, item.id) }));
   const [pane, setPane] = useState<Pane>("month");
   const [focus, setFocus] = useState<End>("start");
   const [start, setStart] = useState(props.startDate);
@@ -105,8 +106,8 @@ export function CustomRangeSheet(props: CustomRangeSheetProps) {
     setInvalid(false);
   };
   const applyPreset = (preset: QuickRangePreset): void => {
-    const range = quickRangeSelection(today, preset);
-    if (range.startDate === undefined || range.endDate === undefined) {
+    const range = presetRanges.find((item) => item.id === preset)?.range;
+    if (range?.startDate === undefined || range.endDate === undefined) {
       setInvalid(true);
       return;
     }
@@ -155,6 +156,14 @@ export function CustomRangeSheet(props: CustomRangeSheetProps) {
     const item = parts(value);
     return pane === "month" ? `${item.year}-${pad(item.month)}` : iso(item.year, item.month, item.day);
   };
+  const slot = (which: End) => {
+    const on = focus === which;
+    return (
+      <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setFocus(which)} style={[styles.slot, { borderBottomColor: on ? theme.primary : theme.border, borderBottomWidth: on ? 2 : 1 }]}>
+        <Text style={{ color: on ? theme.primary : theme.ink, fontVariant: tabularNums, fontWeight: on ? typeRole.emphasis : "400" }}>{slotText(which === "start" ? start : end)}</Text>
+      </Pressable>
+    );
+  };
   const column = (label: string, values: readonly string[], value: string, part: Part) => (
     <View key={label} style={styles.wheelCol}>
       <Text style={[styles.wheelLabel, { color: theme.inkMuted }]}>{label}</Text>
@@ -170,7 +179,7 @@ export function CustomRangeSheet(props: CustomRangeSheetProps) {
               const on = pane === id;
               return (
                 <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => choosePane(id)} style={styles.tab}>
-                  <Text style={{ color: on ? theme.primary : theme.inkMuted, fontWeight: on ? "700" : "400" }}>{id === "month" ? "月份选择" : "自定义时间"}</Text>
+                  <Text style={{ color: on ? theme.primary : theme.inkMuted, fontWeight: on ? typeRole.emphasis : "400" }}>{id === "month" ? "月份选择" : "自定义时间"}</Text>
                   <View style={[styles.indicator, { backgroundColor: on ? theme.primary : "transparent" }]} />
                 </Pressable>
               );
@@ -185,12 +194,11 @@ export function CustomRangeSheet(props: CustomRangeSheetProps) {
           <View style={styles.quick}>
             <Text style={[styles.quickTitle, { color: theme.inkMuted }]}>快捷区间</Text>
             <View style={styles.chips}>
-              {PRESETS.map((item) => {
-                const range = quickRangeSelection(today, item.id);
-                const on = range.startDate === start && range.endDate === end;
+              {presetRanges.map((item) => {
+                const on = item.range.startDate === start && item.range.endDate === end;
                 return (
                   <Pressable key={item.id} accessibilityRole="button" hitSlop={{ top: 4, bottom: 4 }} onPress={() => applyPreset(item.id)} style={[styles.chip, { backgroundColor: on ? theme.wash : theme.canvas, borderColor: on ? theme.primary : theme.border }]}>
-                    <Text style={{ color: on ? theme.primary : theme.ink, fontWeight: on ? "700" : "400" }}>{item.label}</Text>
+                    <Text style={{ color: on ? theme.primary : theme.ink, fontWeight: on ? typeRole.emphasis : "400" }}>{item.label}</Text>
                   </Pressable>
                 );
               })}
@@ -198,23 +206,15 @@ export function CustomRangeSheet(props: CustomRangeSheetProps) {
           </View>
         ) : null}
         <View style={styles.titleRow}>
-          <Text style={{ color: theme.ink, fontWeight: "700" }}>{pane === "month" ? "月份区间" : "自定义"}</Text>
+          <Text style={{ color: theme.ink, fontWeight: typeRole.emphasis }}>{pane === "month" ? "月份区间" : "自定义"}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="重置" onPress={reset} style={styles.iconHit}>
             <RotateCcw size={17} color={theme.inkMuted} />
           </Pressable>
         </View>
         <View style={styles.slots}>
-          {(["start", "至", "end"] as const).map((which) => {
-            if (which === "至") {
-              return <Text key="until" style={[styles.until, { color: theme.inkMuted }]}>至</Text>;
-            }
-            const on = focus === which;
-            return (
-              <Pressable key={which} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setFocus(which)} style={[styles.slot, { borderBottomColor: on ? theme.primary : theme.border, borderBottomWidth: on ? 2 : 1 }]}>
-                <Text style={{ color: on ? theme.primary : theme.ink, fontVariant: tabularNums, fontWeight: on ? "700" : "400" }}>{slotText(which === "start" ? start : end)}</Text>
-              </Pressable>
-            );
-          })}
+          {slot("start")}
+          <Text style={[styles.until, { color: theme.inkMuted }]}>至</Text>
+          {slot("end")}
         </View>
         <Text style={[styles.hint, { color: theme.inkMuted }]}>支持跨月与跨年查询，点上方时间切换起止日期</Text>
         <View style={styles.wheels}>
@@ -252,6 +252,6 @@ const styles = StyleSheet.create({
   wheelCol: { flex: 1 },
   wheelLabel: { fontSize: 12, textAlign: "center" },
   invalid: { marginTop: 8 },
-  apply: { alignItems: "center", borderRadius: 14, justifyContent: "center", marginTop: 12, minHeight: 48 },
-  applyText: { fontWeight: "700" },
+  apply: { alignItems: "center", borderRadius: 14, justifyContent: "center", marginTop: 12, minHeight: BUTTON_MIN_HEIGHT },
+  applyText: { fontWeight: typeRole.emphasis },
 });

@@ -117,6 +117,23 @@ export function quickRangeSelection(today: string, preset: QuickRangePreset): Pe
   };
 }
 
+export function periodDateRange(selection: PersonalPeriodSelection): { readonly startDate: string; readonly endDate: string } {
+  if (selection.startDate !== undefined && selection.endDate !== undefined) {
+    return { startDate: selection.startDate, endDate: selection.endDate };
+  }
+  if (selection.mode === "year") {
+    const range = monthRangeSelection(selection.year, 1, selection.year, 12);
+    return { startDate: range.startDate ?? `${selection.year}-01-01`, endDate: range.endDate ?? `${selection.year}-12-31` };
+  }
+  if (selection.mode === "quarter") {
+    const startMonth = (selection.quarter - 1) * 3 + 1;
+    const range = monthRangeSelection(selection.year, startMonth, selection.year, startMonth + 2);
+    return { startDate: range.startDate ?? `${selection.year}-01-01`, endDate: range.endDate ?? `${selection.year}-03-31` };
+  }
+  const range = monthRangeSelection(selection.year, selection.month, selection.year, selection.month);
+  return { startDate: range.startDate ?? `${selection.year}-01-01`, endDate: range.endDate ?? `${selection.year}-01-31` };
+}
+
 export function monthRangeSelection(startYear: number, startMonth: number, endYear: number, endMonth: number): PersonalPeriodSelection {
   let fromYear = startYear;
   let fromMonth = startMonth;

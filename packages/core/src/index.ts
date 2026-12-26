@@ -170,6 +170,7 @@ export {
   daysInMonth,
   monthRangeSelection,
   normalizeCustomRange,
+  periodDateRange,
   quickRangeSelection,
   tryNormalizeCustomRange,
   personalPeriodShortTitle,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { quickRangeSelection } from "../src/index";
+import { periodDateRange, quickRangeSelection, type PersonalPeriodSelection } from "../src/index";
 
 describe("phase 12 quick ranges", () => {
   it("walks back whole months, crosses years, and clamps short months", () => {
@@ -39,5 +39,23 @@ describe("phase 12 quick ranges", () => {
       endDate: "2024-03-31",
     });
     expect(quickRangeSelection("not-a-date", "1m")).toEqual(quickRangeSelection("2026-01-01", "1m"));
+  });
+
+  it("maps a month, a quarter, a year, and a custom range onto dates", () => {
+    const base = (mode: PersonalPeriodSelection["mode"], month: number, quarter: number): PersonalPeriodSelection => ({
+      mode,
+      year: 2026,
+      month,
+      quarter,
+    });
+    expect(periodDateRange(base("month", 3, 1))).toEqual({ startDate: "2026-03-01", endDate: "2026-03-31" });
+    expect(periodDateRange(base("quarter", 1, 1))).toEqual({ startDate: "2026-01-01", endDate: "2026-03-31" });
+    expect(periodDateRange(base("quarter", 10, 4))).toEqual({ startDate: "2026-10-01", endDate: "2026-12-31" });
+    expect(periodDateRange(base("year", 6, 2))).toEqual({ startDate: "2026-01-01", endDate: "2026-12-31" });
+    expect(periodDateRange({
+      ...base("custom_range", 2, 1),
+      startDate: "2026-02-10",
+      endDate: "2026-05-02",
+    })).toEqual({ startDate: "2026-02-10", endDate: "2026-05-02" });
   });
 });

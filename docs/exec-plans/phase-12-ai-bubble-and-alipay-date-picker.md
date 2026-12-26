@@ -2,9 +2,11 @@
 
 ## 口径
 
-Phase 11 已合入 main `7c4dc1670c2fd4d9e206b7d255c630ea4365f445`。本切片从这次 main 切出 `feat/phase-12-ai-bubble-and-alipay-date-picker`。不新增 npm 或 Gradle 依赖。不改 `pnpm-lock.yaml`。不弹 `stash@{0}`。不向 `architecture.test.ts` 加行。新测试在 `packages/core/tests/phase12QuickRange.test.ts` 与 `apps/mobile/tests/phase12AiBubbleAndDatePickerContract.test.ts`。改动的 `.ts` / `.tsx` 最长是 `apps/mobile/tests/phase10UxAndSpeedContract.test.ts`，360 行。`DateWheelColumn.tsx` 92 行。`CustomRangeSheet.tsx` 257 行。不提交 `*.apk`、`/apk/`、keystore 或密钥。版本保持 1.0.0，`versionCode` 保持 2，`DB_SCHEMA_VERSION` 保持 2。新 PR 保持 OPEN。不打 tag，不发 GitHub Release。
+Phase 11 已合入 main `7c4dc1670c2fd4d9e206b7d255c630ea4365f445`。本切片从这次 main 切出 `feat/phase-12-ai-bubble-and-alipay-date-picker`。不新增 npm 或 Gradle 依赖。不改 `pnpm-lock.yaml`。不弹 `stash@{0}`。不向 `architecture.test.ts` 加行。新测试在 `packages/core/tests/phase12QuickRange.test.ts` 与 `apps/mobile/tests/phase12AiBubbleAndDatePickerContract.test.ts`。改动的 `.ts` / `.tsx` 最长仍是 `apps/mobile/tests/phase10UxAndSpeedContract.test.ts`，360 行。审查修复后 `DateWheelColumn.tsx` 108 行，`CustomRangeSheet.tsx` 257 行，`personalPeriod.ts` 346 行。不提交 `*.apk`、`/apk/`、keystore 或密钥。版本保持 1.0.0，`versionCode` 保持 2，`DB_SCHEMA_VERSION` 保持 2。新 PR 保持 OPEN。不打 tag，不发 GitHub Release。
 
 真机目测与 M-11 恢复演练都没有做。事实：待真机实操。状态 FAIL。
+
+审查修复仍在同一分支，不新开 PR。滚轮在内容高度出来后再无动画对齐，点选和半行停住都不会被随后的瞬时滚动打断。本季和本年打开抽屉时走 `periodDateRange`，不再把整季或整年收成单月。流式思考只改高度，不调用会清掉上滑守卫的 `onLayoutExpand`；收起时把高度缓存清零。抽屉按钮高度用 `BUTTON_MIN_HEIGHT`，粗体用 `typeRole.emphasis`。快捷区间只算一次。
 
 ## 根因
 
@@ -24,11 +26,11 @@ Phase 11 已合入 main `7c4dc1670c2fd4d9e206b7d255c630ea4365f445`。本切片�
 | 项 | 结果 |
 | --- | --- |
 | 环境 | Windows，PowerShell，Node.js v24.13.0，pnpm 10.33.2。`JAVA_HOME=D:\Andiord\jbr`，SDK `D:\DevAndroidSdk`。不是真机 |
-| `pnpm install --frozen-lockfile` | 2026-12-26 退出码 0。Already up to date，510ms。锁文件没有新包 |
-| `.\scripts\check.ps1` | 2026-12-26 文档写入前退出码 0。typecheck 通过。53 test files，215 tests，0 skip。core 29 files / 103 tests。mobile 24 files / 112 tests。密钥扫描通过。`node scripts/check-release.mjs` 通过：1.0.0 与 CHANGELOG、Dependabot 一致。写入本文后再次执行，退出码 0，测试数不变。SQLite ExperimentalWarning 不是失败 |
-| `assembleRelease` | 2026-12-26 退出码 0。`BUILD SUCCESSFUL in 45s`。383 actionable tasks：23 executed，360 up-to-date。Android Bundled 9440ms，3181 modules |
-| 本地安装包 | `apk/流记-v1.0.0-release.apk`、`apk/流记-release.apk` 与 `app-release.apk` 都是 83977133 字节。SHA-256 `818F1767090B7E3BF8C84DDD5C3F47C9A27104EBB7FA915773CAD1DA050149BF` |
-| bundle / badging | zip 含 `assets/index.android.bundle`，长度 4103376。`aapt dump badging`：`package: name='io.github.wisdomkm.flowbook' versionCode='2' versionName='1.0.0'`，`application-label:'流记'` |
+| `pnpm install --frozen-lockfile` | 2026-12-26 审查修复退出码 0。Already up to date，527ms。锁文件没有新包。初版是 510ms |
+| `.\scripts\check.ps1` | 2026-12-26 审查修复文档写入前退出码 0。typecheck 通过。53 test files，216 tests，0 skip。core 29 files / 104 tests。mobile 24 files / 112 tests。密钥扫描通过。`node scripts/check-release.mjs` 通过：1.0.0 与 CHANGELOG、Dependabot 一致。写入本段后再次执行，退出码 0，测试数不变。初版是 53 files / 215 tests（core 29/103，mobile 24/112）。SQLite ExperimentalWarning 不是失败 |
+| `assembleRelease` | 2026-12-26 审查修复退出码 0。`BUILD SUCCESSFUL in 45s`。383 actionable tasks：23 executed，360 up-to-date。Android Bundled 9788ms，3181 modules。初版是 45s，Bundled 9440ms |
+| 本地安装包 | 审查修复后 `apk/流记-v1.0.0-release.apk`、`apk/流记-release.apk` 与 `app-release.apk` 都是 83977809 字节。SHA-256 `5E3B99D4700B6683CDDDC31F7FD3F3B3797A26AE21B07162ED297FD179D4DE00`。初版是 83977133 字节，SHA-256 `818F1767090B7E3BF8C84DDD5C3F47C9A27104EBB7FA915773CAD1DA050149BF` |
+| bundle / badging | 审查修复后 zip 含 `assets/index.android.bundle`，长度 4104052。初版是 4103376。`aapt dump badging`：`package: name='io.github.wisdomkm.flowbook' versionCode='2' versionName='1.0.0'`，`application-label:'流记'` |
 | Git | `git ls-files "*.apk"` 为空。`stash@{0}` 仍是 `On main: android-studio gradle.properties parallel`，没有弹出 |
 | 真机目测 | 事实：待真机实操。状态 FAIL |
 | M-11 恢复演练 | 事实：待真机实操。状态 FAIL |

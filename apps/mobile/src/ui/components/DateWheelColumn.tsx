@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { tabularNums } from "../tokens/tokens";
+import { tabularNums, typeRole } from "../tokens/tokens";
 
 export const WHEEL_ROW_HEIGHT = 44;
 
@@ -19,23 +19,37 @@ function clampIndex(index: number, count: number): number {
   return Math.min(count - 1, Math.max(0, index));
 }
 
+function indexOfOffset(offsetY: number, count: number): number {
+  return clampIndex(Math.round(offsetY / WHEEL_ROW_HEIGHT), count);
+}
+
 export function DateWheelColumn(props: DateWheelColumnProps) {
   const theme = useAppTheme();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const readyRef = useRef(false);
+  const localPickRef = useRef<string | null>(null);
   const selectedIndex = clampIndex(props.values.indexOf(props.value), props.values.length);
   const [center, setCenter] = useState(selectedIndex);
   useEffect(() => {
     setCenter(selectedIndex);
-    const frame = requestAnimationFrame(() => {
+    if (!props.visible) {
+      readyRef.current = false;
+    }
+    if (localPickRef.current === props.value) {
+      localPickRef.current = null;
+      return;
+    }
+    if (readyRef.current) {
       scrollRef.current?.scrollTo({ y: selectedIndex * WHEEL_ROW_HEIGHT, animated: false });
-    });
-    return () => cancelAnimationFrame(frame);
+    }
   }, [props.value, props.visible, selectedIndex]);
   const settle = (offsetY: number): void => {
-    const index = clampIndex(Math.round(offsetY / WHEEL_ROW_HEIGHT), props.values.length);
+    const index = indexOfOffset(offsetY, props.values.length);
     setCenter(index);
     const next = props.values[index];
-    if (next !== undefined) {
+    scrollRef.current?.scrollTo({ y: index * WHEEL_ROW_HEIGHT, animated: true });
+    if (next !== undefined && next !== props.value) {
+      localPickRef.current = next;
       props.onSelect(next);
     }
   };
@@ -54,7 +68,8 @@ export function DateWheelColumn(props: DateWheelColumnProps) {
         decelerationRate="fast"
         contentContainerStyle={styles.pad}
         scrollEventThrottle={16}
-        onScroll={(event) => setCenter(clampIndex(Math.round(event.nativeEvent.contentOffset.y / WHEEL_ROW_HEIGHT), props.values.length))}
+        onContentSizeChange={(_w, height) => { if (height > 0 && !readyRef.current) { readyRef.current = true; scrollRef.current?.scrollTo({ y: selectedIndex * WHEEL_ROW_HEIGHT, animated: false }); } }}
+        onScroll={(event) => setCenter(indexOfOffset(event.nativeEvent.contentOffset.y, props.values.length))}
         onMomentumScrollEnd={(event) => settle(event.nativeEvent.contentOffset.y)}
         onScrollEndDrag={onEndDrag}
       >
@@ -65,6 +80,7 @@ export function DateWheelColumn(props: DateWheelColumnProps) {
               key={item}
               accessibilityRole="button"
               onPress={() => {
+                localPickRef.current = item;
                 scrollRef.current?.scrollTo({ y: index * WHEEL_ROW_HEIGHT, animated: true });
                 setCenter(index);
                 props.onSelect(item);
@@ -86,7 +102,7 @@ const styles = StyleSheet.create({
   frame: { height: WHEEL_ROW_HEIGHT * 3, overflow: "hidden" },
   pad: { paddingVertical: WHEEL_ROW_HEIGHT },
   row: { alignItems: "center", height: WHEEL_ROW_HEIGHT, justifyContent: "center" },
-  selected: { fontSize: 17, fontVariant: tabularNums, fontWeight: "700" },
+  selected: { fontSize: 17, fontVariant: tabularNums, fontWeight: typeRole.emphasis },
   idle: { fontSize: 15, fontVariant: tabularNums, fontWeight: "400" },
   line: { height: 1, left: 0, position: "absolute", right: 0 },
 });

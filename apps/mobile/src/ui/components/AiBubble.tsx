@@ -113,6 +113,9 @@ export function AiBubble(props: AiBubbleProps) {
   const thoughtHeight = useRef(0);
   const theme = useAppTheme();
   useEffect(() => {
+    if (!openThinking) {
+      thoughtHeight.current = 0;
+    }
     if (skipExpand.current) {
       skipExpand.current = false;
       return;
@@ -132,7 +135,7 @@ export function AiBubble(props: AiBubbleProps) {
       return;
     }
     thoughtHeight.current = height;
-    if (openThinking) {
+    if (!live && openThinking) {
       props.onLayoutExpand?.();
     }
   };
@@ -165,6 +168,11 @@ export function AiBubble(props: AiBubbleProps) {
     return <View style={[styles.userBubble, { backgroundColor: theme.wash, borderColor: theme.border }]}>{body}</View>;
   }
   const collapsedGap = hasThinking && !openThinking && hasBody;
+  const thoughtContent = (
+    <View style={[styles.thoughtRail, { borderLeftColor: theme.border }]}>
+      <Text style={[styles.thought, { color: theme.inkMuted }]}>{cleanThinking}</Text>
+    </View>
+  );
   return (
     <View style={styles.assistant}>
       <View style={styles.head}>
@@ -192,14 +200,10 @@ export function AiBubble(props: AiBubbleProps) {
         {hasThinking && openThinking ? (
           <View onLayout={(event) => noteThoughtLayout(event.nativeEvent.layout.height)} style={[styles.thoughtBox, { backgroundColor: theme.surfaceSubtle }]}>
             {!isLongThought(cleanThinking) ? (
-              <View style={[styles.thoughtRail, { borderLeftColor: theme.border }]}>
-                <Text style={[styles.thought, { color: theme.inkMuted }]}>{cleanThinking}</Text>
-              </View>
+              thoughtContent
             ) : (
               <ScrollView style={styles.thoughtScroll} contentContainerStyle={styles.thoughtScrollContent} nestedScrollEnabled showsVerticalScrollIndicator={false}>
-                <View style={[styles.thoughtRail, { borderLeftColor: theme.border }]}>
-                  <Text style={[styles.thought, { color: theme.inkMuted }]}>{cleanThinking}</Text>
-                </View>
+                {thoughtContent}
               </ScrollView>
             )}
           </View>
@@ -242,11 +246,11 @@ const styles = StyleSheet.create({
   blocks: { gap: 3 },
   body: { fontSize: 15, fontVariant: tabularNums, lineHeight: 21 },
   bold: { fontWeight: typeRole.emphasis },
-  heading: { fontSize: 14.5, fontWeight: "700", lineHeight: 20, marginTop: 4 },
+  heading: { fontSize: 14.5, fontVariant: tabularNums, fontWeight: typeRole.emphasis, lineHeight: 20, marginTop: 4 },
   spacer: { height: 4 },
   list: { gap: 3 },
   item: { alignItems: "flex-start", flexDirection: "row" },
-  marker: { fontSize: 15, fontWeight: "700", lineHeight: 21, marginRight: 6 },
+  marker: { fontSize: 15, fontVariant: tabularNums, fontWeight: typeRole.emphasis, lineHeight: 21, marginRight: 6 },
   callout: { alignItems: "stretch", borderRadius: 10, flexDirection: "row", marginTop: 4, overflow: "hidden" },
   calloutBar: { width: 3 },
   flexFill: { flex: 1 },

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react-native";
-import { monthRangeSelection, selectionFor, shiftPersonalPeriod, tryNormalizeCustomRange, type PersonalPeriodSelection } from "@flowbook/core";
+import { periodDateRange, selectionFor, shiftPersonalPeriod, tryNormalizeCustomRange, type PersonalPeriodSelection } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
 import { CustomRangeSheet } from "../components/CustomRangeSheet";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
@@ -50,9 +50,7 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
   const current = selection ?? model.selection;
   const topCategories = model.categories.slice(0, 5);
   const shownMode: HubMode = current.mode === "quarter" || current.mode === "year" || current.mode === "custom_range" ? current.mode : "month";
-  const ranged = current.startDate !== undefined && current.endDate !== undefined
-    ? { startDate: current.startDate, endDate: current.endDate }
-    : monthRangeSelection(current.year, current.month, current.year, current.month);
+  const ranged = periodDateRange(current);
   const choose = (mode: HubMode): void => {
     if (mode === "custom_range") {
       setPicking(true);
@@ -196,13 +194,13 @@ const styles = StyleSheet.create({
   arrowSlot: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET, width: 44 },
   periodMid: { alignItems: "center", flex: 1, minHeight: MIN_TOUCH_TARGET, justifyContent: "center" },
   periodCapsule: { alignItems: "center", borderRadius: 16, flexDirection: "row", gap: 4, maxWidth: "100%", minHeight: 36, paddingHorizontal: 14 },
-  periodTitle: { flexShrink: 1, fontSize: 15, fontVariant: tabularNums, fontWeight: "700" },
+  periodTitle: { flexShrink: 1, fontSize: 15, fontVariant: tabularNums, fontWeight: typeRole.emphasis },
   content: { padding: 12, gap: 12 },
   head: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingTop: 12 },
   columns: { flexDirection: "row" },
   metric: { alignItems: "center", flex: 1, gap: 4, paddingHorizontal: 6, paddingVertical: 12 },
   rule: { height: 1, marginHorizontal: 14 },
-  section: { fontWeight: "700", paddingHorizontal: 14, paddingTop: 10 },
+  section: { fontWeight: typeRole.emphasis, paddingHorizontal: 14, paddingTop: 10 },
   share: { gap: 4, paddingHorizontal: 14, paddingVertical: 6 },
   shareHead: { alignItems: "center", flexDirection: "row", gap: 8 },
   track: { borderRadius: 3, height: 6, overflow: "hidden" },
