@@ -26,7 +26,7 @@ interface SidebarDrawerProps {
 const SHORTCUTS = [
   { label: "新对话", Icon: MessageSquarePlus },
   { label: "手动记一笔", Icon: SquarePen },
-  { label: "识票与批量确认", Icon: ScanLine },
+  { label: "待确认入账", Icon: ScanLine },
   { label: "账单导入", Icon: FileUp },
 ] as const;
 
@@ -81,7 +81,7 @@ export function SidebarDrawer(props: SidebarDrawerProps) {
     }
     if (label === "手动记一笔") {
       props.onManual();
-    } else if (label === "识票与批量确认") {
+    } else if (label === "待确认入账") {
       props.onScan();
     } else {
       props.onImport();

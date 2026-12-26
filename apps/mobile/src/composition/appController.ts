@@ -6,6 +6,7 @@ import { createChatSelection } from "./chatHistory";
 import { presentTurn, sendAssistantMessage, storedTurns, type StoredTurn } from "./chatThread";
 import { calendarQuery, companyFilter, dueCount, personalFilter, shiftMonth, todayOf, totalsMatch } from "./controllerSupport";
 import { bindDaily } from "./dailyBooks";
+import { bindReceiptScan } from "./receiptScanOps";
 import { wireUtility } from "./wireUtility";
 import {
   confirmInvoice,
@@ -390,6 +391,7 @@ export function createAppController(deps: AppControllerDeps) {
     },
     ...daily.api,
     ...utility,
+    ...bindReceiptScan({ deps, threads, suggestions, current, chats }),
   };
 }
 

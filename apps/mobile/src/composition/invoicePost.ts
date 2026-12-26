@@ -21,6 +21,7 @@ export interface InvoiceConfirmInput {
   readonly taxRateBps?: number;
   readonly linkPersonalAdvance: boolean;
   readonly cardId?: string;
+  readonly imageUri?: string;
 }
 
 export interface ManualPostInput {

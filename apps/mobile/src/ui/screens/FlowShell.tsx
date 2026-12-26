@@ -160,6 +160,7 @@ export function FlowShell(props: FlowShellProps) {
             onOpenCard={(id) => setCardId(id)}
             onOpenMenu={() => setDrawerOpen(true)}
             onOpenBatch={() => open("batch")}
+            onOpenImport={() => open("import")}
             onChange={bump}
           />
         ) : null}

@@ -146,6 +146,13 @@ async function readSse(
   return parser.finish();
 }
 
+function visionInstruction(schema: "personal" | "company", today: string): string {
+  if (schema === "personal") {
+    return `只输出一个纯 JSON 对象，不要解释，不要 Markdown。字段：txDate（YYYY-MM-DD，图片未标日期时用 ${today}）、amountMinor（正整数分，例如 38.50 元填 3850，商品订单有实付金额时优先取实付金额）、currency（3 位 ISO 代码，例如 CNY、HKD 或 USD，默认 CNY）、merchant（商户名或商品名，简洁明确）、categoryHint（中文分类，例如餐饮、购物、交通、日用、娱乐或订阅）、suggestedWorkspaceType（personal、company 或 null）。`;
+  }
+  return "只输出一个纯 JSON 对象，不要解释，不要 Markdown。字段：docType（vat_special、vat_normal、receipt 或 other）、invoiceNo、invoiceDate（YYYY-MM-DD）、sellerName、buyerName、netMinor、taxMinor、grossMinor（全部为整数分）、taxRateBps（税率基点整数，例如 6% 填 600，无税填 0）。";
+}
+
 export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPort {
   const fetchFn: GatewayFetch =
     options.fetchFn ??
@@ -296,10 +303,8 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
         return err(limited);
       }
       const started = now();
-      const instruction =
-        request.schema === "personal"
-          ? "Return JSON with txDate, amountMinor, currency, merchant, categoryHint, suggestedWorkspaceType."
-          : "Return JSON with docType, invoiceNo, invoiceDate, sellerName, buyerName, netMinor, taxMinor, grossMinor, taxRateBps.";
+      const today = new Date(now()).toISOString().slice(0, 10);
+      const instruction = visionInstruction(request.schema, today);
       const body = {
         model: options.vision.model,
         messages: [
