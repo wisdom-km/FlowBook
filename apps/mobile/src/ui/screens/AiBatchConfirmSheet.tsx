@@ -1,16 +1,17 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { AppController } from "../../composition/appController";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenNotice } from "../components/ScreenNotice";
 import type { ScreenFailure } from "../model/core5Models";
-import type { PdfPlanView } from "../model/utilityModels";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
+import { formatDisplayMoney } from "../tokens/moneyFormat";
+import { tabularNums, MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 
 interface AiBatchConfirmSheetProps {
   readonly controller: AppController;
+  readonly onOpenCard: (id: string) => void;
   readonly onClose: () => void;
   readonly onPosted: () => void;
 }
@@ -18,14 +19,11 @@ interface AiBatchConfirmSheetProps {
 export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
   const theme = useAppTheme();
   const kind = props.controller.currentWorkspace()?.type ?? "personal";
+  const target = props.controller.otherWorkspaces().find((book) => book.type !== kind);
   const drafts = props.controller.pendingDrafts();
   const accounts = props.controller.accountChoices().filter((item) => item.groupKind === "liquid" && item.includeInNetWorth);
   const [picked, setPicked] = useState<readonly string[]>(drafts.map((item) => item.id));
   const [pay, setPay] = useState(accounts[0]?.id ?? "");
-  const [totalText, setTotalText] = useState("");
-  const [relPath, setRelPath] = useState("");
-  const [pages, setPages] = useState<readonly number[]>([]);
-  const [plan, setPlan] = useState<PdfPlanView | null>(null);
   const [failure, setFailure] = useState<ScreenFailure | null>(null);
   const cross = drafts.filter((item) => item.crossBook);
   const toggle = (id: string) => setPicked((value) => (value.includes(id) ? value.filter((item) => item !== id) : [...value, id]));
@@ -48,16 +46,23 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
           <Text style={styles.warnText}>有草稿像是另一类账本。转交只移动待确认队列，不会切换当前账本。</Text>
         </View>
       ) : null}
-      {drafts.map((item) => (
+      {drafts.map((item) => {
+        const draft = props.controller.suggestion(item.id);
+        return (
         <Pressable key={item.id} accessibilityRole="button" onPress={() => toggle(item.id)} style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <Text style={[styles.name, { color: theme.ink }]}>{`${picked.includes(item.id) ? "已选" : "未选"} · ${item.title}`}</Text>
           <Text style={{ color: theme.inkMuted }}>{item.crossBook ? "疑似另一类账本" : "当前账本"}</Text>
-          {item.crossBook ? (
+          {draft?.currency && <Text style={{ color: theme.ink, fontVariant: tabularNums }}>
+            {formatDisplayMoney(item.amountMinor, draft.currency, props.controller.privacyHidden())}
+            {draft.pdfSource ? ` · PDF 第 ${draft.pdfSource.page} 页（未归档）` : ""}
+          </Text>}
+          <SecondaryButton kind={kind} label="核对单笔" onPress={() => props.onOpenCard(item.id)} />
+          {target && (item.crossBook || draft?.currency) ? (
             <SecondaryButton
               kind={kind}
-              label="转交另一账本"
+              label={target.type === "company" ? "转交公司账本" : "转交个人账本"}
               onPress={() => {
-                const moved = props.controller.transferCardToWorkspace(item.id, item.workspaceType === "company" ? "company" : "personal");
+                const moved = props.controller.transferCardToWorkspace(item.id, target.type);
                 show(moved);
                 if (moved.ok) {
                   setPicked((value) => value.filter((id) => id !== item.id));
@@ -66,7 +71,7 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
             />
           ) : null}
         </Pressable>
-      ))}
+      ); })}
       <Text style={[styles.section, { color: theme.ink }]}>默认支付账户</Text>
       {accounts.length === 0 ? <Text style={{ color: theme.inkMuted }}>还没有可支付的账户。</Text> : null}
       {accounts.map((item) => {
@@ -88,46 +93,14 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
         onPress={() => {
           const saved = props.controller.confirmBatchCards(picked, pay.length > 0 ? { paymentAccountId: pay } : undefined);
           if (!saved.posted) {
+            const pending = new Set(props.controller.pendingDrafts().map((item) => item.id));
+            setPicked(picked.filter((id) => pending.has(id)));
             setFailure({ ok: false, requestId: saved.requestId, message: saved.message });
             return;
           }
           props.onPosted();
         }}
       />
-      <Text style={[styles.section, { color: theme.ink }]}>PDF 超过 5 页</Text>
-      <TextInput value={totalText} onChangeText={setTotalText} placeholder="总页数" placeholderTextColor={theme.inkSubtle} keyboardType="number-pad" style={[styles.input, { backgroundColor: theme.card, borderColor: theme.border, color: theme.ink }]} />
-      <TextInput value={relPath} onChangeText={setRelPath} placeholder="原 PDF 相对路径" placeholderTextColor={theme.inkSubtle} style={[styles.input, { backgroundColor: theme.card, borderColor: theme.border, color: theme.ink }]} />
-      <SecondaryButton
-        kind={kind}
-        label="生成选页建议"
-        onPress={() => {
-          const total = Number(totalText);
-          const next = props.controller.planPdfPages(total, pages.length === 0 ? undefined : pages, relPath);
-          if (!next.ok) {
-            setFailure(next);
-            setPlan(null);
-            return;
-          }
-          setPlan(next);
-          setPages(next.needsUserSelection ? next.suggestedPages : next.selectedPages);
-        }}
-      />
-      {plan !== null ? <Text style={{ color: theme.inkMuted }}>{plan.message}</Text> : null}
-      <View style={styles.grid}>
-        {(plan === null ? [] : Array.from({ length: plan.totalPages }, (_, index) => index + 1)).map((page) => {
-          const on = pages.includes(page);
-          return (
-            <Pressable
-              key={page}
-              accessibilityRole="button"
-              onPress={() => setPages((value) => (value.includes(page) ? value.filter((item) => item !== page) : [...value, page]))}
-              style={[styles.page, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}
-            >
-              <Text style={[styles.name, { color: on ? theme.onPrimary : theme.ink }]}>{page}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
     </ScrollView>
     </KeyboardSafeView>
   );
@@ -144,7 +117,4 @@ const styles = StyleSheet.create({
   card: { borderRadius: radius.card, borderWidth: 1, gap: 4, padding: 12 },
   warn: { backgroundColor: color.warningWash, borderRadius: radius.card, padding: 12 },
   warnText: { color: color.warning, fontWeight: typeRole.emphasis },
-  input: { borderRadius: radius.card, borderWidth: 1, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  page: { alignItems: "center", borderRadius: radius.card, borderWidth: 1, height: MIN_TOUCH_TARGET, justifyContent: "center", width: MIN_TOUCH_TARGET },
 });

@@ -115,6 +115,9 @@ export function confirmBatchCards(
   if (cardIds.length === 0) {
     return notPosted(requestId, "rejected", "请先勾选要入账的草稿。");
   }
+  if (new Set(cardIds).size !== cardIds.length) {
+    return notPosted(requestId, "duplicate_card", "含重复草稿，本批未执行。");
+  }
   const pending = new Set(host.deps.chat.getState().book(workspace.id).pendingCards.map((card) => card.id));
   const prepared = [];
   for (const id of cardIds) {
@@ -133,10 +136,10 @@ export function confirmBatchCards(
     prepared.push({ ...suggestion, cardId: id, paymentAccountId, categoryAccountId });
   }
   let last = notPosted(requestId, "rejected", "没有入账。");
-  for (const input of prepared) {
+  for (const [index, input] of prepared.entries()) {
     last = host.confirmCard(input);
     if (!last.posted) {
-      return last;
+      return { ...last, message: `成功 ${index} 笔，失败 1 笔，未执行 ${prepared.length - index - 1} 笔。第 ${index + 1} 笔：${last.message}` };
     }
   }
   return { ...last, message: `已批量入账 ${prepared.length} 笔` };
@@ -154,13 +157,16 @@ export function transferCardToWorkspace(host: UtilityHost, cardId: string, targe
   if (card === undefined || target === undefined) {
     return fail(requestId, card === undefined ? "找不到这张待确认草稿。" : "没有可转交的另一类账本。");
   }
-  host.deps.chat.getState().setPendingCards(workspace.id, pending.filter((item) => item.id !== cardId));
+  const original = host.suggestions.get(cardId);
+  if (!original || host.confirmed.has(cardId) || (original.workspaceId && original.workspaceId !== workspace.id) ||
+      target.archivedAt !== null || !host.deps.actor.authorizedWorkspaceIds.includes(target.id) ||
+      host.deps.chat.getState().book(target.id).pendingCards.some((item) => item.id === cardId)) {
+    return fail(requestId, "无法转交，请核对草稿及账本权限。");
+  }
+  host.forgetCard(workspace.id, cardId);
+  host.suggestions.set(cardId, { ...original, workspaceId: target.id, paymentAccountId: "", categoryAccountId: "", linkPersonalAdvance: false });
   const dest = host.deps.chat.getState().book(target.id).pendingCards;
   host.deps.chat.getState().setPendingCards(target.id, [...dest, { ...card, workspaceType: target.type }]);
-  const suggestion = host.suggestions.get(cardId);
-  if (suggestion !== undefined) {
-    host.suggestions.set(cardId, { ...suggestion, paymentAccountId: "", categoryAccountId: "" });
-  }
   return { ok: true, requestId, message: "已转到另一账本的待确认队列，没有切换当前账本。" };
 }
 

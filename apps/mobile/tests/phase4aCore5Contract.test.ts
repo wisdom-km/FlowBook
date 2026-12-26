@@ -380,6 +380,10 @@ describe("phase 4a core 5 contract", () => {
     must(store.createAccount(actor, account({ id: "co-pay", workspaceId: "ws-c", name: "应付", groupKind: "liability", includeInNetWorth: true, openingBalanceMinor: 0 })));
     expect(controller.requestSwitch("ws-c").ok).toBe(true);
     expect(controller.confirmSwitch().ok).toBe(true);
+    expect(controller.confirmInvoice(invoice({
+      cardId: "expired-old", paymentAccountId: "co-cash", categoryAccountId: "co-spend",
+      linkPersonalAdvance: true,
+    })).posted).toBe(false);
     const posted = controller.confirmInvoice(invoice({
       paymentAccountId: "co-cash",
       categoryAccountId: "co-spend",

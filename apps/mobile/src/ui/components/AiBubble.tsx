@@ -87,9 +87,8 @@ export function ReplyBlocks(props: { readonly blocks: readonly FormatBlock[] }) 
         }
         if (block.kind === "callout") {
           return (
-            <View key={`c-${index}`} style={[styles.callout, { backgroundColor: theme.wash }]}>
-              <View style={[styles.calloutBar, { backgroundColor: theme.primary }]} />
-              <RichLine text={block.text} inRow callout />
+            <View key={`c-${index}`} style={[styles.callout, { backgroundColor: theme.wash, borderLeftColor: theme.primary }]}>
+              <RichLine text={block.text} callout />
             </View>
           );
         }
@@ -167,6 +166,7 @@ export function AiBubble(props: AiBubbleProps) {
   if (user) {
     return <View style={[styles.userBubble, { backgroundColor: theme.wash, borderColor: theme.border }]}>{body}</View>;
   }
+  const wide = blocks.some((block) => block.kind === "ul" || block.kind === "ol" || block.kind === "callout") || hasThinking || props.cards.length > 0;
   const collapsedGap = hasThinking && !openThinking && hasBody;
   const thoughtContent = (
     <View style={[styles.thoughtRail, { borderLeftColor: theme.border }]}>
@@ -174,7 +174,7 @@ export function AiBubble(props: AiBubbleProps) {
     </View>
   );
   return (
-    <View style={styles.assistant}>
+    <View style={[styles.assistant, wide ? styles.assistantWide : null]}>
       <View style={styles.head}>
         <View style={[styles.badge, { backgroundColor: theme.primary }]}>
           <Sparkles color={theme.onPrimary} size={12} strokeWidth={2} />
@@ -230,6 +230,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   assistant: { alignSelf: "flex-start", gap: 6, marginVertical: 6, maxWidth: "92%" },
+  assistantWide: { width: "92%" },
   head: { alignItems: "center", flexDirection: "row", gap: 6 },
   badge: { alignItems: "center", borderRadius: 10, height: 20, justifyContent: "center", width: 20 },
   headText: { fontSize: 12, fontWeight: typeRole.emphasis },
@@ -251,10 +252,9 @@ const styles = StyleSheet.create({
   list: { gap: 3 },
   item: { alignItems: "flex-start", flexDirection: "row" },
   marker: { fontSize: 15, fontVariant: tabularNums, fontWeight: typeRole.emphasis, lineHeight: 21, marginRight: 6 },
-  callout: { alignItems: "stretch", borderRadius: 10, flexDirection: "row", marginTop: 4, overflow: "hidden" },
-  calloutBar: { width: 3 },
-  flexFill: { flex: 1 },
-  calloutText: { fontSize: 13.5, lineHeight: 19, paddingHorizontal: 10, paddingVertical: 7 },
+  callout: { borderLeftWidth: 3, borderRadius: 10, marginTop: 4, overflow: "hidden", paddingHorizontal: 10, paddingVertical: 7 },
+  flexFill: { flexShrink: 1 },
+  calloutText: { fontSize: 13.5, fontVariant: tabularNums, lineHeight: 19 },
   divider: { height: 1 },
   alert: { backgroundColor: color.warningWash, borderRadius: radius.thumb, marginTop: 8, padding: 8 },
   alertText: { color: color.warning, fontWeight: typeRole.emphasis },

@@ -1,4 +1,5 @@
-import type { ActorContext, AiDualModelConfig, AiGatewayPort, AppLogger, FxRatePort, SecretStorePort } from "@flowbook/core";
+import type { ActorContext, AiDualModelConfig, AiGatewayPort, AppLogger, FxRatePort, PdfPagePort, SecretStorePort } from "@flowbook/core";
+import type { ReceiptPickerPort } from "../adapters/media/receiptPicker";
 import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
 import type { BiometricPort } from "../adapters/security/biometricLock";
 import type { ShareAndPickPort } from "../adapters/sharing/deviceShare";
@@ -34,4 +35,6 @@ export interface AppControllerDeps {
   readonly requestId: () => string;
   readonly entryId: () => string;
   readonly device?: DevicePorts;
+  readonly receiptPicker?: ReceiptPickerPort;
+  readonly pdfPort?: PdfPagePort;
 }

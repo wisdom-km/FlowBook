@@ -324,6 +324,8 @@ describe("phase 4b1 daily accounting", () => {
     yes(controller.requestSwitch("ws-c"));
     yes(controller.confirmSwitch());
     for (const description of ["垫付甲", "垫付乙"]) {
+      yes(controller.stageDraftCards([{ id: description, title: description, workspaceType: "company", amountMinor: 113,
+        paymentAccountId: "co-cash", categoryAccountId: "co-spend" }]));
       mustPost(controller.confirmInvoice({
         description,
         txDate: DAY,

@@ -26,6 +26,7 @@ export interface PersonalReceiptDraft {
 
 export interface CompanyReceiptDraft {
   readonly schema: "company";
+  readonly currency?: string;
   readonly docType: string;
   readonly invoiceNo: string;
   readonly invoiceDate: string;
@@ -54,6 +55,7 @@ export interface ImageExtractValue {
 }
 
 export interface PdfExtractInput {
+  readonly isCurrent?: () => boolean;
   readonly requestId: string;
   readonly workspaceType: WorkspaceType;
   readonly relPath: string;
@@ -65,6 +67,7 @@ export interface PdfExtractInput {
 
 export interface PdfExtractValue {
   readonly relPath: string;
+  readonly totalPages: number;
   readonly needsUserSelection: boolean;
   readonly suggestedPages: readonly number[];
   readonly selectedPages: readonly number[];
@@ -93,7 +96,7 @@ function readString(record: Record<string, unknown>, key: string): string | null
 function readMinor(record: Record<string, unknown>, key: string): Result<number, DomainError> {
   const value = record[key];
   if (typeof value !== "number" || !Number.isSafeInteger(value)) {
-    return err(domainError(REASON.moneyNotInteger, `${key} 必须是整数分。见 ARCHITECTURE.md 第 9.1 节。`));
+    return err(domainError(REASON.moneyNotInteger, `${key} 必须是整数。见 ARCHITECTURE.md 第 9.1 节。`));
   }
   return ok(value);
 }
@@ -163,6 +166,7 @@ function parseCompany(record: Record<string, unknown>): Result<CompanyReceiptDra
   }
   return ok({
     schema: "company",
+    currency: readText(record, "currency"),
     docType,
     invoiceNo,
     invoiceDate,
@@ -294,6 +298,7 @@ export async function extractPdfReceipts(input: PdfExtractInput): Promise<Result
   if (plan.value.needsUserSelection) {
     return ok({
       relPath: input.relPath,
+      totalPages,
       needsUserSelection: true,
       suggestedPages: plan.value.suggestedPages,
       selectedPages: plan.value.selectedPages,
@@ -329,6 +334,7 @@ export async function extractPdfReceipts(input: PdfExtractInput): Promise<Result
     total_pages: totalPages,
     selected_count: selected.length,
   });
+  if (input.isCurrent && !input.isCurrent()) return err(domainError(REASON.visionRejected, "识别已取消。"));
   const images = jpegPages.map((bytes) => ({ mimeType: "image/jpeg", base64: bytesToBase64(bytes) }));
   const drafts = await readDrafts(input.requestId, input.workspaceType, images, input.gateway);
   if (!drafts.ok) {
@@ -336,6 +342,7 @@ export async function extractPdfReceipts(input: PdfExtractInput): Promise<Result
   }
   return ok({
     relPath: input.relPath,
+    totalPages,
     needsUserSelection: false,
     suggestedPages: plan.value.suggestedPages,
     selectedPages: selected,

@@ -116,7 +116,7 @@ D:\FlowBook
 - `LedgerStore`：账本读写与事务。核心单测用 `MemoryLedgerStore`。手机适配器是 `apps/mobile/src/adapters/sqlite/sqliteLedgerStore.ts` 的 `SqliteLedgerStore`，经 `authorizeWorkspace` 读写，事务使用 SQLite `BEGIN` / `COMMIT` / `ROLLBACK`。
 - `AiGatewayPort`：解耦对话推理模型与视觉识图模型（`streamChat` / `extractVision` / `testModelConnection`）。V1 适配器是 `apps/mobile/src/adapters/ai/openAiGateway.ts`，对话和识图各自一套 `baseUrl` / `model` / `apiKey`。探活实现在 `modelProbe.ts`：最小 `POST /chat/completions`，`max_tokens` 为 8，不流式，10 秒超时。V2 换后端代理时只换适配器。
 - `FxRatePort`：每日公开汇率缓存 + 内置静态兜底汇率。适配器是 `apps/mobile/src/adapters/fx/fxRateService.ts`，读写已有的 `fx_rates_cache`，不新建表。默认地址是 `https://open.er-api.com/v6/latest/${base}`。报价按字符串小数转成 `rate_e6` 整数，不走浮点乘法。旧的整数 `rate_e6` 响应和可选 `buildUrl` 仍可用。3.5 秒超时由 `AbortController` 中止请求，无响应记一次 `fx_rate_fallback`，`cause` 为 `offline`。同一币对失败后进入 5 分钟内存冷却，冷却期内直接回退兜底且不再打网，不把 fallback 写入 SQLite。发消息改为同步读取当日或最近一条非 fallback 缓存，并在后台异步刷新；后台失败再记一次 `fx_rate_fallback`。
-- `PdfPagePort`：PDF 页数读取与单页转 JPEG（供超 5 页选页识图；原 PDF 相对路径和字节不动）。Phase 3 只定义端口，原生渲染留在调用方注入。
+- `PdfPagePort`：PDF 页数读取与单页转 JPEG（供超 5 页选页识图；原 PDF 相对路径和字节不动）。手机适配器是 `apps/mobile/src/adapters/pdf/androidPdfAdapter.ts`，只在 Android 上桥接 `FlowPdfModule`。渲染用系统 `android.graphics.pdf.PdfRenderer`，只读打开，不改原 PDF 字节，不引入第三方 PDF 库。单页最长边超过 1440px 时等比缩小到 1440，不放大小页，画到白底位图，JPEG 质量 78，再把字节交回核心。非 Android 或原生模块缺失时返回 `gateway_failed`。日志仍只有 `pdf_render_done` / `pdf_render_failed` 的 `total_pages`、`selected_count`、`cause`。
 - `BackupPort`：`.flowbook` / `.flowclaim` ZIP 魔数识别、瘦身导出、预览、安全快照与互斥恢复。
 - `ReminderPort`：本地轻量通知调度（订阅续费、试用截止、信用卡还款、应收应付到期；不做全屏闹钟）。
 - `SecretStorePort`：密钥隔离。V1 薄封装是 `apps/mobile/src/adapters/secrets/expoSecretStore.ts`。双模型配置经 `aiConfigStore.ts` 写入，`apiKey` 不进日志和备份。
@@ -168,7 +168,7 @@ D:\FlowBook
 - **三层路由（Workflows before Agents）**：
   - **L0 本地快通道（0ms，不发网络）**：全句严格匹配「好 / 收到 / 谢谢 / 嗯 / 知道了」等确认词走 `ChatQuickReply`。
   - **L1 核心预计算 + AI 表达**：净资产、订阅月均、分类汇总、项目毛利、应收应付全由 `packages/core` 的 `LedgerDigest` 计算，装入动态 `<ledger_digest>` XML。
-  - **L2 多模态识图与复杂推理**：最多 5 张图并行请求；PDF > 5 页先弹页码选择器（默认预选首页 + 末页或前 5 页，≤ 5 页）；个人提取精简 5 字段，公司提取完整税票字段并强制反算校核 `net + tax === gross`。
+  - **L2 多模态识图与复杂推理**：最多 5 张图并行请求；PDF > 5 页先弹页码选择器（默认预选首页 + 末页，≤ 5 页自动全选）；个人提取精简字段，公司提取完整税票字段并强制反算校核 `net + tax === gross`。首页「+」展开相册、拍摄、账单导入、PDF 票据。相册和拍摄走 `expo-image-picker`。原图 URI 只留在内存里的确认卡，不写入对话 JSON，也不进日志。识别结果写进对话的句子只有草稿张数和入口，不含商户名、金额、原图地址或 base64。
 - **提示词与防幻觉**：规则与排版原则放静态 `system`（吃前缀缓存）；动态 `<ledger_digest>`、短编号映射（`E1/A1` 防 UUID 幻觉）、干净历史、用户句放 XML `user`。检测到账目与当前账本冲突时触发**防串账提示条**，绝不静默切账本。
 - **流式、思考档与截断防御**：思考档输出上限 `4096 / 6144 / 8192`（关思考兜底 `3072`）；流式更新 `70ms` 节流；**在空 delta 早退前读取 `finish_reason`**（规避 JSON `null`）；思考烧空正文仅对当次单问关思考重试一次；按 `(endpoint, model)` 缓存 HTTP 400 降级（断网不写永久缓存）；**半截 JSON 仅解出已写正文展示，绝不执行半截写动作**；失败句与未闭合 JSON 永不回传历史。普通问答、查账和寒暄直接输出自然中文或 Markdown。只有用户明确要求记一笔并要确认草稿卡时，才输出单个 JSON 对象。不以 `{` 开头的正文原样作为 `say`。完整或未闭合的 json 代码围栏都先剥开再解析；缺结尾围栏且正文是半截 JSON 时走 `closedSay`，`truncated` 为 true，`draftCards` 与 `actions` 为空，不把残缺 JSON 原文放进气泡。普通 Markdown 代码块仍原样展示。解包后 `say` 与草稿卡都为空时，与网关空正文一样记一次 `ai_request_empty` 并返回 `assistant_empty`，不把空字符串当成功消息。首页流式占位若已是 `{` 或围栏，只展示已解出的 `say`。
 - **排版与交互卫生**：原生渲染 6 种块（真粗体 Bold 700、标题、逐行无序列表、有序步骤、暖色提示条、分隔线）；回复卡片超过 4 张默认折叠；统一 `16px` 气泡且思考折叠区嵌在同一气泡内；**草稿按 `workspace_id` 独立存 Zustand**；输入框不画麦克风按钮（复用输入法语音）；发送后收起键盘并滚到底部锚点，严格区分程序滚底与手指拖拽状态。
@@ -193,6 +193,7 @@ D:\FlowBook
 | `backup_exported` / `backup_restored` / `backup_failed` | INFO / ERROR | `.flowbook` / `.flowclaim` / `accountant_pack`（`kind`, `entries`, `cause`）。`accountant_pack` 只出现在导出和失败，不出现在恢复 |
 | `ai_request_done` / `ai_request_retry` / `ai_request_empty` / `ai_request_failed` | INFO / WARN / ERROR | AI 调用（`mode`, `model`, `duration_ms`, `in_chars`, `out_chars`, `reasoning_chars`, `finish_reason`, `http_status`, `drop`, `truncated`, `gear`）。HTTP 200 流结束只记一次 `ai_request_done`。`ai_request_empty` 只由 `runAssistantTurn` 记一次：网关正文为空，或解包后 `say` 与草稿卡都为空。同一次回合只走其中一条。不写提示词、回复、思维链或图片字节 |
 | `pdf_render_done` / `pdf_render_failed` | INFO / ERROR | PDF 渲染（`total_pages`, `selected_count`, `cause`）。Phase 3 由 `extractPdfReceipts` 发出 |
+| `scan_rejected` | WARN | 识票在写入前被拒绝。只记 `reason_code`：`scan_busy`、`context_changed`、`workspace_mismatch`、`camera_denied`、`photo_failed`、`attach_threw`。不记图片、路径、金额或商户 |
 | `fx_rate_fallback` | WARN | 公开汇率不可用，改用内置表（`cause`: `offline`\|`http_status`\|`invalid_body`，`quote_currency`，HTTP 失败另有 `http_status`）。不记响应正文，不记 `rate_e6` |
 | `calendar_export_done` | INFO | 日历导出（`channel`: `ics`\|`gemini_prompt`, `item_count`） |
 | `settings_saved` / `log_export_done` | INFO | 设置变更（仅布尔/枚举名：`chat_configured`、`vision_configured`、`font_preference`、`privacy_hidden`、`biometric_lock`，以及 Phase 1A 的 `include_in_net_worth`）。合并导出成功走 `log_export_done`，只带 `request_id` |
@@ -209,6 +210,8 @@ D:\FlowBook
 - **Phase 4B-2 已记的事件**：没有新事件名。偏好保存的 `settings_saved` 只有 `font_preference`（`system_inter` 或 `noto_sans_sc`）和 `privacy_hidden`。日历导出仍只有 `channel` 与 `item_count`。双模型保存仍只有 `chat_configured` 与 `vision_configured`。界面和日志不回显明文 `apiKey`。
 - **Phase 4C 已记的事件**：`backup_exported` / `backup_failed` 的 `kind` 增加 `accountant_pack`（只带 `entries` 或 `cause`，不带金额、账本名、描述）。生物识别开关的 `settings_saved` 只有 `biometric_lock`。字体加载失败记 `font_load_failed`，只有 `reason_code`。
 - **Phase 5A 已记的事件**：没有新事件名。模型探活复用 `ai_request_done` / `ai_request_failed`，字段仍是上表那一组。`in_chars` 为探活词长度。不记 `apiKey`、授权头或响应正文。汇率失败仍只记一次 `fx_rate_fallback`，不记 `rate_e6` 和响应正文。
+- **Phase 14.2** 复用 `scan_rejected` 与 `request_id`，只记 `reason_code`（相册拒绝、附件读取失败、原币缺失、账户币种不匹配、上下文失效及核心错误码）。PDF 缓存 URI 与页码仅随内存草稿生存，未进入正式 attachments、日志或聊天 JSON。对话持久化仅写通用历史提示。批量沿用逐笔提交，遇错停止并返回实际进度。
+- **Phase 14.1 已记的事件**：新增 `scan_rejected`。识票忙、账本或对话已换、确认时账本不一致、相机拒绝、拍照失败、附件流程未捕获异常，都只记这一条和 `reason_code`。不记原图、PDF 路径、金额或商户名。
 - **Phase 6 已记的事件**：新增 `account_calibrate_failed`。只在 `calibrateAccount` 失败时记一次。流动资金缺少同账本、同币种、未归档且 `includeInNetWorth === false`、名为「校准调整」的账户时，先按需创建这条隐藏户，再调用 `reconcileBalance`。成功不记该事件。主题 id、公司独立主题开关和思考档只写入 `preferences.json`，不新增 `settings_saved` 字段。对话历史按账本写在 `files/chats/chat-sessions-${workspaceId}.json`。成功的助手回合可以另存可选的 `thinking` 与 `thoughtSeconds`，这两项不进入 logger。`isForbiddenArchivePath` 同时拒绝 `sessions.json` 与 `chat-sessions-*.json`，两者都不进 `.flowbook` 或会计包。`degraded: true` 的失败句不写入该文件，也不进入下一轮 `history`。
 - **绝对禁止写入日志**：`apiKey`、`api_key`、`authorization`、`token`、`password`、`secret`、具体金额、账户余额、卡号、商户/客户/联系人姓名、票据原图、用户提示词正文、AI 回复正文、AI 思维链。`LogSanitizer` 按拆词丢掉含 `amount`、`balance`、`card`、`merchant`、`counterparty`、`prompt`、`content`、`reasoning`、`thought`、`image` 的键。最后一个词是 `chars` 或 `count` 的计数键保留，例如 `in_chars`、`out_chars`、`reasoning_chars`、`selected_count`、`item_count`。`reason_code` 保留。
 - **指标与链路**：未落地（V1 纯本地离线）。

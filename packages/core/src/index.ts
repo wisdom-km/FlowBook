@@ -3,7 +3,9 @@ export {
   SUPPORTED_CURRENCIES,
   addMinor,
   formatMinor,
+  formatMinorDigits,
   minorScale,
+  parseDecimalToMinor,
   subtractMinor,
   sumMinor,
 } from "./domain/money";
