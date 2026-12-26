@@ -55,6 +55,7 @@ function personalFlows(env: HubEnv, workspaceId: string): PeriodFlow[] | ScreenF
     }
     flows.push({
       accrualPeriod: entry.accrualPeriod,
+      txDate: entry.txDate,
       entryKind: entry.entryKind,
       approvalStatus: entry.approvalStatus,
       source: entry.source,

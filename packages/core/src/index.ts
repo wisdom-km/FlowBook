@@ -168,6 +168,8 @@ export { foldDraftCards, parseReplyBlocks, stripDanglingStars } from "./applicat
 export type { FoldedCards, FormatBlock } from "./application/assistant/replyFormat";
 export {
   accrualPeriodsOf,
+  monthRangeSelection,
+  normalizeCustomRange,
   personalPeriodShortTitle,
   personalPeriodTitle,
   selectionFor,

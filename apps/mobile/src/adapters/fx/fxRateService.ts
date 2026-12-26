@@ -15,7 +15,7 @@ import {
 import type { FxRateRecord } from "../sqlite/sqliteCatalog";
 
 const MODULE = "mobile.fx";
-const FX_TIMEOUT_MS = 10_000;
+const FX_TIMEOUT_MS = 3_500;
 
 export interface FxCacheStore {
   findFxRate(
@@ -31,9 +31,10 @@ export interface FxCacheStore {
 export interface FxRateServiceOptions {
   readonly store: FxCacheStore;
   readonly actor: ActorContext;
-  readonly fetchFn: (url: string) => Promise<Response>;
+  readonly fetchFn: (url: string, signal?: AbortSignal) => Promise<Response>;
   readonly logger: AppLogger;
   readonly buildUrl?: (query: FxRateQuery) => string;
+  readonly failureCooldownMs?: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -56,10 +57,14 @@ function referenceUrl(query: FxRateQuery): string {
   return `https://open.er-api.com/v6/latest/${query.baseCurrency}`;
 }
 
-function withTimeout(work: Promise<Response>): Promise<Response> {
+function withTimeout(fetchFn: FxRateServiceOptions["fetchFn"], url: string): Promise<Response> {
+  const controller = new AbortController();
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("timeout")), FX_TIMEOUT_MS);
-    work.then(
+    const timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error("timeout"));
+    }, FX_TIMEOUT_MS);
+    fetchFn(url, controller.signal).then(
       (value) => {
         clearTimeout(timer);
         resolve(value);
@@ -123,6 +128,26 @@ function rateFromBody(body: string, quote: string): number | null {
 export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
   const { store, actor, fetchFn, logger } = options;
   const urlFor = options.buildUrl ?? referenceUrl;
+  const cooldownMs = options.failureCooldownMs ?? 0;
+  const cooledUntil = new Map<string, number>();
+
+  function pairKey(query: FxRateQuery): string {
+    return `${query.workspaceId}|${query.baseCurrency}|${query.quoteCurrency}`;
+  }
+
+  function cooling(query: FxRateQuery): boolean {
+    if (cooldownMs <= 0) {
+      return false;
+    }
+    const until = cooledUntil.get(pairKey(query));
+    return until !== undefined && Date.now() < until;
+  }
+
+  function rememberFailure(query: FxRateQuery): void {
+    if (cooldownMs > 0) {
+      cooledUntil.set(pairKey(query), Date.now() + cooldownMs);
+    }
+  }
 
   function useFallback(query: FxRateQuery, cause: "offline" | "http_status" | "invalid_body", httpStatus: number | null): Result<FxRateQuote, DomainError> {
     logger.warn("fx_rate_fallback", query.requestId, MODULE, {
@@ -130,6 +155,7 @@ export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
       quote_currency: query.quoteCurrency,
       http_status: httpStatus,
     });
+    rememberFailure(query);
     return ok(fallbackQuote(query));
   }
 
@@ -159,9 +185,12 @@ export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
           source: cached.value.source,
         });
       }
+      if (cooling(query)) {
+        return ok(fallbackQuote(query));
+      }
       let response: Response;
       try {
-        response = await withTimeout(fetchFn(urlFor(query)));
+        response = await withTimeout(fetchFn, urlFor(query));
       } catch {
         return useFallback(query, "offline", null);
       }
@@ -189,6 +218,7 @@ export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
       if (!saved.ok) {
         return err(saved.error);
       }
+      cooledUntil.delete(pairKey(query));
       return ok({
         baseCurrency: query.baseCurrency,
         quoteCurrency: query.quoteCurrency,

@@ -19,6 +19,7 @@ import type { SqlExecutor } from "./sqlDriver";
 import {
   createAccount,
   createWorkspace,
+  findLatestFxRate as readLatestFxRate,
   listCategories,
   listWorkspaces,
   readAccountProfile,
@@ -233,6 +234,15 @@ export class SqliteLedgerStore implements LedgerStore {
     rateDate: string,
   ): Result<FxRateRecord | null, DomainError> {
     return findFxRate(this.db, actor, workspaceId, baseCurrency, quoteCurrency, rateDate);
+  }
+
+  findLatestFxRate(
+    actor: ActorContext,
+    workspaceId: string,
+    baseCurrency: string,
+    quoteCurrency: string,
+  ): Result<FxRateRecord | null, DomainError> {
+    return readLatestFxRate(this.db, actor, workspaceId, baseCurrency, quoteCurrency);
   }
 
   saveMerchantOverride(actor: ActorContext, input: MerchantOverride): Result<MerchantOverride, DomainError> {

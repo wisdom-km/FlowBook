@@ -10,7 +10,7 @@ import type {
   Workspace,
   WorkspaceType,
 } from "@flowbook/core";
-import type { AccountDraft, MerchantOverride, NewWorkspace } from "../adapters/sqlite/sqliteCatalog";
+import type { AccountDraft, FxRateRecord, MerchantOverride, NewWorkspace } from "../adapters/sqlite/sqliteCatalog";
 
 export interface AccountProfile {
   readonly id: string;
@@ -33,6 +33,19 @@ export interface AppLedger extends LedgerStore {
   createWorkspace(actor: ActorContext, input: NewWorkspace): Result<Workspace, DomainError>;
   createAccount(actor: ActorContext, input: AccountDraft): Result<Account, DomainError>;
   listMerchantOverrides(actor: ActorContext, workspaceId: string): Result<readonly MerchantOverride[], DomainError>;
+  findFxRate(
+    actor: ActorContext,
+    workspaceId: string,
+    baseCurrency: string,
+    quoteCurrency: string,
+    rateDate: string,
+  ): Result<FxRateRecord | null, DomainError>;
+  findLatestFxRate(
+    actor: ActorContext,
+    workspaceId: string,
+    baseCurrency: string,
+    quoteCurrency: string,
+  ): Result<FxRateRecord | null, DomainError>;
   close?(): void;
 }
 
