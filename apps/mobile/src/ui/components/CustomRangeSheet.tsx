@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { normalizeCustomRange } from "@flowbook/core";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { daysInMonth, monthRangeSelection, tryNormalizeCustomRange } from "@flowbook/core";
 import { FlowBottomSheet } from "./FlowBottomSheet";
 import { SegmentedControl } from "./SegmentedControl";
 import { useAppTheme } from "../tokens/ThemeContext";
@@ -21,16 +21,6 @@ interface CustomRangeSheetProps {
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");
-}
-
-function daysInMonth(year: number, month: number): number {
-  if (month === 2) {
-    return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28;
-  }
-  if (month === 4 || month === 6 || month === 9 || month === 11) {
-    return 30;
-  }
-  return 31;
 }
 
 function parts(value: string): { readonly year: number; readonly month: number; readonly day: number } {
@@ -70,6 +60,7 @@ export function CustomRangeSheet(props: CustomRangeSheetProps) {
   const [focus, setFocus] = useState<End>("start");
   const [start, setStart] = useState(props.startDate);
   const [end, setEnd] = useState(props.endDate);
+  const [invalid, setInvalid] = useState(false);
   useEffect(() => {
     if (!props.visible) {
       return;
@@ -77,6 +68,7 @@ export function CustomRangeSheet(props: CustomRangeSheetProps) {
     setStart(props.startDate);
     setEnd(props.endDate);
     setFocus("start");
+    setInvalid(false);
     setPane(wholeMonths(props.startDate, props.endDate) ? "month" : "day");
   }, [props.visible, props.startDate, props.endDate]);
   const focused = focus === "start" ? start : end;
@@ -104,15 +96,27 @@ export function CustomRangeSheet(props: CustomRangeSheetProps) {
     setPane(next);
   };
   const apply = (): void => {
-    const left = pane === "month" ? monthStamp(start, "start") : start;
-    const right = pane === "month" ? monthStamp(end, "end") : end;
-    try {
-      const range = normalizeCustomRange(left, right);
+    if (pane === "month") {
+      const startParts = parts(start);
+      const endParts = parts(end);
+      const range = monthRangeSelection(startParts.year, startParts.month, endParts.year, endParts.month);
+      if (range.startDate === undefined || range.endDate === undefined) {
+        setInvalid(true);
+        return;
+      }
+      setInvalid(false);
       props.onApply(range.startDate, range.endDate);
       props.onClose();
-    } catch {
       return;
     }
+    const range = tryNormalizeCustomRange(start, end);
+    if (range === null) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    props.onApply(range.startDate, range.endDate);
+    props.onClose();
   };
   const startKey = parts(start).year * 12 + parts(start).month;
   const endKey = parts(end).year * 12 + parts(end).month;
@@ -129,6 +133,7 @@ export function CustomRangeSheet(props: CustomRangeSheetProps) {
   };
   return (
     <FlowBottomSheet visible={props.visible} onClose={props.onClose}>
+      <ScrollView style={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <SegmentedControl
         options={[{ id: "month" as const, label: monthLabel }, { id: "day" as const, label: dayLabel }]}
         value={pane}
@@ -207,14 +212,17 @@ export function CustomRangeSheet(props: CustomRangeSheetProps) {
             );
           })}
       </View>
+      {invalid ? <Text style={[styles.invalid, { color: theme.ink }]}>日期范围无效，请重新选择</Text> : null}
       <Pressable accessibilityRole="button" onPress={apply} style={[styles.apply, { backgroundColor: theme.primary }]}>
         <Text style={{ color: theme.onPrimary, fontWeight: typeRole.emphasis }}>应用该区间</Text>
       </Pressable>
+      </ScrollView>
     </FlowBottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
+  body: { maxHeight: 520 },
   slots: { flexDirection: "row", gap: 8, marginTop: 12 },
   slot: { borderRadius: 12, borderWidth: 1, flex: 1, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
   step: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
@@ -223,5 +231,6 @@ const styles = StyleSheet.create({
   stepLabel: { fontSize: 16, fontWeight: "700" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
   cell: { alignItems: "center", borderRadius: 10, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
+  invalid: { marginTop: 8 },
   apply: { alignItems: "center", borderRadius: 14, marginTop: 16, minHeight: MIN_TOUCH_TARGET, justifyContent: "center" },
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   monthRangeSelection,
   normalizeCustomRange,
+  tryNormalizeCustomRange,
   personalPeriodShortTitle,
   personalPeriodTitle,
   summarizePersonalPeriod,
@@ -95,5 +96,13 @@ describe("phase 10 custom date ranges", () => {
       flow({ txDate: "2026-06-15", entryKind: "standard", debitBaseMinor: 15 }),
     ], selection);
     expect(summary.expenseMinor).toBe(15);
+  });
+
+  it("returns null for an illegal day and keeps both months when the span is reversed", () => {
+    expect(tryNormalizeCustomRange("2026-02-29", "2026-03-01")).toBeNull();
+    const selection = monthRangeSelection(2026, 6, 2026, 2);
+    expect(selection.startDate).toBe("2026-02-01");
+    expect(selection.endDate).toBe("2026-06-30");
+    expect(personalPeriodTitle(selection)).toBe("2026年2月 – 6月");
   });
 });

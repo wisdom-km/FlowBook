@@ -51,7 +51,7 @@ export function selectionFor(today: string, mode: PersonalPeriodMode): PersonalP
   return { mode, year, month, quarter: Math.floor((month - 1) / 3) + 1 };
 }
 
-function daysInMonth(year: number, month: number): number {
+export function daysInMonth(year: number, month: number): number {
   if (month === 2) {
     return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28;
   }
@@ -74,14 +74,22 @@ function readDate(value: string): { readonly year: number; readonly month: numbe
   return { year, month, day };
 }
 
-export function normalizeCustomRange(startDate: string, endDate: string): { readonly startDate: string; readonly endDate: string } {
+export function tryNormalizeCustomRange(startDate: string, endDate: string): { readonly startDate: string; readonly endDate: string } | null {
   if (readDate(startDate) === null || readDate(endDate) === null) {
-    throw new Error("invalid date range");
+    return null;
   }
   if (startDate > endDate) {
     return { startDate: endDate, endDate: startDate };
   }
   return { startDate, endDate };
+}
+
+export function normalizeCustomRange(startDate: string, endDate: string): { readonly startDate: string; readonly endDate: string } {
+  const range = tryNormalizeCustomRange(startDate, endDate);
+  if (range === null) {
+    throw new Error("invalid date range");
+  }
+  return range;
 }
 
 export function monthRangeSelection(startYear: number, startMonth: number, endYear: number, endMonth: number): PersonalPeriodSelection {
@@ -144,10 +152,8 @@ function rangeLabel(selection: PersonalPeriodSelection): string | null {
   if (selection.mode !== "custom_range" || selection.startDate === undefined || selection.endDate === undefined) {
     return null;
   }
-  let range: { readonly startDate: string; readonly endDate: string };
-  try {
-    range = normalizeCustomRange(selection.startDate, selection.endDate);
-  } catch {
+  const range = tryNormalizeCustomRange(selection.startDate, selection.endDate);
+  if (range === null) {
     return "自定义区间";
   }
   const start = readDate(range.startDate);

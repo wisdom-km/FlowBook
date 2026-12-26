@@ -269,9 +269,10 @@ describe("phase 10 speed, scroll, dock, and range", () => {
     expect(source("src/adapters/fx/fxRateService.ts")).toContain("FX_TIMEOUT_MS = 3_500");
     expect(source("src/adapters/fx/fxRateService.ts")).toContain("new AbortController()");
     expect(source("src/composition/appGraph.ts")).toContain("failureCooldownMs: 300_000");
+    expect(source("src/composition/appGraph.ts")).toContain("fetchFn: (url, signal) => globalThis.fetch(url, signal === undefined ? undefined : { signal }),");
   });
 
-  it("uses the newest non-fallback sqlite rate before a background refresh", () => {
+  it("uses the newest non-fallback sqlite rate before a background refresh", async () => {
     const { store, actor } = openBook();
     must(store.createAccount(actor, account("usd", "USD")));
     must(store.saveFxRate(actor, {
@@ -301,6 +302,26 @@ describe("phase 10 speed, scroll, dock, and range", () => {
     refreshRatesInBackground(deps, workspace);
     expect(fetches).toBe(1);
     expect(must(store.findFxRate(actor, "ws-p", "USD", "CNY", "2026-12-26"))).toBeNull();
+    const warnings: Array<{ event: string; requestId: string; line: string }> = [];
+    const failing = {
+      ...deps,
+      requestId: () => "req-bg",
+      fx: { async getRate() { throw new Error("boom secret 7.30"); } },
+      logger: {
+        info: logger().info,
+        error: logger().error,
+        warn: (event: string, requestId: string, module: string, fields?: LogFields) => {
+          warnings.push({ event, requestId, line: LogLine.format({ timestamp: NOW, level: "WARN", event, requestId, module, fields }) });
+        },
+      },
+    };
+    refreshRatesInBackground(failing, workspace);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(warnings).toEqual([expect.objectContaining({ event: "fx_rate_fallback", requestId: "req-bg" })]);
+    expect(warnings[0]?.line).toContain("| req-bg |");
+    expect(warnings[0]?.line).not.toContain("boom");
+    expect(warnings[0]?.line).not.toContain("7.30");
+    expect(source("src/composition/assetRead.ts")).not.toContain(".catch(() => {})");
   });
 
   it("locks the scroll guard, rounded dock, and custom range sheet", () => {
@@ -310,6 +331,11 @@ describe("phase 10 speed, scroll, dock, and range", () => {
     expect(home).toContain("userDraggingRef");
     expect(home).toContain("if (userDraggingRef.current)");
     expect(home).toContain("onContentSizeChange");
+    expect(home).toContain("onMomentumScrollBegin");
+    expect(home).toContain("syncAway(event.nativeEvent);\n          userDraggingRef.current = false;");
+    expect(home).not.toContain("scrollMetricsRef");
+    expect(home).not.toContain("velocity");
+    expect(home).toContain("if (!awayFromTail.current && !userDraggingRef.current) {\n        stick();");
     expect(home).toContain("scrollToEnd({ animated: false })");
     expect(home).toContain("height: 24");
     const dock = source("src/ui/components/FlowTabBar.tsx");
@@ -325,6 +351,10 @@ describe("phase 10 speed, scroll, dock, and range", () => {
       expect(file).toContain("MIN_TOUCH_TARGET");
     }
     expect(sheet).toContain("应用该区间");
+    expect(sheet).toContain("monthRangeSelection");
+    expect(sheet).toContain("tryNormalizeCustomRange");
+    expect(sheet).toContain("<ScrollView");
+    expect(sheet).not.toContain("catch { return; }");
     expect(personal).toContain('id: "custom_range"');
     expect(personal).toContain("自定义");
   });

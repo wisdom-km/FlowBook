@@ -15,16 +15,8 @@ function fail(requestId: string, message: string): ScreenFailure {
 }
 
 async function liveTable(deps: AppControllerDeps, workspace: Workspace): Promise<{ readonly table: CnyPerUnitE6 | undefined; readonly offline: boolean }> {
-  const accounts = deps.store.listAccounts(deps.actor, workspace.id);
-  const currencies = new Set<Workspace["baseCurrency"]>();
-  if (accounts.ok) {
-    for (const account of accounts.value) {
-      if (account.includeInNetWorth && account.currency !== "CNY" && account.currency !== workspace.baseCurrency) {
-        currencies.add(account.currency);
-      }
-    }
-  }
-  if (currencies.size === 0) {
+  const currencies = foreignCurrencies(deps, workspace);
+  if (currencies.length === 0) {
     return { table: undefined, offline: false };
   }
   if (deps.fx === null) {
@@ -113,7 +105,13 @@ export function refreshRatesInBackground(deps: AppControllerDeps, workspace: Wor
   if (fresh) {
     return;
   }
-  void liveRatesFor(deps, workspace).catch(() => {});
+  void liveRatesFor(deps, workspace).catch(() => {
+    deps.logger.warn("fx_rate_fallback", deps.requestId(), "mobile.fx", {
+      cause: "offline",
+      quote_currency: workspace.baseCurrency,
+      http_status: null,
+    });
+  });
 }
 
 export async function readAssets(

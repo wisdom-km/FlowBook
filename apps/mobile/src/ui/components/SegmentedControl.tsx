@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, radius, typeRole } from "../tokens/tokens";
+import { radius, typeRole } from "../tokens/tokens";
 
 interface SegmentedOption<T extends string> {
   readonly id: T;
@@ -29,7 +29,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
             accessibilityState={{ selected: on }}
             hitSlop={{ top: 4, bottom: 4 }}
             onPress={() => props.onChange(option.id)}
-            style={[styles.item, { backgroundColor: on ? theme.primary : "transparent", borderRadius: round, minHeight: props.itemMinHeight ?? MIN_TOUCH_TARGET }]}
+            style={[styles.item, { backgroundColor: on ? theme.primary : "transparent", borderRadius: round, minHeight: props.itemMinHeight ?? 36 }]}
           >
             <Text style={{ color: on ? theme.onPrimary : theme.inkMuted, fontSize: 13, fontWeight: typeRole.emphasis }}>{option.label}</Text>
           </Pressable>
@@ -49,6 +49,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flex: 1,
     justifyContent: "center",
-    minHeight: MIN_TOUCH_TARGET,
+    minHeight: 36,
   },
 });

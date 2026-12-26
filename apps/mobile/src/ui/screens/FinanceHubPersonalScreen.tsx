@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ChevronRight } from "lucide-react-native";
-import { monthRangeSelection, normalizeCustomRange, selectionFor, shiftPersonalPeriod, type PersonalPeriodSelection } from "@flowbook/core";
+import { monthRangeSelection, selectionFor, shiftPersonalPeriod, tryNormalizeCustomRange, type PersonalPeriodSelection } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
 import { CustomRangeSheet } from "../components/CustomRangeSheet";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
@@ -144,7 +144,10 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
         dayLabel="精确日期"
         onClose={() => setPicking(false)}
         onApply={(startDate, endDate) => {
-          const range = normalizeCustomRange(startDate, endDate);
+          const range = tryNormalizeCustomRange(startDate, endDate);
+          if (range === null) {
+            return;
+          }
           const year = Number(range.startDate.slice(0, 4));
           const month = Number(range.startDate.slice(5, 7));
           setSelection({
@@ -155,7 +158,6 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
             startDate: range.startDate,
             endDate: range.endDate,
           });
-          setPicking(false);
         }}
       />
     </View>

@@ -91,7 +91,7 @@ export async function createAppGraph(): Promise<AppGraph> {
         store,
         actor,
         logger,
-        fetchFn: (url) => globalThis.fetch(url),
+        fetchFn: (url, signal) => globalThis.fetch(url, signal === undefined ? undefined : { signal }),
         failureCooldownMs: 300_000,
       }),
       chat: createChatWorkspaceStore(),

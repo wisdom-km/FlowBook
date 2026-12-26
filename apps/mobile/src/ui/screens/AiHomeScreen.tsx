@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent } from "react-native";
 import { ArrowUp, ChevronRight, Menu, SquarePen } from "lucide-react-native";
 import { unpackAssistantReply } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
@@ -59,8 +59,11 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const awayFromTail = useRef(false);
   const userDraggingRef = useRef(false);
-  const scrollMetricsRef = useRef({ contentHeight: 0, layoutHeight: 0, offsetY: 0 });
   const keyboardOpenRef = useRef(false);
+  const syncAway = (native: NativeScrollEvent): void => {
+    const gap = native.contentSize.height - native.layoutMeasurement.height - native.contentOffset.y;
+    awayFromTail.current = gap > 48;
+  };
   const firstMessageId = messages[0]?.id ?? null;
   useEffect(() => {
     awayFromTail.current = false;
@@ -122,7 +125,9 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         setSendError(`${result.message} ${result.requestId}`);
       }
       props.onChange();
-      stick();
+      if (!awayFromTail.current && !userDraggingRef.current) {
+        stick();
+      }
     }).catch(() => {
       setSendError("这次发送没有完成。请再试一次。");
     }).finally(() => {
@@ -187,15 +192,8 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           props.controller.beginUserDrag();
         }}
         onScroll={(event) => {
-          const native = event.nativeEvent;
-          scrollMetricsRef.current = {
-            contentHeight: native.contentSize.height,
-            layoutHeight: native.layoutMeasurement.height,
-            offsetY: native.contentOffset.y,
-          };
           if (userDraggingRef.current) {
-            const gap = scrollMetricsRef.current.contentHeight - scrollMetricsRef.current.layoutHeight - scrollMetricsRef.current.offsetY;
-            awayFromTail.current = gap > 48;
+            syncAway(event.nativeEvent);
           }
           props.controller.noteScroll();
           if (props.controller.dismissKeyboard()) {
@@ -204,19 +202,16 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           }
         }}
         onScrollEndDrag={(event) => {
-          const native = event.nativeEvent;
-          const gap = native.contentSize.height - native.layoutMeasurement.height - native.contentOffset.y;
-          awayFromTail.current = gap > 48;
-          const speed = native.velocity?.y ?? 0;
-          if (speed === 0) {
-            userDraggingRef.current = false;
-            props.controller.endUserDrag();
-          }
+          syncAway(event.nativeEvent);
+          userDraggingRef.current = false;
+          props.controller.endUserDrag();
+        }}
+        onMomentumScrollBegin={() => {
+          userDraggingRef.current = true;
+          props.controller.beginUserDrag();
         }}
         onMomentumScrollEnd={(event) => {
-          const native = event.nativeEvent;
-          const gap = native.contentSize.height - native.layoutMeasurement.height - native.contentOffset.y;
-          awayFromTail.current = gap > 48;
+          syncAway(event.nativeEvent);
           userDraggingRef.current = false;
           props.controller.endUserDrag();
         }}

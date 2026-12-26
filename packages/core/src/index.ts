@@ -98,7 +98,6 @@ export type {
 export {
   advanceNextRunDate,
   annualProjectedMinor,
-  daysInMonth,
   evaluateDueRules,
   monthlyEquivalentMinor,
   parseIsoDate,
@@ -168,8 +167,10 @@ export { foldDraftCards, parseReplyBlocks, stripDanglingStars } from "./applicat
 export type { FoldedCards, FormatBlock } from "./application/assistant/replyFormat";
 export {
   accrualPeriodsOf,
+  daysInMonth,
   monthRangeSelection,
   normalizeCustomRange,
+  tryNormalizeCustomRange,
   personalPeriodShortTitle,
   personalPeriodTitle,
   selectionFor,
