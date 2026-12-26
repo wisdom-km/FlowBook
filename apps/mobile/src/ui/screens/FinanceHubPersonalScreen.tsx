@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { ChevronRight } from "lucide-react-native";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { monthRangeSelection, selectionFor, shiftPersonalPeriod, tryNormalizeCustomRange, type PersonalPeriodSelection } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
 import { CustomRangeSheet } from "../components/CustomRangeSheet";
@@ -67,20 +67,21 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
         <SegmentedControl options={MODES} value={shownMode} onChange={choose} />
       </View>
       <View style={styles.period}>
-        {current.mode === "custom_range" ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="修改区间" onPress={() => setPicking(true)} style={[styles.titleHit, { backgroundColor: theme.wash }]}>
-            <Text style={[styles.periodTitle, { color: theme.ink }]}>{`${model.periodTitle} ▾`}</Text>
+        {current.mode === "custom_range" ? <View style={styles.arrowSlot} /> : (
+          <Pressable accessibilityRole="button" accessibilityLabel="上一期间" onPress={() => setSelection(shiftPersonalPeriod(current, -1))} style={styles.arrowSlot}>
+            <ChevronLeft size={18} color={theme.primary} strokeWidth={ICON_STROKE} />
           </Pressable>
-        ) : (
-          <>
-            <Pressable accessibilityRole="button" accessibilityLabel="上一期间" onPress={() => setSelection(shiftPersonalPeriod(current, -1))} style={styles.chevron}>
-              <Text style={[styles.chevronText, { color: theme.primary }]}>‹</Text>
-            </Pressable>
-            <Text style={[styles.periodTitle, { color: theme.ink }]}>{model.periodTitle}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="下一期间" onPress={() => setSelection(shiftPersonalPeriod(current, 1))} style={styles.chevron}>
-              <Text style={[styles.chevronText, { color: theme.primary }]}>›</Text>
-            </Pressable>
-          </>
+        )}
+        <View style={styles.periodMid}>
+          <Pressable accessibilityRole="button" accessibilityLabel="修改区间" hitSlop={{ top: 4, bottom: 4 }} onPress={() => setPicking(true)} style={[styles.periodCapsule, { backgroundColor: theme.wash }]}>
+            <Text numberOfLines={1} style={[styles.periodTitle, { color: theme.ink }]}>{model.periodTitle}</Text>
+            <ChevronDown size={15} color={theme.inkMuted} strokeWidth={ICON_STROKE} />
+          </Pressable>
+        </View>
+        {current.mode === "custom_range" ? <View style={styles.arrowSlot} /> : (
+          <Pressable accessibilityRole="button" accessibilityLabel="下一期间" onPress={() => setSelection(shiftPersonalPeriod(current, 1))} style={styles.arrowSlot}>
+            <ChevronRight size={18} color={theme.primary} strokeWidth={ICON_STROKE} />
+          </Pressable>
         )}
       </View>
       <ScrollView contentContainerStyle={styles.content}>
@@ -140,8 +141,7 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
         visible={picking}
         startDate={ranged.startDate ?? `${current.year}-01-01`}
         endDate={ranged.endDate ?? `${current.year}-01-31`}
-        monthLabel="按月区间"
-        dayLabel="精确日期"
+        today={model.today}
         onClose={() => setPicking(false)}
         onApply={(startDate, endDate) => {
           const range = tryNormalizeCustomRange(startDate, endDate);
@@ -192,11 +192,11 @@ function Shortcut(props: { readonly title: string; readonly detail: string; read
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   modes: { paddingHorizontal: 12, paddingTop: 8 },
-  period: { alignItems: "center", flexDirection: "row", justifyContent: "center", minHeight: 36 },
-  chevron: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
-  chevronText: { fontSize: 22, fontWeight: "700" },
-  periodTitle: { fontSize: 16, fontWeight: "700", marginHorizontal: 8 },
-  titleHit: { alignItems: "center", borderRadius: 16, minHeight: MIN_TOUCH_TARGET, justifyContent: "center", paddingHorizontal: 12 },
+  period: { alignItems: "center", flexDirection: "row", marginTop: 6, minHeight: 44, paddingHorizontal: 12 },
+  arrowSlot: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET, width: 44 },
+  periodMid: { alignItems: "center", flex: 1, minHeight: MIN_TOUCH_TARGET, justifyContent: "center" },
+  periodCapsule: { alignItems: "center", borderRadius: 16, flexDirection: "row", gap: 4, maxWidth: "100%", minHeight: 36, paddingHorizontal: 14 },
+  periodTitle: { flexShrink: 1, fontSize: 15, fontVariant: tabularNums, fontWeight: "700" },
   content: { padding: 12, gap: 12 },
   head: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingTop: 12 },
   columns: { flexDirection: "row" },

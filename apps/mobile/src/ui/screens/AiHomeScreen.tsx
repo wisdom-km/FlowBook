@@ -75,10 +75,26 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   };
   const stickRef = useRef(stick);
   stickRef.current = stick;
+  const followTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (followTimer.current !== null) {
+        clearTimeout(followTimer.current);
+      }
+    };
+  }, []);
   const followExpand = (): void => {
     awayFromTail.current = false;
     userDraggingRef.current = false;
     requestAnimationFrame(() => requestAnimationFrame(() => stickRef.current()));
+    if (followTimer.current !== null) {
+      clearTimeout(followTimer.current);
+    }
+    followTimer.current = setTimeout(() => {
+      if (!awayFromTail.current && !userDraggingRef.current) {
+        stickRef.current();
+      }
+    }, 60);
   };
   const tailId = messages[messages.length - 1]?.id ?? "";
   useEffect(() => {

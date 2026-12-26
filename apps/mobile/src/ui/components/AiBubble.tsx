@@ -27,11 +27,19 @@ interface AiBubbleProps {
   readonly onLayoutExpand?: () => void;
 }
 
+function normalizeThought(raw: string): string {
+  return raw.replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function isLongThought(text: string): boolean {
+  return text.length > 180 || text.split("\n").length > 6;
+}
+
 function RichLine(props: { readonly text: string; readonly heading?: boolean; readonly inRow?: boolean; readonly callout?: boolean }) {
   const theme = useAppTheme();
   const parts = props.text.split("**");
   return (
-    <Text style={[props.heading ? styles.heading : styles.body, { color: theme.ink }, props.inRow ? styles.flexFill : null, props.callout ? styles.calloutText : null]}>
+    <Text style={[props.heading ? styles.heading : styles.body, { color: props.heading ? theme.primary : theme.ink }, props.inRow ? styles.flexFill : null, props.callout ? styles.calloutText : null]}>
       {parts.map((part, index) =>
         index % 2 === 1 ? (
           <Text key={`${index}-${part}`} style={styles.bold}>{part}</Text>
@@ -102,6 +110,7 @@ export function AiBubble(props: AiBubbleProps) {
   const [openThinking, setOpenThinking] = useState(props.defaultThinkingOpen === true);
   const [openCards, setOpenCards] = useState(false);
   const skipExpand = useRef(true);
+  const thoughtHeight = useRef(0);
   const theme = useAppTheme();
   useEffect(() => {
     if (skipExpand.current) {
@@ -111,13 +120,22 @@ export function AiBubble(props: AiBubbleProps) {
     props.onLayoutExpand?.();
   }, [openThinking, openCards]);
   const user = props.role === "user";
-  const thinking = props.thinking ?? "";
+  const cleanThinking = normalizeThought(props.thinking ?? "");
   const live = props.live === true;
   const seconds = props.thoughtSeconds ?? 0;
-  const hasThinking = thinking.trim().length > 0;
+  const hasThinking = cleanThinking.length > 0;
   const blocks = user ? [] : live ? parseReplyBlocks(props.text) : props.blocks;
   const hasBody = blocks.length > 0 || props.text.trim().length > 0;
   const visible = openCards ? props.cards : props.cards.slice(0, props.hiddenCount > 0 ? 4 : props.cards.length);
+  const noteThoughtLayout = (height: number): void => {
+    if (height === thoughtHeight.current) {
+      return;
+    }
+    thoughtHeight.current = height;
+    if (openThinking) {
+      props.onLayoutExpand?.();
+    }
+  };
   const body = user ? (
     props.text.trim().length > 0 ? <Text style={[styles.body, { color: theme.ink }]}>{props.text}</Text> : null
   ) : blocks.length > 0 ? (
@@ -146,6 +164,7 @@ export function AiBubble(props: AiBubbleProps) {
   if (user) {
     return <View style={[styles.userBubble, { backgroundColor: theme.wash, borderColor: theme.border }]}>{body}</View>;
   }
+  const collapsedGap = hasThinking && !openThinking && hasBody;
   return (
     <View style={styles.assistant}>
       <View style={styles.head}>
@@ -163,7 +182,7 @@ export function AiBubble(props: AiBubbleProps) {
         {hasThinking ? (
           <Pressable
             accessibilityRole="button"
-            hitSlop={{ top: 8, bottom: 8 }}
+            hitSlop={{ top: 12, bottom: 12 }}
             onPress={() => setOpenThinking((value) => !value)}
             style={[styles.capsule, { backgroundColor: theme.surfaceSubtle }]}
           >
@@ -171,13 +190,25 @@ export function AiBubble(props: AiBubbleProps) {
           </Pressable>
         ) : null}
         {hasThinking && openThinking ? (
-          <ScrollView style={[styles.thoughtPane, { borderLeftColor: theme.border }]} nestedScrollEnabled>
-            <Text style={[styles.thought, { color: theme.inkMuted }]}>{thinking}</Text>
-          </ScrollView>
+          <View onLayout={(event) => noteThoughtLayout(event.nativeEvent.layout.height)} style={[styles.thoughtBox, { backgroundColor: theme.surfaceSubtle }]}>
+            {!isLongThought(cleanThinking) ? (
+              <View style={[styles.thoughtRail, { borderLeftColor: theme.border }]}>
+                <Text style={[styles.thought, { color: theme.inkMuted }]}>{cleanThinking}</Text>
+              </View>
+            ) : (
+              <ScrollView style={styles.thoughtScroll} contentContainerStyle={styles.thoughtScrollContent} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+                <View style={[styles.thoughtRail, { borderLeftColor: theme.border }]}>
+                  <Text style={[styles.thought, { color: theme.inkMuted }]}>{cleanThinking}</Text>
+                </View>
+              </ScrollView>
+            )}
+          </View>
         ) : null}
-        {hasThinking && hasBody ? <View style={[styles.rule, { backgroundColor: theme.border }]} /> : null}
-        {body}
-        {extras}
+        {hasThinking && openThinking && hasBody ? <View style={[styles.rule, { backgroundColor: theme.border }]} /> : null}
+        <View style={collapsedGap ? styles.afterThought : null}>
+          {body}
+          {extras}
+        </View>
       </View>
     </View>
   );
@@ -201,21 +232,25 @@ const styles = StyleSheet.create({
   assistantBubble: { borderRadius: 16, borderWidth: 0.8, paddingHorizontal: 14, paddingVertical: 10 },
   capsule: { alignSelf: "flex-start", borderRadius: 10, paddingHorizontal: 9, paddingVertical: 4 },
   capsuleText: { fontSize: 12, fontWeight: typeRole.emphasis },
-  thoughtPane: { borderLeftWidth: 2, marginTop: 6, maxHeight: 160, paddingLeft: 10 },
+  thoughtBox: { borderRadius: 10, marginTop: 6, paddingHorizontal: 10, paddingVertical: 7 },
+  thoughtRail: { borderLeftWidth: 2.5, paddingLeft: 8 },
+  thoughtScroll: { flexGrow: 0, maxHeight: 150 },
+  thoughtScrollContent: { flexGrow: 0 },
   thought: { fontSize: 12.5, lineHeight: 19 },
-  rule: { height: 0.5, marginVertical: 8 },
-  blocks: { gap: 4 },
-  body: { fontSize: 15, lineHeight: 22 },
+  afterThought: { marginTop: 8 },
+  rule: { height: StyleSheet.hairlineWidth, marginVertical: 8 },
+  blocks: { gap: 3 },
+  body: { fontSize: 15, fontVariant: tabularNums, lineHeight: 21 },
   bold: { fontWeight: typeRole.emphasis },
-  heading: { fontSize: 15.5, fontWeight: "700", lineHeight: 22 },
-  spacer: { height: 8 },
-  list: { gap: 2 },
+  heading: { fontSize: 14.5, fontWeight: "700", lineHeight: 20, marginTop: 4 },
+  spacer: { height: 4 },
+  list: { gap: 3 },
   item: { alignItems: "flex-start", flexDirection: "row" },
-  marker: { fontSize: 15, fontWeight: "700", lineHeight: 22, marginRight: 7 },
-  callout: { alignItems: "stretch", borderRadius: 8, flexDirection: "row", overflow: "hidden" },
+  marker: { fontSize: 15, fontWeight: "700", lineHeight: 21, marginRight: 6 },
+  callout: { alignItems: "stretch", borderRadius: 10, flexDirection: "row", marginTop: 4, overflow: "hidden" },
   calloutBar: { width: 3 },
   flexFill: { flex: 1 },
-  calloutText: { paddingHorizontal: 10, paddingVertical: 7 },
+  calloutText: { fontSize: 13.5, lineHeight: 19, paddingHorizontal: 10, paddingVertical: 7 },
   divider: { height: 1 },
   alert: { backgroundColor: color.warningWash, borderRadius: radius.thumb, marginTop: 8, padding: 8 },
   alertText: { color: color.warning, fontWeight: typeRole.emphasis },

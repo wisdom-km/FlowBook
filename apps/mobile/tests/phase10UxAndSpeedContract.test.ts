@@ -345,12 +345,11 @@ describe("phase 10 speed, scroll, dock, and range", () => {
     expect(dock).toContain('key={`${tab.id}-${active ? "on" : "off"}`}');
     const sheet = source("src/ui/components/CustomRangeSheet.tsx");
     const personal = source("src/ui/screens/FinanceHubPersonalScreen.tsx");
-    for (const file of [sheet, personal]) {
-      expect(file).toContain("按月区间");
-      expect(file).toContain("精确日期");
-      expect(file).toContain("MIN_TOUCH_TARGET");
-    }
-    expect(sheet).toContain("应用该区间");
+    expect(sheet).toContain("月份选择");
+    expect(sheet).toContain("自定义时间");
+    expect(sheet).toContain("确定");
+    expect(sheet).toContain("MIN_TOUCH_TARGET");
+    expect(personal).toContain("MIN_TOUCH_TARGET");
     expect(sheet).toContain("monthRangeSelection");
     expect(sheet).toContain("tryNormalizeCustomRange");
     expect(sheet).toContain("<ScrollView");

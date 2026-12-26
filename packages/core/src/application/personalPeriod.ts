@@ -92,6 +92,31 @@ export function normalizeCustomRange(startDate: string, endDate: string): { read
   return range;
 }
 
+export type QuickRangePreset = "1m" | "3m" | "6m" | "1y";
+
+const QUICK_MONTHS: Record<QuickRangePreset, number> = {
+  "1m": 1,
+  "3m": 3,
+  "6m": 6,
+  "1y": 12,
+};
+
+export function quickRangeSelection(today: string, preset: QuickRangePreset): PersonalPeriodSelection {
+  const parsed = readDate(today) ?? { year: 2026, month: 1, day: 1 };
+  const index = parsed.year * 12 + (parsed.month - 1) - QUICK_MONTHS[preset];
+  const year = Math.floor(index / 12);
+  const month = mod(index, 12) + 1;
+  const day = Math.min(parsed.day, daysInMonth(year, month));
+  return {
+    mode: "custom_range",
+    year,
+    month,
+    quarter: Math.floor((month - 1) / 3) + 1,
+    startDate: `${year}-${pad(month)}-${pad(day)}`,
+    endDate: `${parsed.year}-${pad(parsed.month)}-${pad(parsed.day)}`,
+  };
+}
+
 export function monthRangeSelection(startYear: number, startMonth: number, endYear: number, endMonth: number): PersonalPeriodSelection {
   let fromYear = startYear;
   let fromMonth = startMonth;
