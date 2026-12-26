@@ -2,7 +2,7 @@ export type FormatBlock =
   | { readonly kind: "paragraph"; readonly text: string; readonly bolds: readonly string[] }
   | { readonly kind: "heading"; readonly text: string }
   | { readonly kind: "ul"; readonly items: readonly string[] }
-  | { readonly kind: "ol"; readonly items: readonly string[] }
+  | { readonly kind: "ol"; readonly items: readonly { readonly number: string; readonly text: string }[] }
   | { readonly kind: "callout"; readonly text: string }
   | { readonly kind: "divider" }
   | { readonly kind: "spacer" };
@@ -97,22 +97,44 @@ function takeList(lines: readonly string[], start: number, pattern: RegExp, grou
   return { items, next: index };
 }
 
+function takeOrdered(lines: readonly string[], start: number): { readonly items: { readonly number: string; readonly text: string }[]; readonly next: number } {
+  const items: { readonly number: string; readonly text: string }[] = [];
+  let index = start;
+  while (index < lines.length) {
+    const matched = ORDERED.exec(stripDanglingStars((lines[index] ?? "").trim()));
+    const number = matched?.[1];
+    const body = matched?.[2];
+    if (number === undefined || body === undefined) {
+      break;
+    }
+    items.push({ number, text: stripDanglingStars(body).trim() });
+    index += 1;
+  }
+  return { items, next: index };
+}
+
 export function parseReplyBlocks(source: string): readonly FormatBlock[] {
   const blocks: FormatBlock[] = [];
   const lines = source.split(/\r?\n/);
   let index = 0;
   while (index < lines.length) {
-    const trimmed = stripDanglingStars(lines[index] ?? "").trim();
-    if (trimmed.length === 0) {
+    const raw = (lines[index] ?? "").trim();
+    if (raw.length === 0 || DIVIDER.test(raw)) {
       const last = blocks[blocks.length - 1];
-      if (last !== undefined && last.kind !== "spacer") {
+      if (DIVIDER.test(raw)) {
+        blocks.push({ kind: "divider" });
+      } else if (last !== undefined && last.kind !== "spacer") {
         blocks.push({ kind: "spacer" });
       }
       index += 1;
       continue;
     }
-    if (DIVIDER.test(trimmed)) {
-      blocks.push({ kind: "divider" });
+    const trimmed = stripDanglingStars(raw).trim();
+    if (trimmed.length === 0) {
+      const last = blocks[blocks.length - 1];
+      if (last !== undefined && last.kind !== "spacer") {
+        blocks.push({ kind: "spacer" });
+      }
       index += 1;
       continue;
     }
@@ -135,7 +157,7 @@ export function parseReplyBlocks(source: string): readonly FormatBlock[] {
       continue;
     }
     if (ORDERED.test(trimmed)) {
-      const list = takeList(lines, index, ORDERED, 2);
+      const list = takeOrdered(lines, index);
       blocks.push({ kind: "ol", items: list.items });
       index = list.next;
       continue;

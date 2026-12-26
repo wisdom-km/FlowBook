@@ -27,7 +27,7 @@ export function FlowTabBar(props: FlowTabBarProps) {
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
   return (
-    <View style={[styles.bar, { backgroundColor: theme.dock }]}>
+    <View style={[styles.bar, { backgroundColor: theme.dock, borderTopColor: theme.border }]}>
       <View style={styles.row}>
         {TABS.map((tab) => {
           const active = tab.id === props.selected;
@@ -57,7 +57,7 @@ export function FlowTabBar(props: FlowTabBarProps) {
 }
 
 const styles = StyleSheet.create({
-  bar: { width: "100%" },
+  bar: { borderTopWidth: 0.8, width: "100%" },
   row: { flexDirection: "row", minHeight: 58 },
   tab: { alignItems: "center", flex: 1, justifyContent: "center", paddingBottom: 6, paddingTop: 6 },
   capsule: { alignItems: "center", borderRadius: 15, height: 30, justifyContent: "center", width: 56 },

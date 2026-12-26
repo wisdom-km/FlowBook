@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Sparkles } from "lucide-react-native";
 import { parseReplyBlocks, type FormatBlock } from "@flowbook/core";
@@ -27,11 +27,11 @@ interface AiBubbleProps {
   readonly onLayoutExpand?: () => void;
 }
 
-function RichLine(props: { readonly text: string; readonly bold?: boolean }) {
+function RichLine(props: { readonly text: string; readonly heading?: boolean; readonly inRow?: boolean; readonly callout?: boolean }) {
   const theme = useAppTheme();
   const parts = props.text.split("**");
   return (
-    <Text style={[styles.body, { color: theme.ink, flex: 1 }, props.bold ? styles.bold : null]}>
+    <Text style={[props.heading ? styles.heading : styles.body, { color: theme.ink }, props.inRow ? styles.flexFill : null, props.callout ? styles.calloutText : null]}>
       {parts.map((part, index) =>
         index % 2 === 1 ? (
           <Text key={`${index}-${part}`} style={styles.bold}>{part}</Text>
@@ -43,14 +43,17 @@ function RichLine(props: { readonly text: string; readonly bold?: boolean }) {
   );
 }
 
-function ListBlock(props: { readonly kind: "ul" | "ol"; readonly items: readonly string[] }) {
+function ListBlock(props: { readonly block: Extract<FormatBlock, { kind: "ul" | "ol" }> }) {
   const theme = useAppTheme();
+  const rows = props.block.kind === "ul"
+    ? props.block.items.map((text) => ({ marker: "•", text }))
+    : props.block.items.map((item) => ({ marker: `${item.number}.`, text: item.text }));
   return (
     <View style={styles.list}>
-      {props.items.map((item, step) => (
-        <View key={`${props.kind}-${step}`} style={styles.item}>
-          <Text style={[styles.marker, { color: theme.primary }]}>{props.kind === "ul" ? "•" : `${step + 1}.`}</Text>
-          <RichLine text={item} />
+      {rows.map((row, step) => (
+        <View key={`${props.block.kind}-${step}`} style={styles.item}>
+          <Text style={[styles.marker, { color: theme.primary }]}>{row.marker}</Text>
+          <RichLine text={row.text} inRow />
         </View>
       ))}
     </View>
@@ -69,16 +72,16 @@ export function ReplyBlocks(props: { readonly blocks: readonly FormatBlock[] }) 
           return <RichLine key={`p-${index}`} text={block.text} />;
         }
         if (block.kind === "heading") {
-          return <Text key={`h-${index}`} style={[styles.heading, { color: theme.ink }]}>{block.text}</Text>;
+          return <RichLine key={`h-${index}`} text={block.text} heading />;
         }
         if (block.kind === "ul" || block.kind === "ol") {
-          return <ListBlock key={`${block.kind}-${index}`} kind={block.kind} items={block.items} />;
+          return <ListBlock key={`${block.kind}-${index}`} block={block} />;
         }
         if (block.kind === "callout") {
           return (
             <View key={`c-${index}`} style={[styles.callout, { backgroundColor: theme.wash }]}>
               <View style={[styles.calloutBar, { backgroundColor: theme.primary }]} />
-              <Text style={[styles.body, styles.calloutText, { color: theme.ink }]}>{block.text}</Text>
+              <RichLine text={block.text} inRow callout />
             </View>
           );
         }
@@ -98,7 +101,15 @@ function thoughtLabel(live: boolean, seconds: number): string {
 export function AiBubble(props: AiBubbleProps) {
   const [openThinking, setOpenThinking] = useState(props.defaultThinkingOpen === true);
   const [openCards, setOpenCards] = useState(false);
+  const skipExpand = useRef(true);
   const theme = useAppTheme();
+  useEffect(() => {
+    if (skipExpand.current) {
+      skipExpand.current = false;
+      return;
+    }
+    props.onLayoutExpand?.();
+  }, [openThinking, openCards]);
   const user = props.role === "user";
   const thinking = props.thinking ?? "";
   const live = props.live === true;
@@ -107,9 +118,6 @@ export function AiBubble(props: AiBubbleProps) {
   const blocks = user ? [] : live ? parseReplyBlocks(props.text) : props.blocks;
   const hasBody = blocks.length > 0 || props.text.trim().length > 0;
   const visible = openCards ? props.cards : props.cards.slice(0, props.hiddenCount > 0 ? 4 : props.cards.length);
-  const notify = (): void => {
-    props.onLayoutExpand?.();
-  };
   const body = user ? (
     props.text.trim().length > 0 ? <Text style={[styles.body, { color: theme.ink }]}>{props.text}</Text> : null
   ) : blocks.length > 0 ? (
@@ -129,7 +137,7 @@ export function AiBubble(props: AiBubbleProps) {
         </Pressable>
       ))}
       {props.hiddenCount > 0 ? (
-        <Pressable accessibilityRole="button" onPress={() => { setOpenCards((value) => !value); notify(); }} style={styles.hit}>
+        <Pressable accessibilityRole="button" onPress={() => setOpenCards((value) => !value)} style={styles.hit}>
           <Text style={[styles.fold, { color: theme.primary }]}>{openCards ? "收起草稿" : `展开其余 ${props.hiddenCount} 张`}</Text>
         </Pressable>
       ) : null}
@@ -156,7 +164,7 @@ export function AiBubble(props: AiBubbleProps) {
           <Pressable
             accessibilityRole="button"
             hitSlop={{ top: 8, bottom: 8 }}
-            onPress={() => { setOpenThinking((value) => !value); notify(); }}
+            onPress={() => setOpenThinking((value) => !value)}
             style={[styles.capsule, { backgroundColor: theme.surfaceSubtle }]}
           >
             <Text style={[styles.capsuleText, { color: theme.inkMuted, fontVariant: tabularNums }]}>{`${thoughtLabel(live, seconds)}${openThinking ? " ▾" : " ▸"}`}</Text>
@@ -206,7 +214,8 @@ const styles = StyleSheet.create({
   marker: { fontSize: 15, fontWeight: "700", lineHeight: 22, marginRight: 7 },
   callout: { alignItems: "stretch", borderRadius: 8, flexDirection: "row", overflow: "hidden" },
   calloutBar: { width: 3 },
-  calloutText: { flex: 1, paddingHorizontal: 10, paddingVertical: 7 },
+  flexFill: { flex: 1 },
+  calloutText: { paddingHorizontal: 10, paddingVertical: 7 },
   divider: { height: 1 },
   alert: { backgroundColor: color.warningWash, borderRadius: radius.thumb, marginTop: 8, padding: 8 },
   alertText: { color: color.warning, fontWeight: typeRole.emphasis },

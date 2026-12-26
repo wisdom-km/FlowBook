@@ -92,11 +92,11 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
             <View key={row.categoryId || "none"} style={styles.share}>
               <View style={styles.shareHead}>
                 <Text style={[styles.name, styles.grow, { color: theme.ink }]}>{row.name}</Text>
-                <Text style={{ color: theme.inkMuted, fontVariant: tabularNums }}>{`${row.percent}%`}</Text>
+                <Text style={{ color: theme.inkMuted, fontVariant: tabularNums }}>{hidden ? "**%" : `${row.percent}%`}</Text>
                 <Text style={{ color: theme.ink, fontVariant: tabularNums }}>{formatNumberOnly(row.amountMinor, model.currency, hidden)}</Text>
               </View>
               <View style={[styles.track, { backgroundColor: theme.wash }]}>
-                <View style={[styles.fill, { backgroundColor: theme.primary, width: `${row.percent}%` }]} />
+                <View style={[styles.fill, { backgroundColor: theme.primary, width: hidden ? "0%" : `${row.percent}%` }]} />
               </View>
             </View>
           ))}
@@ -187,7 +187,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   modes: { paddingHorizontal: 12, paddingTop: 8 },
   period: { alignItems: "center", flexDirection: "row", justifyContent: "center", minHeight: 36 },
-  chevron: { alignItems: "center", height: 36, justifyContent: "center", width: 36 },
+  chevron: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
   chevronText: { fontSize: 22, fontWeight: "700" },
   periodTitle: { fontSize: 16, fontWeight: "700", marginHorizontal: 8 },
   content: { padding: 12, gap: 12 },
@@ -207,6 +207,6 @@ const styles = StyleSheet.create({
   shortcut: { alignItems: "center", flexDirection: "row", gap: 8 },
   shortcutCopy: { flex: 1 },
   picks: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },
-  pick: { borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8 },
+  pick: { borderRadius: 12, minHeight: MIN_TOUCH_TARGET, justifyContent: "center", paddingHorizontal: 10 },
   confirm: { alignItems: "center", borderRadius: 14, marginTop: 16, minHeight: MIN_TOUCH_TARGET, justifyContent: "center" },
 });

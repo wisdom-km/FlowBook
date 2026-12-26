@@ -1,6 +1,7 @@
 import {
   addMinor,
   annualProjectedMinor,
+  categoryIdForEntry,
   calculateHistoricalActivity,
   evaluateDueRules,
   lockAccrualPeriod,
@@ -57,7 +58,7 @@ function personalFlows(env: HubEnv, workspaceId: string): PeriodFlow[] | ScreenF
       entryKind: entry.entryKind,
       approvalStatus: entry.approvalStatus,
       source: entry.source,
-      categoryId: entry.categoryId,
+      categoryId: categoryIdForEntry(entry, entries.value),
       categoryKind: entry.categoryKind,
       debitBaseMinor,
     });

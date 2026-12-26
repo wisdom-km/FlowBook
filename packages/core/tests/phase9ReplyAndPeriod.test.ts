@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   FALLBACK_CNY_PER_UNIT_E6,
+  addMinor,
   buildLedgerDigest,
   calculateAssets,
+  ok,
   parseReplyBlocks,
+  postRefund,
   postStandard,
   selectionFor,
   shiftPersonalPeriod,
@@ -97,7 +100,20 @@ describe("phase 9 reply format and personal period", () => {
     ]);
     expect(blocks[0]).toEqual({ kind: "heading", text: "本月结论" });
     expect(blocks[2]).toEqual({ kind: "ul", items: ["甲", "乙", "丙", "丁"] });
-    expect(blocks[4]).toEqual({ kind: "ol", items: ["第一步", "第二步", "第三步：细项", "步骤："] });
+    expect(blocks[4]).toEqual({
+      kind: "ol",
+      items: [
+        { number: "1", text: "第一步" },
+        { number: "2", text: "第二步" },
+        { number: "3", text: "第三步：细项" },
+        { number: "1", text: "步骤：" },
+      ],
+    });
+    expect(parseReplyBlocks("***")).toEqual([{ kind: "divider" }]);
+    expect(parseReplyBlocks("1. 甲\n\n2. 乙").filter((block) => block.kind === "ol")).toEqual([
+      { kind: "ol", items: [{ number: "1", text: "甲" }] },
+      { kind: "ol", items: [{ number: "2", text: "乙" }] },
+    ]);
     expect(blocks[6]).toEqual({ kind: "callout", text: "底部提醒" });
     expect(blocks[9]).toEqual({ kind: "callout", text: "不要改数字" });
     expect(blocks[11]).toEqual({ kind: "heading", text: "短标题：" });
@@ -209,16 +225,121 @@ describe("phase 9 reply format and personal period", () => {
       entryKind: "standard",
       categoryName: "餐饮",
       currency: "CNY",
-      accountName: "spend",
+      accountName: "cash",
+      description: "午饭",
     });
+    expect(packet.facts.recentFlows[0]?.accountName).not.toBe("spend");
     const text = packet.messages[1]?.content ?? "";
     expect(text).toContain("expense_by_category:");
     expect(text).toContain("餐饮=CNY 14.00");
     expect(text).toContain("holdings_by_currency:");
     expect(text).toContain("USD native=USD 100.00");
     expect(text).toContain("recent_flows:");
-    expect(text).toContain("2026-12-23 standard 餐饮 CNY 14.00 spend");
+    expect(text).toContain("2026-12-23 standard 餐饮 CNY 14.00 cash 午饭");
     expect(text).not.toContain("1400");
     expect(text).not.toContain("8000000");
+  });
+
+  it("negates a liability holding and keeps the signed sum on net worth", () => {
+    const ws = workspace("ws-h", "personal", "CNY");
+    const who = actor("owner", [ws.id]);
+    const store = new MemoryLedgerStore();
+    store.seed({
+      workspaces: [ws],
+      accounts: [
+        account({ id: "cash", workspaceId: ws.id, groupKind: "liquid", currency: "CNY", openingBalanceMinor: 30_000 }),
+        account({ id: "debt", workspaceId: ws.id, groupKind: "liability", currency: "USD", openingBalanceMinor: 2_000 }),
+      ],
+    });
+    const rates = { ...FALLBACK_CNY_PER_UNIT_E6, USD: 7_000_000 };
+    const packet = must(buildLedgerDigest({
+      store,
+      actor: who,
+      workspaceId: ws.id,
+      liveRates: rates,
+      rules: [],
+      calendar: {
+        year: 2026,
+        month: 12,
+        workspaceType: "personal",
+        filter: "all",
+        rules: [],
+        cards: [],
+        agreements: [],
+      },
+      history: [],
+      userText: "净资产",
+    }));
+    const assets = must(calculateAssets(store, who, ws.id, rates));
+    const usd = packet.facts.holdingsByCurrency.find((row) => row.currency === "USD");
+    expect(packet.facts.holdingsByCurrency.map((row) => row.currency)).toEqual(["CNY", "USD"]);
+    expect(packet.facts.holdingsByCurrency[0]?.nativeMinor).toBe(30_000);
+    expect(usd?.nativeMinor).toBe(-2_000);
+    expect(usd?.baseMinor).toBeLessThan(0);
+    let signed = 0;
+    for (const row of packet.facts.holdingsByCurrency) {
+      signed = addMinor(signed, row.baseMinor);
+    }
+    expect(signed).toBe(assets.netWorthMinor);
+    expect(signed).toBe(packet.facts.netWorthMinor);
+  });
+
+  it("applies a refund to the original entry's current category", () => {
+    const book = personalBook(20_000);
+    must(postStandard(book.store, book.ctx, {
+      entryId: "spend-1",
+      workspaceId: book.ws.id,
+      txDate: DAY,
+      accrualPeriod: PERIOD,
+      description: "午饭",
+      categoryKind: "expense",
+      categoryId: "food",
+      paymentAccountId: "cash",
+      categoryAccountId: "spend",
+      amountMinor: 10_000,
+    }));
+    must(postRefund(book.store, book.ctx, {
+      entryId: "refund-1",
+      workspaceId: book.ws.id,
+      txDate: DAY,
+      accrualPeriod: PERIOD,
+      description: "退回",
+      cashAccountId: "cash",
+      principalAccountId: "spend",
+      originalEntryId: "spend-1",
+      amountMinor: 2_500,
+    }));
+    must(book.store.runInTransaction((tx) => {
+      const listed = tx.listEntries(book.ctx.actor, book.ws.id);
+      if (!listed.ok) {
+        return listed;
+      }
+      const original = listed.value.find((entry) => entry.id === "spend-1");
+      if (original === undefined) {
+        throw new Error("missing original");
+      }
+      tx.updateEntry({ ...original, categoryId: "transit" });
+      return ok(original.id);
+    }));
+    const packet = must(buildLedgerDigest({
+      store: book.store,
+      actor: book.ctx.actor,
+      workspaceId: book.ws.id,
+      accrualPeriod: PERIOD,
+      categoryNames: { food: "餐饮", transit: "交通" },
+      rules: [],
+      calendar: {
+        year: 2026,
+        month: 12,
+        workspaceType: "personal",
+        filter: "all",
+        rules: [],
+        cards: [],
+        agreements: [],
+      },
+      history: [],
+      userText: "分类变了",
+    }));
+    expect(packet.facts.expenseByCategory).toEqual([{ categoryId: "transit", categoryName: "交通", amountMinor: 7_500 }]);
   });
 });

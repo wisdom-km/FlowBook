@@ -123,7 +123,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 20, fontWeight: typeRole.emphasis },
   today: { alignItems: "center", borderRadius: radius.pill, height: 32, justifyContent: "center", paddingHorizontal: 10 },
   todaySlot: { height: 32, width: 76 },
-  segment: { alignSelf: "center", marginTop: 8, width: 196 },
+  segment: { alignSelf: "center", marginVertical: 8, width: 196 },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   card: { borderRadius: radius.card, borderWidth: 1, marginTop: 12, padding: 8 },
   monthNav: { flexDirection: "row", justifyContent: "space-between" },

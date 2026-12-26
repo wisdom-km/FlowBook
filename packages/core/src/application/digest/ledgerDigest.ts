@@ -237,7 +237,7 @@ function renderFacts(facts: LedgerDigestFacts): string {
     "holdings_by_currency:",
     ...facts.holdingsByCurrency.map((row) => `${row.currency} native=${formatMinor(row.nativeMinor, row.currency)} base=${formatMinor(row.baseMinor, facts.baseCurrency)}`),
     "recent_flows:",
-    ...facts.recentFlows.map((row) => `${row.txDate} ${row.entryKind} ${row.categoryName} ${formatMinor(row.amountMinor, row.currency)} ${row.accountName}`),
+    ...facts.recentFlows.map((row) => `${row.txDate} ${row.entryKind} ${row.categoryName} ${formatMinor(row.amountMinor, row.currency)} ${row.accountName} ${row.description}`),
   ].join("\n");
 }
 

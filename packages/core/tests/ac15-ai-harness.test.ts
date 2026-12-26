@@ -289,7 +289,7 @@ describe("ai harness core", () => {
     expect(blocks[0]).toEqual({ kind: "heading", text: "本月结论" });
     expect(blocks[1]).toMatchObject({ kind: "paragraph", bolds: ["甲", "乙"] });
     expect(blocks[2]).toEqual({ kind: "ul", items: ["第一项", "第二项"] });
-    expect(blocks[3]).toEqual({ kind: "ol", items: ["先做", "再做"] });
+    expect(blocks[3]).toEqual({ kind: "ol", items: [{ number: "1", text: "先做" }, { number: "2", text: "再做" }] });
     expect(blocks[4]).toEqual({ kind: "callout", text: "不要改数字" });
     const six = foldDraftCards(["a", "b", "c", "d", "e", "f"]);
     expect(six.visibleCount).toBe(4);

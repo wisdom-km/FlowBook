@@ -174,6 +174,9 @@ export {
   shiftPersonalPeriod,
   summarizePersonalPeriod,
 } from "./application/personalPeriod";
+export { categoryIdForEntry } from "./application/digest/digestLines";
+export { summarizeCurrencyHoldings } from "./domain/currencyHoldings";
+export type { CurrencyHolding, CurrencyHoldingInput } from "./domain/currencyHoldings";
 export type {
   CategorySpend,
   PeriodFlow,

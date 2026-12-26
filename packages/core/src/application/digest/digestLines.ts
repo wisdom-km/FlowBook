@@ -1,7 +1,8 @@
 import type { LedgerStore } from "../ports/ledgerStore";
 import { summarizeTaggedFlows, type CategorySpend } from "../personalPeriod";
 import type { AccountSnapshot } from "../useCases/calculateAssets";
-import type { Account, ActorContext } from "../../domain/ledgerTypes";
+import { summarizeCurrencyHoldings } from "../../domain/currencyHoldings";
+import type { Account, ActorContext, JournalEntry, JournalLine } from "../../domain/ledgerTypes";
 import { addMinor, type CurrencyCode } from "../../domain/money";
 import { err, ok, type DomainError, type Result } from "../../domain/result";
 
@@ -24,12 +25,28 @@ export interface RecentFlowFact {
   readonly amountMinor: number;
   readonly currency: CurrencyCode;
   readonly accountName: string;
+  readonly description: string;
 }
 
 export interface DigestDetail {
   readonly expenseByCategory: readonly ExpenseCategoryFact[];
   readonly holdingsByCurrency: readonly HoldingFact[];
   readonly recentFlows: readonly RecentFlowFact[];
+}
+
+const TRANSITION_NAMES = ["校准调整", "日常支出", "日常收入"] as const;
+
+export function categoryIdForEntry(
+  entry: Pick<JournalEntry, "entryKind" | "categoryId" | "parentEntryId" | "workspaceId">,
+  entries: readonly Pick<JournalEntry, "id" | "workspaceId" | "categoryId">[],
+): string | null {
+  if (entry.entryKind === "refund" && entry.parentEntryId !== null) {
+    const parent = entries.find((item) => item.id === entry.parentEntryId && item.workspaceId === entry.workspaceId);
+    if (parent !== undefined && parent.categoryId !== null && parent.categoryId.length > 0) {
+      return parent.categoryId;
+    }
+  }
+  return entry.categoryId;
 }
 
 function categoryName(categoryId: string, names: Readonly<Record<string, string>> | undefined): string {
@@ -45,33 +62,46 @@ function holdingsOf(
   base: CurrencyCode,
 ): readonly HoldingFact[] {
   const byId = new Map(accounts.map((account) => [account.id, account]));
-  const native = new Map<string, number>();
-  const equated = new Map<string, number>();
-  for (const snapshot of snapshots) {
-    if (!snapshot.included) {
-      continue;
-    }
+  const rows = snapshots.flatMap((snapshot) => {
     const account = byId.get(snapshot.accountId);
     if (account === undefined) {
-      continue;
+      return [];
     }
-    native.set(account.currency, addMinor(native.get(account.currency) ?? 0, snapshot.nativeMinor));
-    equated.set(account.currency, addMinor(equated.get(account.currency) ?? 0, snapshot.valuationBaseMinor));
-  }
-  const codes = [...native.keys()].sort((left, right) => {
-    if (left === base) {
-      return -1;
-    }
-    if (right === base) {
-      return 1;
-    }
-    return left.localeCompare(right);
+    return [{
+      currency: account.currency,
+      nativeMinor: snapshot.nativeMinor,
+      baseEquivalentMinor: snapshot.valuationBaseMinor,
+      included: snapshot.included,
+      groupKind: account.groupKind,
+    }];
   });
-  return codes.map((currency) => ({
-    currency: currency as CurrencyCode,
-    nativeMinor: native.get(currency) ?? 0,
-    baseMinor: equated.get(currency) ?? 0,
+  return summarizeCurrencyHoldings(rows, base).map((row) => ({
+    currency: row.currency,
+    nativeMinor: row.nativeMinor,
+    baseMinor: row.baseEquivalentMinor,
   }));
+}
+
+function hiddenTransition(account: Account): boolean {
+  return !account.includeInNetWorth && TRANSITION_NAMES.some((name) => name === account.name);
+}
+
+function displayLine(lines: readonly JournalLine[], byId: ReadonlyMap<string, Account>): JournalLine | undefined {
+  const real = lines.find((line) => {
+    const account = byId.get(line.accountId);
+    return account !== undefined && account.includeInNetWorth && !hiddenTransition(account);
+  });
+  if (real !== undefined) {
+    return real;
+  }
+  const visible = lines.find((line) => {
+    const account = byId.get(line.accountId);
+    return account !== undefined && !hiddenTransition(account);
+  });
+  if (visible !== undefined) {
+    return visible;
+  }
+  return lines.find((line) => line.direction === "credit") ?? lines[0];
 }
 
 export function readDigestDetail(
@@ -88,6 +118,7 @@ export function readDigestDetail(
   if (!entries.ok) {
     return entries;
   }
+  const byId = new Map(accounts.map((account) => [account.id, account]));
   const flows = [];
   for (const entry of entries.value) {
     const lines = store.listEntryLines(actor, entry.id);
@@ -105,7 +136,7 @@ export function readDigestDetail(
       entryKind: entry.entryKind,
       approvalStatus: entry.approvalStatus,
       source: entry.source,
-      categoryId: entry.categoryId,
+      categoryId: categoryIdForEntry(entry, entries.value),
       categoryKind: entry.categoryKind,
       debitBaseMinor,
     });
@@ -127,18 +158,19 @@ export function readDigestDetail(
     if (!lines.ok) {
       return err(lines.error);
     }
-    const primary = lines.value.find((line) => line.direction === "debit") ?? lines.value[0];
+    const primary = displayLine(lines.value, byId);
     if (primary === undefined) {
       continue;
     }
-    const account = store.getAccount(actor, primary.accountId);
+    const account = byId.get(primary.accountId);
     recentFlows.push({
       txDate: entry.txDate,
       entryKind: entry.entryKind,
-      categoryName: categoryName(entry.categoryId ?? "", categoryNames),
+      categoryName: categoryName(categoryIdForEntry(entry, entries.value) ?? "", categoryNames),
       amountMinor: primary.amountMinor,
       currency: primary.currency,
-      accountName: account.ok ? account.value.name : primary.accountId,
+      accountName: account?.name ?? primary.accountId,
+      description: entry.description,
     });
   }
   return ok({

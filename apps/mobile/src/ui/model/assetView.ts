@@ -1,9 +1,10 @@
-import { addMinor, crossRateE6, FALLBACK_CNY_PER_UNIT_E6, type CnyPerUnitE6, type CurrencyCode } from "@flowbook/core";
+import { crossRateE6, FALLBACK_CNY_PER_UNIT_E6, summarizeCurrencyHoldings, type CnyPerUnitE6, type CurrencyCode } from "@flowbook/core";
 
 export interface CurrencyTotal {
   readonly currency: CurrencyCode;
   readonly nativeMinor: number;
   readonly baseEquivalentMinor: number;
+  readonly percent: number;
 }
 
 export function currencyTotalsOf(
@@ -16,31 +17,12 @@ export function currencyTotalsOf(
   }[],
   base: CurrencyCode,
 ): readonly CurrencyTotal[] {
-  const native = new Map<string, number>();
-  const equated = new Map<string, number>();
-  for (const row of rows) {
-    if (!row.included) {
-      continue;
-    }
-    const sign = row.groupKind === "liability" ? -1 : 1;
-    native.set(row.currency, addMinor(native.get(row.currency) ?? 0, sign * row.nativeMinor));
-    equated.set(row.currency, addMinor(equated.get(row.currency) ?? 0, sign * row.baseEquivalentMinor));
-  }
-  const ranked = [...native.keys()].map((currency) => ({
-    currency: currency as CurrencyCode,
-    nativeMinor: native.get(currency) ?? 0,
-    equated: equated.get(currency) ?? 0,
+  return summarizeCurrencyHoldings(rows, base).map((row) => ({
+    currency: row.currency,
+    nativeMinor: row.nativeMinor,
+    baseEquivalentMinor: row.baseEquivalentMinor,
+    percent: row.sharePercent,
   }));
-  ranked.sort((left, right) => {
-    if (left.currency === base) {
-      return -1;
-    }
-    if (right.currency === base) {
-      return 1;
-    }
-    return right.equated - left.equated;
-  });
-  return ranked.map((row) => ({ currency: row.currency, nativeMinor: row.nativeMinor, baseEquivalentMinor: row.equated }));
 }
 
 function rateText(rateE6: number): string {

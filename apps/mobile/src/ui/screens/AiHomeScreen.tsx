@@ -71,6 +71,10 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   };
   const stickRef = useRef(stick);
   stickRef.current = stick;
+  const followExpand = (): void => {
+    awayFromTail.current = false;
+    requestAnimationFrame(() => requestAnimationFrame(() => stickRef.current()));
+  };
   const tailId = messages[messages.length - 1]?.id ?? "";
   useEffect(() => {
     if (!awayFromTail.current) {
@@ -99,6 +103,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
     if (text.length === 0 || pending) {
       return;
     }
+    awayFromTail.current = false;
     setDraft("");
     setLive("");
     setLiveThinking("");
@@ -203,7 +208,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
                 cards={[]}
                 hiddenCount={0}
                 onPressCard={props.onOpenCard}
-                onLayoutExpand={() => requestAnimationFrame(() => stickRef.current())}
+                onLayoutExpand={followExpand}
               />
             ) : null}
             <View style={styles.tailSpace} />
@@ -221,7 +226,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
             cards={item.cards}
             hiddenCount={item.hiddenCount}
             onPressCard={props.onOpenCard}
-            onLayoutExpand={index === messages.length - 1 ? () => requestAnimationFrame(() => stickRef.current()) : undefined}
+            onLayoutExpand={index === messages.length - 1 ? followExpand : undefined}
           />
         )}
       />

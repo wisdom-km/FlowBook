@@ -24,18 +24,6 @@ interface AssetsOverviewScreenProps {
   readonly onOpenAddValuation: () => void;
 }
 
-function sharePercent(amountMinor: number, rows: readonly { readonly baseEquivalentMinor: number }[]): number {
-  let total = 0;
-  for (const row of rows) {
-    total += row.baseEquivalentMinor < 0 ? -row.baseEquivalentMinor : row.baseEquivalentMinor;
-  }
-  if (total === 0) {
-    return 0;
-  }
-  const amount = amountMinor < 0 ? -amountMinor : amountMinor;
-  return Math.round((amount * 100) / total);
-}
-
 function accountHint(cardLast4: string | null, currency: string, base: string): string | null {
   const tailed = cardLast4 !== null && cardLast4.length > 0;
   if (!tailed && currency === base) {
@@ -102,7 +90,7 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
                 base={model.currency}
                 hidden={hidden}
                 split={split}
-                percent={sharePercent(row.baseEquivalentMinor, model.currencyTotals)}
+                percent={row.percent}
               />
             ))}
           </View>
@@ -153,10 +141,11 @@ function CurrencyLine(props: {
   const mark = currencyMarkOf(props.currency);
   const native = formatNumberOnly(props.nativeMinor, props.currency, props.hidden);
   const equated = formatNumberOnly(props.baseEquivalentMinor, props.base, props.hidden);
+  const share = props.hidden ? "**%" : `${props.percent}%`;
   const primary = props.split ? native : props.currency === props.base ? equated : `≈ ${equated}`;
   const secondary = props.split
-    ? props.currency === props.base ? `占比 ${props.percent}%` : `≈ ${equated} ${props.base}`
-    : `原币 ${native} · 占比 ${props.percent}%`;
+    ? props.currency === props.base ? `占比 ${share}` : `≈ ${equated} ${props.base}`
+    : `原币 ${native} · 占比 ${share}`;
   return (
     <View style={[styles.currencyCard, { backgroundColor: theme.surfaceSubtle }]}>
       <View style={styles.currencyMark}>
