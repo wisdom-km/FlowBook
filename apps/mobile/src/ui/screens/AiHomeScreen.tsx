@@ -60,6 +60,8 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   const awayFromTail = useRef(false);
   const userDraggingRef = useRef(false);
   const keyboardOpenRef = useRef(false);
+  const contentHeightRef = useRef(0);
+  const layoutHeightRef = useRef(0);
   const syncAway = (native: NativeScrollEvent): void => {
     const gap = native.contentSize.height - native.layoutMeasurement.height - native.contentOffset.y;
     awayFromTail.current = gap > 48;
@@ -70,17 +72,26 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   }, [workspaceId, firstMessageId]);
   const stick = () => {
     props.controller.beginProgrammaticScroll();
+    if (contentHeightRef.current > 0 && layoutHeightRef.current > 0) {
+      const maxOffset = Math.max(0, contentHeightRef.current - layoutHeightRef.current);
+      scrollRef.current?.scrollTo({ y: maxOffset, animated: false });
+    }
     scrollRef.current?.scrollToEnd({ animated: false });
     requestAnimationFrame(() => props.controller.endProgrammaticScroll());
   };
   const stickRef = useRef(stick);
   stickRef.current = stick;
   const followTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settleTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   useEffect(() => {
     return () => {
       if (followTimer.current !== null) {
         clearTimeout(followTimer.current);
       }
+      for (const timer of settleTimersRef.current) {
+        clearTimeout(timer);
+      }
+      settleTimersRef.current = [];
     };
   }, []);
   const followExpand = (): void => {
@@ -95,6 +106,24 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         stickRef.current();
       }
     }, 60);
+  };
+  const scheduleTailSettle = (): void => {
+    for (const timer of settleTimersRef.current) {
+      clearTimeout(timer);
+    }
+    settleTimersRef.current = [];
+    requestAnimationFrame(() => {
+      if (!awayFromTail.current && !userDraggingRef.current) {
+        stickRef.current();
+      }
+    });
+    for (const delay of [80, 240]) {
+      settleTimersRef.current.push(setTimeout(() => {
+        if (!awayFromTail.current && !userDraggingRef.current) {
+          stickRef.current();
+        }
+      }, delay));
+    }
   };
   const tailId = messages[messages.length - 1]?.id ?? "";
   useEffect(() => {
@@ -113,6 +142,11 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
     });
     const hide = Keyboard.addListener("keyboardDidHide", () => {
       keyboardOpenRef.current = false;
+      requestAnimationFrame(() => {
+        if (!awayFromTail.current && !userDraggingRef.current) {
+          stickRef.current();
+        }
+      });
     });
     return () => {
       show.remove();
@@ -127,6 +161,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
     awayFromTail.current = false;
     userDraggingRef.current = false;
     requestAnimationFrame(() => requestAnimationFrame(() => stickRef.current()));
+    scheduleTailSettle();
     setDraft("");
     setLive("");
     setLiveThinking("");
@@ -193,16 +228,8 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={16}
-        onContentSizeChange={() => {
-          if (!awayFromTail.current && !userDraggingRef.current) {
-            stickRef.current();
-          }
-        }}
-        onLayout={() => {
-          if (keyboardOpenRef.current && !awayFromTail.current && !userDraggingRef.current) {
-            stickRef.current();
-          }
-        }}
+        onContentSizeChange={(_width, height) => { contentHeightRef.current = height; if (!awayFromTail.current && !userDraggingRef.current) { stickRef.current(); requestAnimationFrame(() => { if (!awayFromTail.current && !userDraggingRef.current) { stickRef.current(); } }); } }}
+        onLayout={(event) => { layoutHeightRef.current = event.nativeEvent.layout.height; if (!awayFromTail.current && !userDraggingRef.current) { stickRef.current(); } }}
         onScrollBeginDrag={() => {
           userDraggingRef.current = true;
           props.controller.beginUserDrag();
