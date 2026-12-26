@@ -115,7 +115,7 @@ D:\FlowBook
 
 - `LedgerStore`：账本读写与事务。核心单测用 `MemoryLedgerStore`。手机适配器是 `apps/mobile/src/adapters/sqlite/sqliteLedgerStore.ts` 的 `SqliteLedgerStore`，经 `authorizeWorkspace` 读写，事务使用 SQLite `BEGIN` / `COMMIT` / `ROLLBACK`。
 - `AiGatewayPort`：解耦对话推理模型与视觉识图模型（`streamChat` / `extractVision` / `testModelConnection`）。V1 适配器是 `apps/mobile/src/adapters/ai/openAiGateway.ts`，对话和识图各自一套 `baseUrl` / `model` / `apiKey`。探活实现在 `modelProbe.ts`：最小 `POST /chat/completions`，`max_tokens` 为 8，不流式，10 秒超时。V2 换后端代理时只换适配器。
-- `FxRatePort`：每日公开汇率缓存 + 内置静态兜底汇率。适配器是 `apps/mobile/src/adapters/fx/fxRateService.ts`，读写已有的 `fx_rates_cache`，不新建表。默认地址是 `https://open.er-api.com/v6/latest/${base}`。报价按字符串小数转成 `rate_e6` 整数，不走浮点乘法。旧的整数 `rate_e6` 响应和可选 `buildUrl` 仍可用。10 秒无响应记一次 `fx_rate_fallback`，`cause` 为 `offline`。
+- `FxRatePort`：每日公开汇率缓存 + 内置静态兜底汇率。适配器是 `apps/mobile/src/adapters/fx/fxRateService.ts`，读写已有的 `fx_rates_cache`，不新建表。默认地址是 `https://open.er-api.com/v6/latest/${base}`。报价按字符串小数转成 `rate_e6` 整数，不走浮点乘法。旧的整数 `rate_e6` 响应和可选 `buildUrl` 仍可用。3.5 秒超时由 `AbortController` 中止请求，无响应记一次 `fx_rate_fallback`，`cause` 为 `offline`。同一币对失败后进入 5 分钟内存冷却，冷却期内直接回退兜底且不再打网，不把 fallback 写入 SQLite。发消息改为同步读取当日或最近一条非 fallback 缓存，并在后台异步刷新；后台失败再记一次 `fx_rate_fallback`。
 - `PdfPagePort`：PDF 页数读取与单页转 JPEG（供超 5 页选页识图；原 PDF 相对路径和字节不动）。Phase 3 只定义端口，原生渲染留在调用方注入。
 - `BackupPort`：`.flowbook` / `.flowclaim` ZIP 魔数识别、瘦身导出、预览、安全快照与互斥恢复。
 - `ReminderPort`：本地轻量通知调度（订阅续费、试用截止、信用卡还款、应收应付到期；不做全屏闹钟）。

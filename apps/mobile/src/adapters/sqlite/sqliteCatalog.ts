@@ -289,3 +289,38 @@ export function listCategories(db: SqlExecutor, actor: ActorContext, workspaceId
   }
   return ok(many(db, "SELECT * FROM categories WHERE workspace_id = ? ORDER BY rowid", workspaceId).map(mapCategory));
 }
+
+function mapFxRate(row: SqlRow): FxRateRecord {
+  return {
+    workspaceId: text(row, "workspace_id"),
+    baseCurrency: text(row, "base_currency"),
+    quoteCurrency: text(row, "quote_currency"),
+    rateDate: text(row, "rate_date"),
+    rateE6: integer(row, "rate_e6"),
+    source: text(row, "source"),
+  };
+}
+
+export function findLatestFxRate(
+  db: SqlExecutor,
+  actor: ActorContext,
+  workspaceId: string,
+  baseCurrency: string,
+  quoteCurrency: string,
+): Result<FxRateRecord | null, DomainError> {
+  const allowed = allowWorkspace(db, actor, workspaceId);
+  if (!allowed.ok) {
+    return allowed;
+  }
+  const row = one(
+    db,
+    `SELECT * FROM fx_rates_cache
+     WHERE workspace_id = ? AND base_currency = ? AND quote_currency = ? AND source != 'fallback'
+     ORDER BY rate_date DESC
+     LIMIT 1`,
+    workspaceId,
+    baseCurrency,
+    quoteCurrency,
+  );
+  return ok(row ? mapFxRate(row) : null);
+}

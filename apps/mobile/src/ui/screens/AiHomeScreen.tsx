@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { FlatList, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent } from "react-native";
 import { ArrowUp, ChevronRight, Menu, SquarePen } from "lucide-react-native";
 import { unpackAssistantReply } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
@@ -7,7 +7,6 @@ import { AiBubble } from "../components/AiBubble";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenTopBar } from "../components/ScreenTopBar";
 import { WorkspacePill } from "../components/WorkspacePill";
-import type { ChatMessageModel } from "../model/core5Models";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { ICON_STROKE, MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 
@@ -57,27 +56,33 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
     };
   }, [workspaceId, props.controller, props.onChange]);
   const messages = props.controller.messages();
-  const listRef = useRef<FlatList<ChatMessageModel>>(null);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const awayFromTail = useRef(false);
+  const userDraggingRef = useRef(false);
   const keyboardOpenRef = useRef(false);
+  const syncAway = (native: NativeScrollEvent): void => {
+    const gap = native.contentSize.height - native.layoutMeasurement.height - native.contentOffset.y;
+    awayFromTail.current = gap > 48;
+  };
   const firstMessageId = messages[0]?.id ?? null;
   useEffect(() => {
     awayFromTail.current = false;
   }, [workspaceId, firstMessageId]);
   const stick = () => {
     props.controller.beginProgrammaticScroll();
-    listRef.current?.scrollToEnd({ animated: false });
+    scrollRef.current?.scrollToEnd({ animated: false });
     requestAnimationFrame(() => props.controller.endProgrammaticScroll());
   };
   const stickRef = useRef(stick);
   stickRef.current = stick;
   const followExpand = (): void => {
     awayFromTail.current = false;
+    userDraggingRef.current = false;
     requestAnimationFrame(() => requestAnimationFrame(() => stickRef.current()));
   };
   const tailId = messages[messages.length - 1]?.id ?? "";
   useEffect(() => {
-    if (!awayFromTail.current) {
+    if (!awayFromTail.current && !userDraggingRef.current) {
       requestAnimationFrame(() => stickRef.current());
     }
   }, [messages.length, tailId, live.length, liveThinking.length, pending]);
@@ -85,7 +90,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
     const show = Keyboard.addListener("keyboardDidShow", () => {
       keyboardOpenRef.current = true;
       requestAnimationFrame(() => {
-        if (props.controller.messages().length > 0 && !awayFromTail.current) {
+        if (keyboardOpenRef.current && !awayFromTail.current && !userDraggingRef.current) {
           stickRef.current();
         }
       });
@@ -104,6 +109,8 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
       return;
     }
     awayFromTail.current = false;
+    userDraggingRef.current = false;
+    requestAnimationFrame(() => requestAnimationFrame(() => stickRef.current()));
     setDraft("");
     setLive("");
     setLiveThinking("");
@@ -118,7 +125,9 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         setSendError(`${result.message} ${result.requestId}`);
       }
       props.onChange();
-      stick();
+      if (!awayFromTail.current && !userDraggingRef.current) {
+        stick();
+      }
     }).catch(() => {
       setSendError("这次发送没有完成。请再试一次。");
     }).finally(() => {
@@ -161,61 +170,56 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         <ChevronRight color={theme.inkMuted} size={14} strokeWidth={ICON_STROKE} />
       </Pressable>
       {!props.controller.aiAvailable() ? <Text style={[styles.degrade, { color: color.warning }]}>还没有配置对话模型，或当前离线。请用右上角手动记一笔。</Text> : null}
-      <FlatList
-        ref={listRef}
-        data={messages}
-        keyExtractor={(item) => item.id}
+      <ScrollView
+        ref={scrollRef}
         style={styles.list}
         contentContainerStyle={styles.listContent}
-        onContentSizeChange={() => {
-          if (!awayFromTail.current) {
-            stickRef.current();
-          }
-        }}
-        onScrollBeginDrag={() => props.controller.beginUserDrag()}
-        onScrollEndDrag={() => props.controller.endUserDrag()}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
-        onLayout={() => {
-          if (keyboardOpenRef.current && props.controller.messages().length > 0 && !awayFromTail.current) {
+        scrollEventThrottle={16}
+        onContentSizeChange={() => {
+          if (!awayFromTail.current && !userDraggingRef.current) {
             stickRef.current();
           }
         }}
+        onLayout={() => {
+          if (keyboardOpenRef.current && !awayFromTail.current && !userDraggingRef.current) {
+            stickRef.current();
+          }
+        }}
+        onScrollBeginDrag={() => {
+          userDraggingRef.current = true;
+          props.controller.beginUserDrag();
+        }}
         onScroll={(event) => {
-          const native = event.nativeEvent;
-          const gap = native.contentSize.height - native.layoutMeasurement.height - native.contentOffset.y;
-          awayFromTail.current = gap > 48;
+          if (userDraggingRef.current) {
+            syncAway(event.nativeEvent);
+          }
           props.controller.noteScroll();
           if (props.controller.dismissKeyboard()) {
             Keyboard.dismiss();
             props.controller.clearDismissKeyboard();
           }
         }}
-        ListEmptyComponent={<Text style={[styles.empty, { color: theme.inkMuted }]}>直接说你要记的账。模型未配置时也可以手动记。</Text>}
-        ListFooterComponent={(
-          <View>
-            {pending ? (
-              <AiBubble
-                role="assistant"
-                kind={kind}
-                text={liveBody}
-                blocks={[]}
-                alert={null}
-                thinking={liveThinking}
-                thoughtSeconds={0}
-                live={true}
-                defaultThinkingOpen={true}
-                cards={[]}
-                hiddenCount={0}
-                onPressCard={props.onOpenCard}
-                onLayoutExpand={followExpand}
-              />
-            ) : null}
-            <View style={styles.tailSpace} />
-          </View>
-        )}
-        renderItem={({ item, index }) => (
+        onScrollEndDrag={(event) => {
+          syncAway(event.nativeEvent);
+          userDraggingRef.current = false;
+          props.controller.endUserDrag();
+        }}
+        onMomentumScrollBegin={() => {
+          userDraggingRef.current = true;
+          props.controller.beginUserDrag();
+        }}
+        onMomentumScrollEnd={(event) => {
+          syncAway(event.nativeEvent);
+          userDraggingRef.current = false;
+          props.controller.endUserDrag();
+        }}
+      >
+        {messages.length === 0 ? <Text style={[styles.empty, { color: theme.inkMuted }]}>直接说你要记的账。模型未配置时也可以手动记。</Text> : null}
+        {messages.map((item, index) => (
           <AiBubble
+            key={item.id}
             role={item.role}
             kind={kind}
             text={item.text}
@@ -228,8 +232,26 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
             onPressCard={props.onOpenCard}
             onLayoutExpand={index === messages.length - 1 ? followExpand : undefined}
           />
-        )}
-      />
+        ))}
+        {pending ? (
+          <AiBubble
+            role="assistant"
+            kind={kind}
+            text={liveBody}
+            blocks={[]}
+            alert={null}
+            thinking={liveThinking}
+            thoughtSeconds={0}
+            live={true}
+            defaultThinkingOpen={true}
+            cards={[]}
+            hiddenCount={0}
+            onPressCard={props.onOpenCard}
+            onLayoutExpand={followExpand}
+          />
+        ) : null}
+        <View style={styles.tailSpace} />
+      </ScrollView>
       {sendError !== null ? <Text selectable style={[styles.degrade, { color: color.danger }]}>{sendError}</Text> : null}
       <View style={styles.composerRow}>
         <View style={[styles.composer, { backgroundColor: theme.card, borderColor: theme.border }]}>
@@ -265,7 +287,7 @@ const styles = StyleSheet.create({
   degrade: { fontWeight: typeRole.emphasis, paddingHorizontal: 16, paddingTop: 8 },
   list: { flex: 1, paddingHorizontal: 12 },
   listContent: { paddingBottom: 16 },
-  tailSpace: { height: 16 },
+  tailSpace: { height: 24 },
   empty: { padding: 16 },
   composerRow: { alignItems: "center", flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 12 },
   composer: { alignItems: "center", borderRadius: 24, borderWidth: 1, flex: 1, flexDirection: "row", minHeight: 46, paddingRight: 8 },

@@ -2,6 +2,7 @@ import {
   FALLBACK_CNY_PER_UNIT_E6,
   calculateAssets,
   type CnyPerUnitE6,
+  type CurrencyCode,
   type Workspace,
 } from "@flowbook/core";
 import { fallbackTable } from "../ui/model/assetView";
@@ -14,16 +15,8 @@ function fail(requestId: string, message: string): ScreenFailure {
 }
 
 async function liveTable(deps: AppControllerDeps, workspace: Workspace): Promise<{ readonly table: CnyPerUnitE6 | undefined; readonly offline: boolean }> {
-  const accounts = deps.store.listAccounts(deps.actor, workspace.id);
-  const currencies = new Set<Workspace["baseCurrency"]>();
-  if (accounts.ok) {
-    for (const account of accounts.value) {
-      if (account.includeInNetWorth && account.currency !== "CNY" && account.currency !== workspace.baseCurrency) {
-        currencies.add(account.currency);
-      }
-    }
-  }
-  if (currencies.size === 0) {
+  const currencies = foreignCurrencies(deps, workspace);
+  if (currencies.length === 0) {
     return { table: undefined, offline: false };
   }
   if (deps.fx === null) {
@@ -52,6 +45,73 @@ async function liveTable(deps: AppControllerDeps, workspace: Workspace): Promise
 export async function liveRatesFor(deps: AppControllerDeps, workspace: Workspace): Promise<CnyPerUnitE6 | undefined> {
   const quoted = await liveTable(deps, workspace);
   return quoted.table;
+}
+
+function foreignCurrencies(deps: AppControllerDeps, workspace: Workspace): CurrencyCode[] {
+  const accounts = deps.store.listAccounts(deps.actor, workspace.id);
+  if (!accounts.ok) {
+    return [];
+  }
+  const found: CurrencyCode[] = [];
+  for (const account of accounts.value) {
+    if (!account.includeInNetWorth || account.currency === "CNY" || account.currency === workspace.baseCurrency) {
+      continue;
+    }
+    if (!found.includes(account.currency)) {
+      found.push(account.currency);
+    }
+  }
+  return found;
+}
+
+function quotedRate(deps: AppControllerDeps, workspace: Workspace, currency: CurrencyCode, today: string): number | null {
+  const todayHit = deps.store.findFxRate(deps.actor, workspace.id, currency, "CNY", today);
+  if (todayHit.ok && todayHit.value !== null && todayHit.value.source !== "fallback") {
+    return todayHit.value.rateE6;
+  }
+  const latest = deps.store.findLatestFxRate(deps.actor, workspace.id, currency, "CNY");
+  if (latest.ok && latest.value !== null) {
+    return latest.value.rateE6;
+  }
+  return null;
+}
+
+export function cachedRatesFor(deps: AppControllerDeps, workspace: Workspace): CnyPerUnitE6 | undefined {
+  const currencies = foreignCurrencies(deps, workspace);
+  if (currencies.length === 0) {
+    return undefined;
+  }
+  const today = todayOf(deps.now());
+  const table: { -readonly [Key in keyof CnyPerUnitE6]: number } = { ...FALLBACK_CNY_PER_UNIT_E6 };
+  for (const currency of currencies) {
+    const rate = quotedRate(deps, workspace, currency, today);
+    if (rate !== null) {
+      table[currency] = rate;
+    }
+  }
+  return table;
+}
+
+export function refreshRatesInBackground(deps: AppControllerDeps, workspace: Workspace): void {
+  const currencies = foreignCurrencies(deps, workspace);
+  if (currencies.length === 0) {
+    return;
+  }
+  const today = todayOf(deps.now());
+  const fresh = currencies.every((currency) => {
+    const hit = deps.store.findFxRate(deps.actor, workspace.id, currency, "CNY", today);
+    return hit.ok && hit.value !== null && hit.value.source !== "fallback";
+  });
+  if (fresh) {
+    return;
+  }
+  void liveRatesFor(deps, workspace).catch(() => {
+    deps.logger.warn("fx_rate_fallback", deps.requestId(), "mobile.fx", {
+      cause: "offline",
+      quote_currency: workspace.baseCurrency,
+      http_status: null,
+    });
+  });
 }
 
 export async function readAssets(

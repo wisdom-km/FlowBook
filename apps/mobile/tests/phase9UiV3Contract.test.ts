@@ -101,10 +101,11 @@ describe("phase 9 ui v3 contract", () => {
     expect(dock).toContain('import { Layers, ReceiptText, Sparkles, Wallet } from "lucide-react-native"');
     expect(dock).not.toContain("PiggyBank");
     expect(dock).not.toContain("Robot");
-    expect(dock).toContain("backgroundColor: theme.primary");
-    expect(dock).toContain("width: 56");
+    expect(dock).toContain("width: 52");
     expect(dock).toContain("height: 30");
-    expect(dock).toContain("borderRadius: 15");
+    expect(dock).toContain("borderRadius: 10");
+    expect(dock).toContain('overflow: "hidden"');
+    expect(dock).toContain('backgroundColor: active ? theme.primary : "transparent"');
     expect(dock).toContain("size={20}");
     expect(dock).toContain('fontWeight: active ? "700" : "400"');
     expect(dock).toContain("backgroundColor: theme.dock");

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ChevronRight } from "lucide-react-native";
-import { selectionFor, shiftPersonalPeriod, type PersonalPeriodMode, type PersonalPeriodSelection } from "@flowbook/core";
+import { monthRangeSelection, selectionFor, shiftPersonalPeriod, tryNormalizeCustomRange, type PersonalPeriodSelection } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
-import { FlowBottomSheet } from "../components/FlowBottomSheet";
+import { CustomRangeSheet } from "../components/CustomRangeSheet";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
 import { MoneyText } from "../components/MoneyText";
 import { ScreenNotice } from "../components/ScreenNotice";
@@ -23,20 +23,20 @@ interface FinanceHubPersonalScreenProps {
   readonly onOpenImport: () => void;
 }
 
-const MODES: readonly { readonly id: PersonalPeriodMode; readonly label: string }[] = [
+const MODES = [
   { id: "month", label: "本月" },
   { id: "quarter", label: "本季" },
   { id: "year", label: "本年" },
-  { id: "custom_month", label: "自定义" },
-];
+  { id: "custom_range", label: "自定义" },
+] as const;
+
+type HubMode = (typeof MODES)[number]["id"];
 
 export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
   const theme = useAppTheme();
   const [model, setModel] = useState<PersonalHubModel | ScreenFailure | null>(null);
   const [selection, setSelection] = useState<PersonalPeriodSelection | null>(null);
   const [picking, setPicking] = useState(false);
-  const [draftYear, setDraftYear] = useState(2026);
-  const [draftMonth, setDraftMonth] = useState(1);
   useEffect(() => {
     setModel(props.controller.personalHub(selection ?? undefined));
   }, [props.controller, props.reloadKey, selection]);
@@ -49,11 +49,12 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
   const hidden = props.controller.privacyHidden();
   const current = selection ?? model.selection;
   const topCategories = model.categories.slice(0, 5);
-  const choose = (mode: PersonalPeriodMode): void => {
-    if (mode === "custom_month") {
-      setDraftYear(current.year);
-      setDraftMonth(current.month);
-      setSelection({ ...current, mode: "custom_month" });
+  const shownMode: HubMode = current.mode === "quarter" || current.mode === "year" || current.mode === "custom_range" ? current.mode : "month";
+  const ranged = current.startDate !== undefined && current.endDate !== undefined
+    ? { startDate: current.startDate, endDate: current.endDate }
+    : monthRangeSelection(current.year, current.month, current.year, current.month);
+  const choose = (mode: HubMode): void => {
+    if (mode === "custom_range") {
       setPicking(true);
       return;
     }
@@ -63,16 +64,24 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <ScreenTopBar title="账务" />
       <View style={styles.modes}>
-        <SegmentedControl options={MODES} value={current.mode} onChange={choose} />
+        <SegmentedControl options={MODES} value={shownMode} onChange={choose} />
       </View>
       <View style={styles.period}>
-        <Pressable accessibilityRole="button" accessibilityLabel="上一期间" onPress={() => setSelection(shiftPersonalPeriod(current, -1))} style={styles.chevron}>
-          <Text style={[styles.chevronText, { color: theme.primary }]}>‹</Text>
-        </Pressable>
-        <Text style={[styles.periodTitle, { color: theme.ink }]}>{model.periodTitle}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="下一期间" onPress={() => setSelection(shiftPersonalPeriod(current, 1))} style={styles.chevron}>
-          <Text style={[styles.chevronText, { color: theme.primary }]}>›</Text>
-        </Pressable>
+        {current.mode === "custom_range" ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="修改区间" onPress={() => setPicking(true)} style={[styles.titleHit, { backgroundColor: theme.wash }]}>
+            <Text style={[styles.periodTitle, { color: theme.ink }]}>{`${model.periodTitle} ▾`}</Text>
+          </Pressable>
+        ) : (
+          <>
+            <Pressable accessibilityRole="button" accessibilityLabel="上一期间" onPress={() => setSelection(shiftPersonalPeriod(current, -1))} style={styles.chevron}>
+              <Text style={[styles.chevronText, { color: theme.primary }]}>‹</Text>
+            </Pressable>
+            <Text style={[styles.periodTitle, { color: theme.ink }]}>{model.periodTitle}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="下一期间" onPress={() => setSelection(shiftPersonalPeriod(current, 1))} style={styles.chevron}>
+              <Text style={[styles.chevronText, { color: theme.primary }]}>›</Text>
+            </Pressable>
+          </>
+        )}
       </View>
       <ScrollView contentContainerStyle={styles.content}>
         <GroupedCard>
@@ -127,33 +136,30 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
           <Shortcut title="账单导入" detail="导入微信或支付宝账单" last onPress={props.onOpenImport} />
         </GroupedCard>
       </ScrollView>
-      <FlowBottomSheet visible={picking} onClose={() => setPicking(false)}>
-        <Text style={[styles.periodTitle, { color: theme.ink }]}>选择年月</Text>
-        <View style={styles.picks}>
-          {[draftYear - 4, draftYear - 3, draftYear - 2, draftYear - 1, draftYear, draftYear + 1].map((year) => (
-            <Pressable key={year} accessibilityRole="button" onPress={() => setDraftYear(year)} style={[styles.pick, { backgroundColor: year === draftYear ? theme.primary : theme.wash }]}>
-              <Text style={{ color: year === draftYear ? theme.onPrimary : theme.ink }}>{`${year}年`}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <View style={styles.picks}>
-          {Array.from({ length: 12 }, (_, index) => index + 1).map((month) => (
-            <Pressable key={month} accessibilityRole="button" onPress={() => setDraftMonth(month)} style={[styles.pick, { backgroundColor: month === draftMonth ? theme.primary : theme.wash }]}>
-              <Text style={{ color: month === draftMonth ? theme.onPrimary : theme.ink }}>{`${month}月`}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            setSelection({ mode: "custom_month", year: draftYear, month: draftMonth, quarter: Math.floor((draftMonth - 1) / 3) + 1 });
-            setPicking(false);
-          }}
-          style={[styles.confirm, { backgroundColor: theme.primary }]}
-        >
-          <Text style={{ color: theme.onPrimary, fontWeight: typeRole.emphasis }}>使用这个月份</Text>
-        </Pressable>
-      </FlowBottomSheet>
+      <CustomRangeSheet
+        visible={picking}
+        startDate={ranged.startDate ?? `${current.year}-01-01`}
+        endDate={ranged.endDate ?? `${current.year}-01-31`}
+        monthLabel="按月区间"
+        dayLabel="精确日期"
+        onClose={() => setPicking(false)}
+        onApply={(startDate, endDate) => {
+          const range = tryNormalizeCustomRange(startDate, endDate);
+          if (range === null) {
+            return;
+          }
+          const year = Number(range.startDate.slice(0, 4));
+          const month = Number(range.startDate.slice(5, 7));
+          setSelection({
+            mode: "custom_range",
+            year,
+            month,
+            quarter: Math.floor((month - 1) / 3) + 1,
+            startDate: range.startDate,
+            endDate: range.endDate,
+          });
+        }}
+      />
     </View>
   );
 }
@@ -190,6 +196,7 @@ const styles = StyleSheet.create({
   chevron: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
   chevronText: { fontSize: 22, fontWeight: "700" },
   periodTitle: { fontSize: 16, fontWeight: "700", marginHorizontal: 8 },
+  titleHit: { alignItems: "center", borderRadius: 16, minHeight: MIN_TOUCH_TARGET, justifyContent: "center", paddingHorizontal: 12 },
   content: { padding: 12, gap: 12 },
   head: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingTop: 12 },
   columns: { flexDirection: "row" },
@@ -206,7 +213,4 @@ const styles = StyleSheet.create({
   muted: { paddingBottom: 8, paddingHorizontal: 14 },
   shortcut: { alignItems: "center", flexDirection: "row", gap: 8 },
   shortcutCopy: { flex: 1 },
-  picks: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },
-  pick: { borderRadius: 12, minHeight: MIN_TOUCH_TARGET, justifyContent: "center", paddingHorizontal: 10 },
-  confirm: { alignItems: "center", borderRadius: 14, marginTop: 16, minHeight: MIN_TOUCH_TARGET, justifyContent: "center" },
 });

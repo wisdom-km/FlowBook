@@ -12,6 +12,7 @@ interface SegmentedControlProps<T extends string> {
   readonly value: T;
   readonly onChange: (value: T) => void;
   readonly variant?: "pill" | "card";
+  readonly itemMinHeight?: number;
 }
 
 export function SegmentedControl<T extends string>(props: SegmentedControlProps<T>) {
@@ -28,7 +29,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
             accessibilityState={{ selected: on }}
             hitSlop={{ top: 4, bottom: 4 }}
             onPress={() => props.onChange(option.id)}
-            style={[styles.item, { backgroundColor: on ? theme.primary : "transparent", borderRadius: round }]}
+            style={[styles.item, { backgroundColor: on ? theme.primary : "transparent", borderRadius: round, minHeight: props.itemMinHeight ?? 36 }]}
           >
             <Text style={{ color: on ? theme.onPrimary : theme.inkMuted, fontSize: 13, fontWeight: typeRole.emphasis }}>{option.label}</Text>
           </Pressable>

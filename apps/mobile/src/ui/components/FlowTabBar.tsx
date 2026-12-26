@@ -41,7 +41,10 @@ export function FlowTabBar(props: FlowTabBarProps) {
               onPress={() => props.onSelect(tab.id)}
               style={styles.tab}
             >
-              <View style={[styles.capsule, active ? { backgroundColor: theme.primary } : null]}>
+              <View
+                key={`${tab.id}-${active ? "on" : "off"}`}
+                style={[styles.capsule, { backgroundColor: active ? theme.primary : "transparent", borderRadius: 10 }]}
+              >
                 <Icon color={active ? theme.onPrimary : theme.inkSubtle} size={20} strokeWidth={active ? 2 : 1.75} />
               </View>
               <Text style={[styles.label, { color: active ? theme.primary : theme.inkSubtle, fontWeight: active ? "700" : "400" }]}>
@@ -60,6 +63,6 @@ const styles = StyleSheet.create({
   bar: { borderTopWidth: 0.8, width: "100%" },
   row: { flexDirection: "row", minHeight: 58 },
   tab: { alignItems: "center", flex: 1, justifyContent: "center", paddingBottom: 6, paddingTop: 6 },
-  capsule: { alignItems: "center", borderRadius: 15, height: 30, justifyContent: "center", width: 56 },
+  capsule: { alignItems: "center", borderRadius: 10, height: 30, justifyContent: "center", overflow: "hidden", width: 52 },
   label: { fontSize: 11, lineHeight: 14, marginTop: 4, textAlign: "center" },
 });

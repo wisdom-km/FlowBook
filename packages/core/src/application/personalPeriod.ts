@@ -1,17 +1,20 @@
 import type { ApprovalStatus, CategoryKind, EntryKind } from "../domain/ledgerTypes";
 import { addMinor, subtractMinor } from "../domain/money";
 
-export type PersonalPeriodMode = "month" | "quarter" | "year" | "custom_month";
+export type PersonalPeriodMode = "month" | "quarter" | "year" | "custom_month" | "custom_range";
 
 export interface PersonalPeriodSelection {
   readonly mode: PersonalPeriodMode;
   readonly year: number;
   readonly month: number;
   readonly quarter: number;
+  readonly startDate?: string;
+  readonly endDate?: string;
 }
 
 export interface PeriodFlow {
   readonly accrualPeriod: string;
+  readonly txDate?: string;
   readonly entryKind: EntryKind;
   readonly approvalStatus: ApprovalStatus;
   readonly source: string | null;
@@ -48,7 +51,72 @@ export function selectionFor(today: string, mode: PersonalPeriodMode): PersonalP
   return { mode, year, month, quarter: Math.floor((month - 1) / 3) + 1 };
 }
 
+export function daysInMonth(year: number, month: number): number {
+  if (month === 2) {
+    return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28;
+  }
+  if (month === 4 || month === 6 || month === 9 || month === 11) {
+    return 30;
+  }
+  return 31;
+}
+
+function readDate(value: string): { readonly year: number; readonly month: number; readonly day: number } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return null;
+  }
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) {
+    return null;
+  }
+  return { year, month, day };
+}
+
+export function tryNormalizeCustomRange(startDate: string, endDate: string): { readonly startDate: string; readonly endDate: string } | null {
+  if (readDate(startDate) === null || readDate(endDate) === null) {
+    return null;
+  }
+  if (startDate > endDate) {
+    return { startDate: endDate, endDate: startDate };
+  }
+  return { startDate, endDate };
+}
+
+export function normalizeCustomRange(startDate: string, endDate: string): { readonly startDate: string; readonly endDate: string } {
+  const range = tryNormalizeCustomRange(startDate, endDate);
+  if (range === null) {
+    throw new Error("invalid date range");
+  }
+  return range;
+}
+
+export function monthRangeSelection(startYear: number, startMonth: number, endYear: number, endMonth: number): PersonalPeriodSelection {
+  let fromYear = startYear;
+  let fromMonth = startMonth;
+  let toYear = endYear;
+  let toMonth = endMonth;
+  if (fromYear * 12 + fromMonth > toYear * 12 + toMonth) {
+    fromYear = endYear;
+    fromMonth = endMonth;
+    toYear = startYear;
+    toMonth = startMonth;
+  }
+  return {
+    mode: "custom_range",
+    year: fromYear,
+    month: fromMonth,
+    quarter: Math.floor((fromMonth - 1) / 3) + 1,
+    startDate: `${fromYear}-${pad(fromMonth)}-01`,
+    endDate: `${toYear}-${pad(toMonth)}-${pad(daysInMonth(toYear, toMonth))}`,
+  };
+}
+
 export function shiftPersonalPeriod(selection: PersonalPeriodSelection, delta: number): PersonalPeriodSelection {
+  if (selection.mode === "custom_range") {
+    return selection;
+  }
   if (selection.mode === "year") {
     return { ...selection, year: selection.year + delta };
   }
@@ -76,7 +144,39 @@ export function accrualPeriodsOf(selection: PersonalPeriodSelection): readonly s
   return [`${selection.year}-${pad(selection.month)}`];
 }
 
+function dotted(value: string): string {
+  return `${value.slice(0, 4)}.${value.slice(5, 7)}.${value.slice(8, 10)}`;
+}
+
+function rangeLabel(selection: PersonalPeriodSelection): string | null {
+  if (selection.mode !== "custom_range" || selection.startDate === undefined || selection.endDate === undefined) {
+    return null;
+  }
+  const range = tryNormalizeCustomRange(selection.startDate, selection.endDate);
+  if (range === null) {
+    return "自定义区间";
+  }
+  const start = readDate(range.startDate);
+  const end = readDate(range.endDate);
+  if (start === null || end === null) {
+    return "自定义区间";
+  }
+  if (start.day !== 1 || end.day !== daysInMonth(end.year, end.month)) {
+    return `${dotted(range.startDate)} – ${dotted(range.endDate)}`;
+  }
+  if (start.year === end.year && start.month === end.month) {
+    return `${start.year}年${start.month}月`;
+  }
+  if (start.year === end.year) {
+    return `${start.year}年${start.month}月 – ${end.month}月`;
+  }
+  return `${start.year}年${start.month}月 – ${end.year}年${end.month}月`;
+}
+
 export function personalPeriodTitle(selection: PersonalPeriodSelection): string {
+  if (selection.mode === "custom_range") {
+    return rangeLabel(selection) ?? "自定义区间";
+  }
   if (selection.mode === "year") {
     return `${selection.year}年`;
   }
@@ -87,6 +187,13 @@ export function personalPeriodTitle(selection: PersonalPeriodSelection): string 
 }
 
 export function personalPeriodShortTitle(selection: PersonalPeriodSelection): string {
+  if (selection.mode === "custom_range") {
+    const label = rangeLabel(selection);
+    if (label === null || label.includes(".")) {
+      return "自定义区间";
+    }
+    return label;
+  }
   if (selection.mode === "year") {
     return `${selection.year}年`;
   }
@@ -169,7 +276,29 @@ export function summarizeTaggedFlows(flows: readonly PeriodFlow[]): PersonalPeri
   };
 }
 
+function flowDate(flow: PeriodFlow): string {
+  if (typeof flow.txDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(flow.txDate)) {
+    return flow.txDate.slice(0, 10);
+  }
+  return `${flow.accrualPeriod}-01`;
+}
+
 export function summarizePersonalPeriod(flows: readonly PeriodFlow[], selection: PersonalPeriodSelection): PersonalPeriodSummary {
+  if (selection.mode === "custom_range") {
+    if (selection.startDate === undefined || selection.endDate === undefined) {
+      return summarizeTaggedFlows([]);
+    }
+    let range: { readonly startDate: string; readonly endDate: string };
+    try {
+      range = normalizeCustomRange(selection.startDate, selection.endDate);
+    } catch {
+      return summarizeTaggedFlows([]);
+    }
+    return summarizeTaggedFlows(flows.filter((flow) => {
+      const date = flowDate(flow);
+      return date >= range.startDate && date <= range.endDate;
+    }));
+  }
   const allowed = new Set(accrualPeriodsOf(selection));
   return summarizeTaggedFlows(flows.filter((flow) => allowed.has(flow.accrualPeriod)));
 }
