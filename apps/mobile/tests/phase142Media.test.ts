@@ -42,3 +42,8 @@ it("only shows zoom for available images", () => {
   expect(screen).toContain("{ready.imageUri && <Pressable");
   expect(screen).toContain("未展示原件");
 });
+
+it("keeps the camera optional for devices without camera hardware", () => {
+  const manifest = readFileSync("android/app/src/main/AndroidManifest.xml", "utf8");
+  expect(manifest).toMatch(/<uses-feature android:name="android.hardware.camera" android:required="false"/);
+});
