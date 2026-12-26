@@ -58,9 +58,9 @@ interface DocumentPickerModule {
   }): Promise<{ canceled: boolean; assets: readonly { uri: string; name: string }[] }>;
 }
 
-function photoOf(asset: PickedAsset | undefined): PickedPhoto | null {
-  if (asset === undefined || typeof asset.base64 !== "string" || asset.base64.length === 0 || typeof asset.uri !== "string") {
-    return null;
+function photoOf(asset: PickedAsset | undefined): PickedPhoto {
+  if (asset === undefined || typeof asset.base64 !== "string" || asset.base64.length === 0 || typeof asset.uri !== "string" || !asset.uri.trim()) {
+    throw new Error("invalid_image");
   }
   const mimeType = typeof asset.mimeType === "string" && asset.mimeType.length > 0 ? asset.mimeType : "image/jpeg";
   return { uri: asset.uri, mimeType, base64: asset.base64 };
@@ -76,7 +76,7 @@ export function createReceiptPicker(): ReceiptPickerPort {
       const picker = await imagePicker();
       const permission = await picker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        return [];
+        throw Object.assign(new Error("album_denied"), { name: "AlbumDenied" });
       }
       const picked = await picker.launchImageLibraryAsync({
         mediaTypes: ["images"],
@@ -95,6 +95,7 @@ export function createReceiptPicker(): ReceiptPickerPort {
           photos.push(photo);
         }
       }
+      if (!photos.length) throw new Error("empty_selection");
       return photos;
     },
     async takePhoto(): Promise<PickedPhoto | null> {

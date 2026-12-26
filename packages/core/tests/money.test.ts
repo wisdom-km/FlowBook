@@ -3,6 +3,8 @@ import {
   MoneyInputError,
   addMinor,
   formatMinor,
+  formatMinorDigits,
+  parseDecimalToMinor,
   subtractMinor,
 } from "../src/domain/money";
 
@@ -22,6 +24,22 @@ describe("integer minor currency", () => {
     expect(formatMinor(1500, "JPY")).toBe("JPY 1500");
     expect(formatMinor(0, "JPY")).toBe("JPY 0");
     expect(formatMinor(-1, "USD")).toBe("USD -0.01");
+  });
+
+  it("parses a decimal string into minor units without float multiplication", () => {
+    expect(parseDecimalToMinor("38.50", 2)).toBe(3850);
+    expect(parseDecimalToMinor("38.5", 2)).toBe(3850);
+    expect(parseDecimalToMinor("38", 2)).toBe(3800);
+    expect(parseDecimalToMinor("0.01", 2)).toBe(1);
+    expect(parseDecimalToMinor("1500", 0)).toBe(1500);
+    expect(parseDecimalToMinor("0", 0)).toBe(0);
+    expect(parseDecimalToMinor("15.00", 0)).toBeNull();
+    expect(parseDecimalToMinor("abc", 2)).toBeNull();
+    expect(parseDecimalToMinor("", 2)).toBeNull();
+    expect(formatMinorDigits(100, 0)).toBe("100");
+    expect(formatMinorDigits(100, 2)).toBe("1.00");
+    expect(formatMinorDigits(3850, 2)).toBe("38.50");
+    expect(formatMinorDigits(0, 2)).toBe("0.00");
   });
 
   it("rejects float NaN Infinity and unsafe integers", () => {

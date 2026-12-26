@@ -258,7 +258,7 @@ export function FlowShell(props: FlowShellProps) {
             <BankAccountPickerScreen controller={props.controller} initialMode={pickerMode} onClose={closeOverlay} onSaved={() => { closeOverlay(); bump(); }} />
           ) : null}
           {overlay === "batch" ? (
-            <AiBatchConfirmSheet controller={props.controller} onClose={closeOverlay} onPosted={() => { closeOverlay(); bump(); }} />
+            <AiBatchConfirmSheet onOpenCard={(id) => { closeOverlay(); setCardId(id); }} controller={props.controller} onClose={closeOverlay} onPosted={() => { closeOverlay(); bump(); }} />
           ) : null}
           {overlay === "company" ? (
             <OnboardingColdStartScreen controller={props.controller} mode="company" onCancel={closeOverlay} onDone={() => { closeOverlay(); bump(); }} />

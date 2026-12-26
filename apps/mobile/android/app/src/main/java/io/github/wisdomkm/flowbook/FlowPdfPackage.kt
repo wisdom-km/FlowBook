@@ -23,7 +23,7 @@ class FlowPdfPackage : BaseReactPackage() {
           false,
           false,
           false,
-          true,
+          false,
         ),
       )
     }

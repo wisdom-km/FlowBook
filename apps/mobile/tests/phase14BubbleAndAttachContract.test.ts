@@ -143,7 +143,15 @@ describe("phase 14 bubble overflow and wechat attach tray", () => {
     const confirm = source("src/ui/screens/AiConfirmInvoiceScreen.tsx");
     expect(confirm).toContain("<Image");
     expect(confirm).toContain("parseYuanToMinor");
+    expect(confirm).toContain("parseDecimalToMinor");
+    expect(confirm).toContain("minorScale");
     expect(confirm).not.toMatch(/\*\s*100/);
+    const gateway = source("src/adapters/ai/openAiGateway.ts");
+    const company = gateway.slice(gateway.lastIndexOf("docType"));
+    expect(company).toContain("图片未标日期时用");
+    const kotlin = readFileSync(path.join(HERE, "..", "android", "app", "src", "main", "java", "io", "github", "wisdomkm", "flowbook", "FlowPdfModule.kt"), "utf8");
+    expect(kotlin).toContain("minOf(1f, MAX_EDGE");
+    expect(kotlin).not.toContain(", error)");
   });
 
   it("refuses scanning when no vision model is configured", async () => {

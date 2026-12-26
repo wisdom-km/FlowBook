@@ -3,7 +3,7 @@ import type { PendingCard } from "./appLedger";
 import { readAssets } from "./assetRead";
 import { type AppControllerDeps } from "./appControllerTypes";
 import { createChatSelection } from "./chatHistory";
-import { presentTurn, sendAssistantMessage, storedTurns, type StoredTurn } from "./chatThread";
+import { removeThreadCard, presentTurn, sendAssistantMessage, storedTurns, type StoredTurn } from "./chatThread";
 import { calendarQuery, companyFilter, dueCount, personalFilter, shiftMonth, todayOf, totalsMatch } from "./controllerSupport";
 import { bindDaily } from "./dailyBooks";
 import { bindReceiptScan } from "./receiptScanOps";
@@ -23,9 +23,7 @@ import {
   type ChatMessageModel,
   type ScreenFailure,
 } from "../ui/model/core5Models";
-
 export type { AppControllerDeps, InvoiceConfirmInput, ManualPostInput, PostOutcome };
-
 export interface SwitchPreview {
   readonly ok: true;
   readonly currentName: string;
@@ -35,13 +33,11 @@ export interface SwitchPreview {
   readonly targetKind: WorkspaceType;
   readonly note: string;
 }
-
 export interface HomeStrip {
   readonly reviewCount: number;
   readonly confirmCount: number;
   readonly dueCount: number;
 }
-
 export interface AccountChoice {
   readonly id: string;
   readonly name: string;
@@ -50,11 +46,9 @@ export interface AccountChoice {
   readonly currency: Workspace["baseCurrency"];
   readonly bankPresetCode: string | null;
 }
-
 function fail(requestId: string, message: string): ScreenFailure {
   return { ok: false, requestId, message };
 }
-
 export function createAppController(deps: AppControllerDeps) {
   const threads = new Map<string, StoredTurn[]>();
   const suggestions = new Map<string, InvoiceConfirmInput>();
@@ -64,28 +58,23 @@ export function createAppController(deps: AppControllerDeps) {
   let pendingSwitchId: string | null = null;
   let hidden = false;
   const confirmedCards = new Set<string>();
-
   function workspaces(): readonly Workspace[] {
     const listed = deps.store.listWorkspaces(deps.actor);
     return listed.ok ? listed.value.filter((item) => item.archivedAt === null) : [];
   }
-
   function current(): Workspace | null {
     return workspaces().find((item) => item.id === currentId) ?? null;
   }
-
   function bookCalendar(workspaceId: string) {
     return deps.chat.getState().book(workspaceId).calendar;
   }
-
   function boot(): void {
     const personal = workspaces().find((item) => item.type === "personal");
     currentId = personal?.id ?? workspaces()[0]?.id ?? null;
   }
-
   boot();
+  const scans = bindReceiptScan({ deps, threads, suggestions, current, chats });
   const daily = bindDaily(deps, current, workspaces);
-
   function confirmCard(input: InvoiceConfirmInput): PostOutcome {
     const workspace = current();
     const id = deps.requestId();
@@ -96,11 +85,20 @@ export function createAppController(deps: AppControllerDeps) {
     if (cardId !== undefined && cardId.length > 0 && confirmedCards.has(cardId)) {
       return notPosted(id, "already_confirmed", "这张确认卡已经入账，不能再记一次。");
     }
+    const source = cardId ? suggestions.get(cardId) : undefined;
+    if (source?.workspaceId && source.workspaceId !== workspace.id) {
+      deps.logger.warn("scan_rejected", id, "mobile.receipt", { reason_code: "workspace_mismatch" });
+      return notPosted(id, "workspace_mismatch", "草稿已转交或属于另一账本。");
+    }
+    const pending = cardId && deps.chat.getState().book(workspace.id).pendingCards.some(card => card.id === cardId);
+    if ((cardId !== undefined && (!source || !pending)) || (!source && (input.currency || input.pdfSource || input.imageUri))) {
+      return notPosted(id, "expired", "草稿已失效，请重新识别。");
+    }
     const posted = confirmInvoice(
       { store: deps.store, actor: deps.actor, logger: deps.logger, requestId: id, nowIso: deps.now(), entryId: deps.entryId, noteEntry: daily.remember },
       workspace,
       workspaces(),
-      input,
+      source?.currency ? { ...input, currency: source.currency } : input,
     );
     if (posted.posted && cardId !== undefined && cardId.length > 0) {
       confirmedCards.add(cardId);
@@ -114,6 +112,7 @@ export function createAppController(deps: AppControllerDeps) {
     current,
     workspaces,
     setCurrent: (id) => {
+      scans.cancelReceiptScan();
       currentId = id;
     },
     suggestions,
@@ -137,7 +136,7 @@ export function createAppController(deps: AppControllerDeps) {
     const thread = threads.get(workspaceId) ?? [];
     threads.set(
       workspaceId,
-      thread.map((turn) => ({ ...turn, cards: turn.cards.filter((card) => card.id !== cardId) })),
+      removeThreadCard(thread, cardId),
     );
   }
 
@@ -181,6 +180,7 @@ export function createAppController(deps: AppControllerDeps) {
       if (pendingSwitchId === null) {
         return fail(id, "请先点明确认，再切换账本。");
       }
+      scans.cancelReceiptScan();
       currentId = pendingSwitchId;
       pendingSwitchId = null;
       return { ok: true };
@@ -391,7 +391,7 @@ export function createAppController(deps: AppControllerDeps) {
     },
     ...daily.api,
     ...utility,
-    ...bindReceiptScan({ deps, threads, suggestions, current, chats }),
+    ...scans,
   };
 }
 

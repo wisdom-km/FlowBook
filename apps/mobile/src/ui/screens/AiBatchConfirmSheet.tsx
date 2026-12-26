@@ -6,10 +6,12 @@ import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenNotice } from "../components/ScreenNotice";
 import type { ScreenFailure } from "../model/core5Models";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
+import { formatDisplayMoney } from "../tokens/moneyFormat";
+import { tabularNums, MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 
 interface AiBatchConfirmSheetProps {
   readonly controller: AppController;
+  readonly onOpenCard: (id: string) => void;
   readonly onClose: () => void;
   readonly onPosted: () => void;
 }
@@ -17,6 +19,7 @@ interface AiBatchConfirmSheetProps {
 export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
   const theme = useAppTheme();
   const kind = props.controller.currentWorkspace()?.type ?? "personal";
+  const target = props.controller.otherWorkspaces().find((book) => book.type !== kind);
   const drafts = props.controller.pendingDrafts();
   const accounts = props.controller.accountChoices().filter((item) => item.groupKind === "liquid" && item.includeInNetWorth);
   const [picked, setPicked] = useState<readonly string[]>(drafts.map((item) => item.id));
@@ -43,16 +46,23 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
           <Text style={styles.warnText}>有草稿像是另一类账本。转交只移动待确认队列，不会切换当前账本。</Text>
         </View>
       ) : null}
-      {drafts.map((item) => (
+      {drafts.map((item) => {
+        const draft = props.controller.suggestion(item.id);
+        return (
         <Pressable key={item.id} accessibilityRole="button" onPress={() => toggle(item.id)} style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <Text style={[styles.name, { color: theme.ink }]}>{`${picked.includes(item.id) ? "已选" : "未选"} · ${item.title}`}</Text>
           <Text style={{ color: theme.inkMuted }}>{item.crossBook ? "疑似另一类账本" : "当前账本"}</Text>
-          {item.crossBook ? (
+          {draft?.currency && <Text style={{ color: theme.ink, fontVariant: tabularNums }}>
+            {formatDisplayMoney(item.amountMinor, draft.currency, props.controller.privacyHidden())}
+            {draft.pdfSource ? ` · PDF 第 ${draft.pdfSource.page} 页（未归档）` : ""}
+          </Text>}
+          <SecondaryButton kind={kind} label="核对单笔" onPress={() => props.onOpenCard(item.id)} />
+          {target && (item.crossBook || draft?.currency) ? (
             <SecondaryButton
               kind={kind}
-              label="转交另一账本"
+              label={target.type === "company" ? "转交公司账本" : "转交个人账本"}
               onPress={() => {
-                const moved = props.controller.transferCardToWorkspace(item.id, item.workspaceType === "company" ? "company" : "personal");
+                const moved = props.controller.transferCardToWorkspace(item.id, target.type);
                 show(moved);
                 if (moved.ok) {
                   setPicked((value) => value.filter((id) => id !== item.id));
@@ -61,7 +71,7 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
             />
           ) : null}
         </Pressable>
-      ))}
+      ); })}
       <Text style={[styles.section, { color: theme.ink }]}>默认支付账户</Text>
       {accounts.length === 0 ? <Text style={{ color: theme.inkMuted }}>还没有可支付的账户。</Text> : null}
       {accounts.map((item) => {
@@ -83,6 +93,8 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
         onPress={() => {
           const saved = props.controller.confirmBatchCards(picked, pay.length > 0 ? { paymentAccountId: pay } : undefined);
           if (!saved.posted) {
+            const pending = new Set(props.controller.pendingDrafts().map((item) => item.id));
+            setPicked(picked.filter((id) => pending.has(id)));
             setFailure({ ok: false, requestId: saved.requestId, message: saved.message });
             return;
           }

@@ -10,13 +10,11 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
-import com.facebook.react.turbomodule.core.interfaces.TurboModule
 import java.io.ByteArrayOutputStream
 import java.io.File
 
 class FlowPdfModule(reactContext: ReactApplicationContext) :
-  ReactContextBaseJavaModule(reactContext),
-  TurboModule {
+  ReactContextBaseJavaModule(reactContext) {
   override fun getName(): String = NAME
 
   @ReactMethod
@@ -25,8 +23,8 @@ class FlowPdfModule(reactContext: ReactApplicationContext) :
       openPdf(uriString).use { opened ->
         promise.resolve(opened.renderer.pageCount)
       }
-    } catch (error: Exception) {
-      promise.reject("pdf_open_failed", "打不开这份 PDF。", error)
+    } catch (_: Exception) {
+      promise.reject("pdf_open_failed", "打不开这份 PDF。")
     }
   }
 
@@ -45,7 +43,7 @@ class FlowPdfModule(reactContext: ReactApplicationContext) :
           page = opened.renderer.openPage(pageNumber - 1)
           val srcWidth = page.width.coerceAtLeast(1)
           val srcHeight = page.height.coerceAtLeast(1)
-          val scale = MAX_EDGE.toFloat() / maxOf(srcWidth, srcHeight).toFloat()
+          val scale = minOf(1f, MAX_EDGE.toFloat() / maxOf(srcWidth, srcHeight).toFloat())
           val destWidth = maxOf(1, (srcWidth * scale).toInt())
           val destHeight = maxOf(1, (srcHeight * scale).toInt())
           val rendered = Bitmap.createBitmap(destWidth, destHeight, Bitmap.Config.ARGB_8888)
@@ -63,8 +61,8 @@ class FlowPdfModule(reactContext: ReactApplicationContext) :
           page?.close()
         }
       }
-    } catch (error: Exception) {
-      promise.reject("pdf_render_failed", "这一页没有渲染出来。", error)
+    } catch (_: Exception) {
+      promise.reject("pdf_render_failed", "这一页没有渲染出来。")
     }
   }
 
@@ -93,15 +91,18 @@ class FlowPdfModule(reactContext: ReactApplicationContext) :
     private val descriptor: ParcelFileDescriptor,
   ) : AutoCloseable {
     override fun close() {
-      try {
-        renderer.close()
-      } catch (_: RuntimeException) {
-        // PdfRenderer 关闭时会连带关掉只读描述符。
+      val rendererClosed = closeQuietly { renderer.close() }
+      if (!rendererClosed) {
+        closeQuietly { descriptor.close() }
       }
-      try {
-        descriptor.close()
+    }
+
+    private fun closeQuietly(block: () -> Unit): Boolean {
+      return try {
+        block()
+        true
       } catch (_: RuntimeException) {
-        // 描述符已被渲染器关闭时再关一次，不改原 PDF 字节。
+        false
       }
     }
   }

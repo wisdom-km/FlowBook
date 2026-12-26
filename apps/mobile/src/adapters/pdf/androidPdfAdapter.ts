@@ -1,20 +1,12 @@
 import { NativeModules, Platform } from "react-native";
 import { REASON, domainError, err, ok, type DomainError, type PdfPagePort, type Result } from "@flowbook/core";
-
-interface FlowPdfNative {
-  getPageCount(uri: string): Promise<number>;
-  renderPageToJpegBase64(uri: string, pageNumber: number): Promise<string>;
-}
+import { readPdfModule, type FlowPdfNative } from "./pdfModuleLookup";
 
 function nativeModule(): FlowPdfNative | null {
   if (Platform.OS !== "android") {
     return null;
   }
-  const module = NativeModules.FlowPdfModule as FlowPdfNative | undefined;
-  if (module === undefined || typeof module.getPageCount !== "function" || typeof module.renderPageToJpegBase64 !== "function") {
-    return null;
-  }
-  return module;
+  return readPdfModule(() => NativeModules.FlowPdfModule);
 }
 
 function unavailable(): DomainError {

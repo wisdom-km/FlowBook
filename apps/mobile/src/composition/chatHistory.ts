@@ -19,17 +19,22 @@ export interface ChatSessionList {
 }
 
 export interface ChatSelection {
+  revision(): number;
+  initialize(workspaceId: string, id: string): void;
   get(workspaceId: string): string | null;
   set(workspaceId: string, id: string): void;
   clear(workspaceId: string): void;
 }
 
 export function createChatSelection(): ChatSelection {
+  let revision = 0;
   const selectedIds = new Map<string, string>();
   return {
+    revision: () => revision,
+    initialize: (workspaceId, id) => { if (!selectedIds.has(workspaceId)) selectedIds.set(workspaceId, id); },
     get: (workspaceId) => selectedIds.get(workspaceId) ?? null,
-    set: (workspaceId, id) => { selectedIds.set(workspaceId, id); },
-    clear: (workspaceId) => { selectedIds.delete(workspaceId); },
+    set: (workspaceId, id) => { if (selectedIds.get(workspaceId) !== id) revision++; selectedIds.set(workspaceId, id); },
+    clear: (workspaceId) => { revision++; selectedIds.delete(workspaceId); },
   };
 }
 
@@ -187,7 +192,7 @@ export async function recordChatTurn(
   workspaceId: string,
   role: string,
   text: string,
-  extra?: { readonly thinking?: string; readonly thoughtSeconds?: number },
+  extra?: { readonly thinking?: string; readonly thoughtSeconds?: number; readonly sessionId?: string; readonly valid?: () => boolean },
 ): Promise<void> {
   const device = deps.device;
   if (device === undefined) {
@@ -196,13 +201,19 @@ export async function recordChatTurn(
   const log: SidecarLog = { logger: deps.logger, requestId: deps.requestId() };
   const file = chatSessionPath(device.filesRoot, workspaceId);
   const sessions = await load(device.fs, file, log);
-  let id = selection.get(workspaceId);
+  if (extra?.valid && !extra.valid()) return;
+  const pinned = extra?.sessionId;
+  let id = pinned ?? selection.get(workspaceId);
   let index = sessions.findIndex((session) => session.id === id);
-  if (index < 0) {
+  if (pinned !== undefined) {
+    if (index < 0) {
+      return;
+    }
+  } else if (index < 0) {
     id = deps.entryId();
     sessions.push({ id, title: "主对话", pinned: false, updatedAt: deps.now(), turns: [] });
     index = sessions.length - 1;
-    selection.set(workspaceId, id);
+    if (!extra?.valid) selection.set(workspaceId, id);
   }
   const current = sessions[index];
   if (current === undefined || id === undefined) {
@@ -216,4 +227,5 @@ export async function recordChatTurn(
     turns: [...current.turns, savedTurn(role, text, extra)],
   };
   await writeSessions(device.fs, file, { sessions });
+  if (id && !pinned && extra?.valid?.()) selection.initialize(workspaceId, id);
 }

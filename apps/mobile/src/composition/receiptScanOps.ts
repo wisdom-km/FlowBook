@@ -1,4 +1,6 @@
 import {
+  REASON,
+  SUPPORTED_CURRENCIES,
   extractPdfReceipts,
   extractReceiptImages,
   type ReceiptDraft,
@@ -15,6 +17,7 @@ const NO_VISION = "还没有配置识图模型，请先到「设置 → 识图�
 
 export interface ScanFailure {
   readonly ok: false;
+  readonly reasonCode?: string;
   readonly requestId: string;
   readonly message: string;
 }
@@ -31,6 +34,8 @@ export interface ScanReady {
   readonly cardIds: readonly string[];
   readonly openCardId: string | null;
   readonly message: string;
+  readonly workspaceId: string;
+  readonly isCurrent: () => boolean;
 }
 
 export type PhotoScanResult = ScanFailure | ScanCanceled | ScanReady;
@@ -38,6 +43,7 @@ export type PhotoScanResult = ScanFailure | ScanCanceled | ScanReady;
 export interface PdfNeedsSelection {
   readonly ok: true;
   readonly needsSelection: true;
+  readonly token: string;
   readonly uri: string;
   readonly name: string;
   readonly totalPages: number;
@@ -63,6 +69,8 @@ export interface ReceiptScanHost {
 }
 
 const CANCELED: ScanCanceled = { ok: true, canceled: true, cardIds: [], openCardId: null };
+const BUSY_MESSAGE = "上一张还在识别，请等它结束再试。";
+const CONTEXT_MESSAGE = "账本或对话已经换过，这次识别没有写入。";
 
 function fail(requestId: string, message: string): ScanFailure {
   return { ok: false, requestId, message };
@@ -79,7 +87,9 @@ function crosses(draft: ReceiptDraft, current: WorkspaceType): boolean {
   return draft.schema === "personal" && draft.suggestedWorkspaceType !== null && draft.suggestedWorkspaceType !== current;
 }
 
-function toInput(draft: ReceiptDraft, imageUri: string | undefined): InvoiceConfirmInput {
+function toInput(draft: ReceiptDraft, imageUri: string | undefined, workspaceId: string): InvoiceConfirmInput {
+  const currency = SUPPORTED_CURRENCIES.find((code) => code === draft.currency);
+  const kept = { currency, workspaceId, ...(imageUri === undefined ? {} : { imageUri }) };
   if (draft.schema === "personal") {
     return {
       description: draft.merchant,
@@ -91,7 +101,7 @@ function toInput(draft: ReceiptDraft, imageUri: string | undefined): InvoiceConf
       taxMinor: 0,
       grossMinor: draft.amountMinor,
       linkPersonalAdvance: false,
-      ...(imageUri === undefined ? {} : { imageUri }),
+      ...kept,
     };
   }
   return {
@@ -105,7 +115,7 @@ function toInput(draft: ReceiptDraft, imageUri: string | undefined): InvoiceConf
     grossMinor: draft.grossMinor,
     taxRateBps: draft.taxRateBps,
     linkPersonalAdvance: false,
-    ...(imageUri === undefined ? {} : { imageUri }),
+    ...kept,
   };
 }
 
@@ -114,7 +124,21 @@ async function publish(
   workspace: Workspace,
   drafts: readonly ReceiptDraft[],
   imageUris: readonly (string | undefined)[],
-): Promise<ScanReady> {
+  sessionId: string | null,
+  valid: () => boolean,
+  requestId: string,
+  pdf?: { uri: string; pages: readonly number[]; total: number },
+): Promise<ScanReady | ScanFailure> {
+  if (drafts.some((draft) => !SUPPORTED_CURRENCIES.some((code) => code === draft.currency))) {
+    host.deps.logger.warn("scan_rejected", requestId, "mobile.receipt", { reason_code: "currency_unknown" });
+    return fail(requestId, "原币缺失或暂不支持，请核对票据币种后手动入账。");
+  }
+  await recordChatTurn(host.deps, host.chats, workspace.id, "assistant",
+    "曾识别票据。草稿仅在本次运行中有效，请以待确认列表和流水为准。", { sessionId: sessionId ?? undefined, valid });
+  if (!valid()) {
+    host.deps.logger.warn("scan_rejected", requestId, "mobile.receipt", { reason_code: "context_changed" });
+    return { ...fail(requestId, CONTEXT_MESSAGE), reasonCode: "context_changed" };
+  }
   const cards: StoredTurn["cards"][number][] = [];
   for (let index = 0; index < drafts.length; index += 1) {
     const draft = drafts[index];
@@ -123,10 +147,13 @@ async function publish(
     }
     const cardId = host.deps.entryId();
     const imageUri = imageUris[index];
-    host.suggestions.set(cardId, toInput(draft, imageUri));
+    const page = pdf?.pages[index];
+    const pdfSource = pdf && page ? { uri: pdf.uri, page, total: pdf.total } : undefined;
+    host.suggestions.set(cardId, { ...toInput(draft, imageUri, workspace.id), pdfSource });
     const personal = draft.schema === "personal";
     cards.push({
       id: cardId,
+      currency: host.suggestions.get(cardId)?.currency,
       title: personal ? draft.merchant : draft.sellerName,
       amountMinor: personal ? draft.amountMinor : draft.grossMinor,
       workspaceType: personal ? draft.suggestedWorkspaceType : "company",
@@ -156,29 +183,68 @@ async function publish(
     thoughtSeconds: 0,
   });
   host.threads.set(workspace.id, thread);
-  await recordChatTurn(host.deps, host.chats, workspace.id, "assistant", text);
   const cardIds = cards.map((card) => card.id);
   return {
     ok: true,
     cardIds,
+    isCurrent: valid,
     openCardId: cardIds.length === 1 ? cardIds[0] ?? null : null,
     message: text,
+    workspaceId: workspace.id,
   };
 }
 
 export function bindReceiptScan(host: ReceiptScanHost) {
-  async function scanReceiptPhotos(photos: readonly PickedPhoto[]): Promise<PhotoScanResult> {
+  let busy = false;
+  let generation = 0;
+  let pending: { uri: string; total: number; valid: () => boolean; token: string } | null = null;
+  let valid = () => false;
+  function cancelReceiptScan() { generation++; pending = null; }
+
+  function rejectBusy(requestId: string): ScanFailure {
+    host.deps.logger.warn("scan_rejected", requestId, "mobile.receipt", { reason_code: "scan_busy" });
+    return fail(requestId, BUSY_MESSAGE);
+  }
+
+  function contextLost(requestId: string): ScanFailure {
+    host.deps.logger.warn("scan_rejected", requestId, "mobile.receipt", { reason_code: "context_changed" });
+    return { ...fail(requestId, CONTEXT_MESSAGE), reasonCode: "context_changed" };
+  }
+
+  async function enter<T>(run: (requestId: string) => Promise<T>): Promise<T | ScanFailure> {
     const requestId = host.deps.requestId();
+    if (busy) {
+      return rejectBusy(requestId);
+    }
+    busy = true;
+    const initial = host.current()?.id;
+    const version = generation;
+    const revision = host.chats.revision();
+    valid = () => version === generation && revision === host.chats.revision() && initial === host.current()?.id;
+    try {
+      return await run(requestId);
+    } catch (error) {
+      const denied = error instanceof Error && error.name === "AlbumDenied";
+      host.deps.logger.warn("scan_rejected", requestId, "mobile.receipt", { reason_code: denied ? "album_denied" : "media_failed" });
+      return fail(requestId, denied ? "没有相册权限，请检查系统设置。" : "附件读取失败，请检查文件后重新选择。");
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function scanReceiptPhotosUnlocked(photos: readonly PickedPhoto[], requestId: string): Promise<PhotoScanResult> {
+    if (!valid()) return contextLost(requestId);
     const workspace = host.current();
     if (workspace === null) {
       return fail(requestId, "还没有账本。");
     }
     if (host.deps.gateway === null) {
-      return fail(requestId, NO_VISION);
+      return { ...fail(requestId, NO_VISION), reasonCode: "no_vision" };
     }
     if (photos.length === 0) {
       return CANCELED;
     }
+    const sessionId = host.chats.get(workspace.id);
     const extracted = await extractReceiptImages({
       requestId,
       workspaceType: workspace.type,
@@ -186,98 +252,138 @@ export function bindReceiptScan(host: ReceiptScanHost) {
       gateway: host.deps.gateway,
       logger: host.deps.logger,
     });
+    if (!valid()) return contextLost(requestId);
     if (!extracted.ok) {
-      return fail(requestId, extracted.error.message);
+      host.deps.logger.warn("scan_rejected", requestId, "mobile.receipt", { reason_code: extracted.error.reasonCode });
+      const reason = extracted.error.reasonCode;
+      return fail(requestId, reason === REASON.moneyNotInteger || reason === REASON.visionRejected
+        ? "未能确认票据金额、币种或日期，请核对原件后重试。" : extracted.error.message);
     }
-    return publish(host, workspace, extracted.value.drafts, photos.map((photo) => photo.uri));
+    return publish(host, workspace, extracted.value.drafts, photos.map((photo) => photo.uri), sessionId, valid, requestId);
   }
 
-  async function pickAndScanPhotos(): Promise<PhotoScanResult> {
-    const picker = host.deps.receiptPicker;
-    if (picker === undefined) {
-      return fail(host.deps.requestId(), "这台设备还不能选择照片。");
-    }
-    const photos = await picker.pickPhotos();
-    if (photos.length === 0) {
-      return CANCELED;
-    }
-    return scanReceiptPhotos(photos);
-  }
-
-  async function takeAndScanPhoto(): Promise<PhotoScanResult> {
-    const picker = host.deps.receiptPicker;
-    if (picker === undefined) {
-      return fail(host.deps.requestId(), "这台设备还不能拍照。");
-    }
-    try {
-      const photo = await picker.takePhoto();
-      if (photo === null) {
-        return CANCELED;
-      }
-      return scanReceiptPhotos([photo]);
-    } catch (error) {
-      const requestId = host.deps.requestId();
-      if (error instanceof Error && error.name === "CameraPermissionDenied") {
-        return fail(requestId, "没有相机权限。请到系统设置里允许流记使用相机后再试。");
-      }
-      return fail(requestId, "这次拍照没有完成。");
-    }
-  }
-
-  async function scanSelectedPdfPages(uri: string, name: string, pages?: readonly number[]): Promise<PdfScanResult> {
-    const requestId = host.deps.requestId();
+  async function scanSelectedPdfPagesUnlocked(uri: string, name: string, requestId: string, pages?: readonly number[]): Promise<PdfScanResult> {
+    if (!valid()) return contextLost(requestId);
     const workspace = host.current();
     if (workspace === null) {
       return fail(requestId, "还没有账本。");
     }
     if (host.deps.gateway === null) {
-      return fail(requestId, NO_VISION);
+      return { ...fail(requestId, NO_VISION), reasonCode: "no_vision" };
     }
     const pdf = host.deps.pdfPort;
     if (pdf === undefined) {
       return fail(requestId, "这台设备还不能读取 PDF。");
     }
+    const sessionId = host.chats.get(workspace.id);
+    const prior = pending;
+    if (!pages) pending = null;
+    if (pages && (!prior || prior.uri !== uri || !prior.valid())) return contextLost(requestId);
     const extracted = await extractPdfReceipts({
+      isCurrent: valid,
       requestId,
       workspaceType: workspace.type,
       relPath: uri,
       ...(pages === undefined ? {} : { requestedPages: pages }),
-      pdf,
+      pdf: {
+        getPageCount: async (path) => pages && prior ? { ok: true, value: prior.total } : pdf.getPageCount(path),
+        renderPageToJpeg: (path, page) => pdf.renderPageToJpeg(path, page),
+      },
       gateway: host.deps.gateway,
       logger: host.deps.logger,
     });
+    if (!valid()) return contextLost(requestId);
     if (!extracted.ok) {
-      return fail(requestId, extracted.error.message);
+      host.deps.logger.warn("scan_rejected", requestId, "mobile.receipt", { reason_code: extracted.error.reasonCode });
+      const reason = extracted.error.reasonCode;
+      return fail(requestId, reason === REASON.moneyNotInteger || reason === REASON.visionRejected
+        ? "未能确认票据金额、币种或日期，请核对原件后重试。" : extracted.error.message);
     }
     if (extracted.value.needsUserSelection) {
-      const counted = await pdf.getPageCount(uri);
-      if (!counted.ok) {
-        return fail(requestId, counted.error.message);
-      }
+      if (!valid()) return contextLost(requestId);
+      pending = { uri, total: extracted.value.totalPages, valid, token: requestId };
       return {
         ok: true,
         needsSelection: true,
+        token: requestId,
         uri,
         name,
-        totalPages: counted.value,
+        totalPages: extracted.value.totalPages,
         suggestedPages: extracted.value.suggestedPages,
       };
     }
-    const ready = await publish(host, workspace, extracted.value.drafts, []);
+    if (!valid()) {
+      return contextLost(requestId);
+    }
+    const ready = await publish(host, workspace, extracted.value.drafts, [], sessionId, valid, requestId, { uri, pages: extracted.value.selectedPages, total: extracted.value.totalPages });
+    if (!ready.ok) return ready;
+    pending = null;
     return { ...ready, needsSelection: false };
   }
 
-  async function pickAndInspectPdf(): Promise<PdfScanResult> {
-    const picker = host.deps.receiptPicker;
-    if (picker === undefined) {
-      return fail(host.deps.requestId(), "这台设备还不能选择 PDF。");
-    }
-    const picked = await picker.pickPdf();
-    if (picked === null) {
-      return { ...CANCELED, needsSelection: false };
-    }
-    return scanSelectedPdfPages(picked.uri, picked.name);
+  async function scanReceiptPhotos(photos: readonly PickedPhoto[]): Promise<PhotoScanResult> {
+    return enter((requestId) => scanReceiptPhotosUnlocked(photos, requestId));
   }
 
-  return { scanReceiptPhotos, pickAndScanPhotos, takeAndScanPhoto, pickAndInspectPdf, scanSelectedPdfPages };
+  async function pickAndScanPhotos(): Promise<PhotoScanResult> {
+    return enter(async (requestId) => {
+      const picker = host.deps.receiptPicker;
+      if (picker === undefined) {
+        return fail(requestId, "这台设备还不能选择照片。");
+      }
+      const photos = await picker.pickPhotos();
+      if (photos.length === 0) {
+        return CANCELED;
+      }
+      return scanReceiptPhotosUnlocked(photos, requestId);
+    });
+  }
+
+  async function takeAndScanPhoto(): Promise<PhotoScanResult> {
+    return enter(async (requestId) => {
+      const picker = host.deps.receiptPicker;
+      if (picker === undefined) {
+        return fail(requestId, "这台设备还不能拍照。");
+      }
+      try {
+        const photo = await picker.takePhoto();
+        if (photo === null) {
+          return CANCELED;
+        }
+        return scanReceiptPhotosUnlocked([photo], requestId);
+      } catch (error) {
+        if (error instanceof Error && error.name === "CameraPermissionDenied") {
+          host.deps.logger.warn("scan_rejected", requestId, "mobile.receipt", { reason_code: "camera_denied" });
+          return fail(requestId, "没有相机权限。请到系统设置里允许流记使用相机后再试。");
+        }
+        host.deps.logger.warn("scan_rejected", requestId, "mobile.receipt", { reason_code: "photo_failed" });
+        return fail(requestId, "这次拍照没有完成。");
+      }
+    });
+  }
+
+  async function scanSelectedPdfPages(uri: string, name: string, pages?: readonly number[], token?: string): Promise<PdfScanResult> {
+    if (token && token !== pending?.token) return contextLost(host.deps.requestId());
+    return enter((requestId) => scanSelectedPdfPagesUnlocked(uri, name, requestId, pages));
+  }
+
+  async function pickAndInspectPdf(): Promise<PdfScanResult> {
+    return enter(async (requestId) => {
+      const picker = host.deps.receiptPicker;
+      if (picker === undefined) {
+        return fail(requestId, "这台设备还不能选择 PDF。");
+      }
+      const picked = await picker.pickPdf();
+      if (picked === null) {
+        return { ...CANCELED, needsSelection: false };
+      }
+      return scanSelectedPdfPagesUnlocked(picked.uri, picked.name, requestId);
+    });
+  }
+
+  function noteAttachFault(): void {
+    host.deps.logger.warn("scan_rejected", host.deps.requestId(), "mobile.receipt", { reason_code: "attach_threw" });
+  }
+
+  return { cancelReceiptScan, scanReceiptPhotos, pickAndScanPhotos, takeAndScanPhoto, pickAndInspectPdf, scanSelectedPdfPages, noteAttachFault };
 }

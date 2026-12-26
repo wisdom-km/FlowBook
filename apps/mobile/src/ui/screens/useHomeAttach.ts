@@ -1,9 +1,11 @@
-import { useState } from "react";
-import { Keyboard } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { BackHandler, Keyboard } from "react-native";
 import type { AppController } from "../../composition/appController";
 import type { PdfCanceled, PdfScanResult, PhotoScanResult, ScanCanceled } from "../../composition/receiptScanOps";
+import { decideAttachBack, visibleAttachStatus } from "./attachBack";
 
 interface PdfPick {
+  readonly token: string;
   readonly uri: string;
   readonly name: string;
   readonly totalPages: number;
@@ -22,13 +24,20 @@ function isCanceled(result: PhotoScanResult | PdfScanResult): result is ScanCanc
 }
 
 export function useHomeAttach(input: UseHomeAttachInput) {
+  const active = useRef(false);
+  const noVision = useRef(false);
+  useEffect(() => () => { active.current = false; input.controller.cancelReceiptScan(); }, [input.controller]);
   const [trayOpen, setTrayOpen] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [pdf, setPdf] = useState<PdfPick | null>(null);
   const [selected, setSelected] = useState<readonly number[]>([]);
 
   const finish = (result: PhotoScanResult | PdfScanResult): void => {
+    if (!active.current) return;
+    active.current = false;
     if (!result.ok) {
+      if (result.reasonCode === "context_changed") setPdf(null);
+      noVision.current = result.reasonCode === "no_vision";
       setStatus(result.message);
       return;
     }
@@ -37,30 +46,58 @@ export function useHomeAttach(input: UseHomeAttachInput) {
       return;
     }
     if ("needsSelection" in result && result.needsSelection) {
-      setPdf({ uri: result.uri, name: result.name, totalPages: result.totalPages, suggestedPages: result.suggestedPages });
+      setPdf({ token: result.token, uri: result.uri, name: result.name, totalPages: result.totalPages, suggestedPages: result.suggestedPages });
       setSelected(result.suggestedPages);
       setStatus(null);
       return;
     }
     setPdf(null);
-    setStatus(result.message);
     input.onChange();
+    if (!result.isCurrent() || result.workspaceId !== input.controller.currentWorkspace()?.id) {
+      setStatus("识别结果留在原来的账本，没有打开当前账本的确认卡。");
+      return;
+    }
+    setStatus(null);
     if (result.openCardId !== null) {
       input.onOpenCard(result.openCardId);
     }
   };
 
   const run = (task: () => Promise<PhotoScanResult | PdfScanResult>): void => {
+    if (active.current) return;
+    active.current = true;
+    noVision.current = false;
     setTrayOpen(false);
     setStatus("正在识别票据…");
     void task().then(finish).catch(() => {
+      if (!active.current) return;
+      active.current = false;
+      input.controller.noteAttachFault();
       setStatus("这次识图没有完成。请再试一次。");
     });
   };
 
+  useEffect(() => {
+    // 打开面板时重新注册，监听晚于 FlowShell。返回 false 时外壳继续处理。
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      const effect = decideAttachBack({ pdfOpen: pdf !== null, trayOpen });
+      if (effect === "close-pdf") {
+        input.controller.cancelReceiptScan();
+        setPdf(null);
+        return true;
+      }
+      if (effect === "close-tray") {
+        setTrayOpen(false);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [pdf, trayOpen]);
+
   return {
     trayOpen,
-    status,
+    status: visibleAttachStatus(status, input.controller.aiAvailable(), noVision.current),
     toggleTray(): void {
       setTrayOpen((open) => {
         if (!open) {
@@ -106,9 +143,10 @@ export function useHomeAttach(input: UseHomeAttachInput) {
         setSelected(pdf.suggestedPages);
       },
       onStart(): void {
-        run(() => input.controller.scanSelectedPdfPages(pdf.uri, pdf.name, selected));
+        run(() => input.controller.scanSelectedPdfPages(pdf.uri, pdf.name, selected, pdf.token));
       },
       onClose(): void {
+        input.controller.cancelReceiptScan();
         setPdf(null);
       },
     },

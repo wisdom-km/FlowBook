@@ -16,6 +16,7 @@ import { calendarQuery, todayOf } from "./controllerSupport";
 import type { InvoiceConfirmInput } from "./invoicePost";
 
 export interface StoredCard {
+  readonly currency?: Workspace["baseCurrency"];
   readonly id: string;
   readonly title: string;
   readonly amountMinor: number | null;
@@ -37,6 +38,14 @@ function fail(requestId: string, message: string): ScreenFailure {
   return { ok: false, requestId, message };
 }
 
+export function removeThreadCard(thread: readonly StoredTurn[], cardId: string): StoredTurn[] {
+  return thread.map((turn) => {
+    const cards = turn.cards.filter((card) => card.id !== cardId);
+    return cards.length === 0 && turn.cards.length && turn.text.startsWith("识别出 ")
+      ? { ...turn, cards, alert: null, text: "本组草稿已移出当前待确认列表，请查看流水或目标账本。" } : { ...turn, cards };
+  });
+}
+
 export function storedTurns(
   turns: readonly { readonly role: string; readonly text: string; readonly thinking?: string; readonly thoughtSeconds?: number }[],
   entryId: () => string,
@@ -51,7 +60,9 @@ export function storedTurns(
     }
     const thinking = typeof turn.thinking === "string" && turn.thinking.trim().length > 0 ? turn.thinking.trim() : null;
     const thoughtSeconds = typeof turn.thoughtSeconds === "number" ? turn.thoughtSeconds : 0;
-    stored.push({ id: entryId(), role: turn.role, text: turn.text, alert: null, cards: [], degraded: false, thinking, thoughtSeconds });
+    const historical = turn.role === "assistant" && /^识别出 [1-5] 张草稿。(请点卡片或顶部「待确认」入账。|有的更像另一类账本，请点卡片核对，不会自动切换账本。)$/.test(turn.text);
+    const text = historical ? "历史识票记录。当前状态请以待确认列表和流水为准。" : turn.text;
+    stored.push({ id: entryId(), role: turn.role, text, alert: null, cards: [], degraded: false, thinking, thoughtSeconds });
   }
   return stored;
 }
@@ -68,7 +79,7 @@ export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspa
     cards: turn.cards.map((card) => ({
       id: card.id,
       title: card.title,
-      amountLabel: card.amountMinor === null ? "" : formatDisplayMoney(card.amountMinor, currency, hidden),
+      amountLabel: card.amountMinor === null ? "" : formatDisplayMoney(card.amountMinor, card.currency ?? currency, hidden),
     })),
   });
 }
