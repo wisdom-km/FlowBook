@@ -20,9 +20,9 @@ flowchart TD
 
 ## 当前状态
 
-- **版本**：v1.0.0（发布准备中。本仓库还没有打 `v1.0.0` 标签，也没有 GitHub Release）。
+- **版本**：v1.0.0 已正式发布（Android 首发，GitHub Release 附安装包与 SHA-256 校验）。
 - **产品**：全套 19 屏 Stitch v2、10 套渐变主题、AI 思考链与多模态识票、个人/公司双账本与 4 层资产、`.flowbook` 备份恢复。
-- **视觉合同**：`D:\flowbook-ui-stitch\v2\`。像素对照和真机安装以执行计划里的「未核实」为准，不在这里写成已经看过。
+- **视觉合同**：`D:\flowbook-ui-stitch\v2\`。2026-12-26 用户书面确认已在真机安装并通过：发送后 AI 气泡完整展示不遮挡、短思考区无空白、支付宝风滚轮日期选择器与本季纯展示栏正常、苹果风设置页正常。与设计稿的逐像素对照仍未核实。
 - **字体方案**：默认「系统原生中文字体 + 开源 `Inter` 金融数字」，支持切换开源 `思源黑体 Noto Sans SC`（全部 SIL OFL 1.1，严禁打包苹果字体）。
 
 ## 开源协议与仓库
@@ -69,7 +69,7 @@ Copy-Item app\build\outputs\apk\release\app-release.apk D:\FlowBook\apk\流记-r
 ## 版本回滚步骤
 
 1. 先在流记设置里导出 `.flowbook` 备份，确认文件还在。没有这份备份时，不要覆盖安装更旧的包。
-2. 代码退回上一版标签：`git checkout <上一个版本标签>`。`v1.0.0` 要等本分支合入 main 之后再打 annotated tag。本 PR 不打标签、不发 Release。
+2. 代码退回上一版标签：`git checkout <上一个版本标签>`。当前发布标签是 `v1.0.0`。这一版之前没有更早的发布标签。要安装更旧的包时，仍须先导出 `.flowbook` 备份。
 3. 安装上一版 APK。Android 不能直接把 versionCode 2 降到 1。先卸载，或先保留上面的备份再安装旧包，然后用备份恢复。
 4. 数据库结构从第 2 版退回第 1 版时，只删除 `journal_lines_entry_direction` 索引和两条 `audit_logs` 触发器，不删除账本行。开发侧调用 `rollbackMigration(db, 1)`。第 1 版没有 `down`，不能退回 0。
 
