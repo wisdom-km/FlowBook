@@ -10,6 +10,8 @@ import { WorkspacePill } from "../components/WorkspacePill";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { ICON_STROKE, MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 
+const IME_SETTLE_DELAYS_MS = [80, 240] as const;
+
 interface AiHomeScreenProps {
   readonly controller: AppController;
   readonly onOpenSwitch: () => void;
@@ -62,36 +64,44 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
   const keyboardOpenRef = useRef(false);
   const contentHeightRef = useRef(0);
   const layoutHeightRef = useRef(0);
+  const mountedRef = useRef(true);
   const syncAway = (native: NativeScrollEvent): void => {
     const gap = native.contentSize.height - native.layoutMeasurement.height - native.contentOffset.y;
     awayFromTail.current = gap > 48;
   };
   const firstMessageId = messages[0]?.id ?? null;
-  useEffect(() => {
-    awayFromTail.current = false;
-  }, [workspaceId, firstMessageId]);
   const stick = () => {
     props.controller.beginProgrammaticScroll();
     if (contentHeightRef.current > 0 && layoutHeightRef.current > 0) {
       const maxOffset = Math.max(0, contentHeightRef.current - layoutHeightRef.current);
       scrollRef.current?.scrollTo({ y: maxOffset, animated: false });
+    } else {
+      scrollRef.current?.scrollToEnd({ animated: false });
     }
-    scrollRef.current?.scrollToEnd({ animated: false });
     requestAnimationFrame(() => props.controller.endProgrammaticScroll());
   };
   const stickRef = useRef(stick);
   stickRef.current = stick;
   const followTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settleTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const clearSettleTimers = (): void => {
+    for (const timer of settleTimersRef.current) {
+      clearTimeout(timer);
+    }
+    settleTimersRef.current = [];
+  };
+  const stickIfFollowing = (): void => {
+    if (mountedRef.current && !awayFromTail.current && !userDraggingRef.current) {
+      stickRef.current();
+    }
+  };
   useEffect(() => {
     return () => {
+      mountedRef.current = false;
       if (followTimer.current !== null) {
         clearTimeout(followTimer.current);
       }
-      for (const timer of settleTimersRef.current) {
-        clearTimeout(timer);
-      }
-      settleTimersRef.current = [];
+      clearSettleTimers();
     };
   }, []);
   const followExpand = (): void => {
@@ -107,21 +117,19 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
       }
     }, 60);
   };
+  useEffect(() => {
+    awayFromTail.current = false;
+    contentHeightRef.current = 0;
+    clearSettleTimers();
+  }, [workspaceId, firstMessageId]);
   const scheduleTailSettle = (): void => {
-    for (const timer of settleTimersRef.current) {
-      clearTimeout(timer);
-    }
-    settleTimersRef.current = [];
+    clearSettleTimers();
     requestAnimationFrame(() => {
-      if (!awayFromTail.current && !userDraggingRef.current) {
-        stickRef.current();
-      }
+      stickIfFollowing();
     });
-    for (const delay of [80, 240]) {
+    for (const delay of IME_SETTLE_DELAYS_MS) {
       settleTimersRef.current.push(setTimeout(() => {
-        if (!awayFromTail.current && !userDraggingRef.current) {
-          stickRef.current();
-        }
+        stickIfFollowing();
       }, delay));
     }
   };
@@ -143,9 +151,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
     const hide = Keyboard.addListener("keyboardDidHide", () => {
       keyboardOpenRef.current = false;
       requestAnimationFrame(() => {
-        if (!awayFromTail.current && !userDraggingRef.current) {
-          stickRef.current();
-        }
+        stickIfFollowing();
       });
     });
     return () => {
@@ -228,8 +234,17 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={16}
-        onContentSizeChange={(_width, height) => { contentHeightRef.current = height; if (!awayFromTail.current && !userDraggingRef.current) { stickRef.current(); requestAnimationFrame(() => { if (!awayFromTail.current && !userDraggingRef.current) { stickRef.current(); } }); } }}
-        onLayout={(event) => { layoutHeightRef.current = event.nativeEvent.layout.height; if (!awayFromTail.current && !userDraggingRef.current) { stickRef.current(); } }}
+        onContentSizeChange={(_width, height) => {
+          contentHeightRef.current = height;
+          stickIfFollowing();
+          requestAnimationFrame(() => {
+            stickIfFollowing();
+          });
+        }}
+        onLayout={(event) => {
+          layoutHeightRef.current = event.nativeEvent.layout.height;
+          stickIfFollowing();
+        }}
         onScrollBeginDrag={() => {
           userDraggingRef.current = true;
           props.controller.beginUserDrag();

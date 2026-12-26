@@ -58,6 +58,7 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
     }
     setSelection(selectionFor(model.today, mode));
   };
+  const periodLabel = <Text numberOfLines={1} style={[styles.periodTitle, { color: theme.ink }]}>{model.periodTitle}</Text>;
   return (
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <ScreenTopBar title="账务" />
@@ -73,11 +74,11 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
         <View style={styles.periodMid}>
           {current.mode === "quarter" ? (
             <View style={[styles.periodCapsule, { backgroundColor: theme.wash }]}>
-              <Text numberOfLines={1} style={[styles.periodTitle, { color: theme.ink }]}>{model.periodTitle}</Text>
+              {periodLabel}
             </View>
           ) : (
             <Pressable accessibilityRole="button" accessibilityLabel="修改区间" hitSlop={{ top: 4, bottom: 4 }} onPress={() => setPicking(true)} style={[styles.periodCapsule, { backgroundColor: theme.wash }]}>
-              <Text numberOfLines={1} style={[styles.periodTitle, { color: theme.ink }]}>{model.periodTitle}</Text>
+              {periodLabel}
               <ChevronDown size={15} color={theme.inkMuted} strokeWidth={ICON_STROKE} />
             </Pressable>
           )}
