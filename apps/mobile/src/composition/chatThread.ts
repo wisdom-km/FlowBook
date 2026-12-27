@@ -19,6 +19,7 @@ import type { InvoiceConfirmInput } from "./invoicePost";
 
 export interface StoredCard {
   readonly currency?: Workspace["baseCurrency"];
+  readonly direction?: "income" | "expense";
   readonly id: string;
   readonly title: string;
   readonly amountMinor: number | null;
@@ -81,7 +82,7 @@ export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspa
     cards: turn.cards.map((card) => ({
       id: card.id,
       title: card.title,
-      amountLabel: card.amountMinor === null ? "" : formatDisplayMoney(card.amountMinor, card.currency ?? currency, hidden),
+      amountLabel: card.amountMinor === null ? "" : formatDisplayMoney(card.amountMinor, card.currency ?? currency, hidden, card.direction),
     })),
   });
 }
@@ -200,7 +201,7 @@ export async function sendAssistantMessage(input: {
       grossMinor: amount,
       linkPersonalAdvance: false,
     });
-    return [{ id: cardId, title: card.title, currency, amountMinor: card.amountMinor, workspaceType: card.workspaceType }];
+    return [{ id: cardId, title: card.title, currency, direction, amountMinor: card.amountMinor, workspaceType: card.workspaceType }];
   });
   const prior = deps.chat.getState().book(workspace.id).pendingCards;
   deps.chat.getState().setPendingCards(workspace.id, [

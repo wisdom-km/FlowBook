@@ -49,12 +49,18 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
       ) : null}
       {drafts.map((item) => {
         const draft = props.controller.suggestion(item.id);
+        const direction = draft?.direction === "income" ? "收入" : "支出";
+        const accountId = draft?.paymentAccountId || pay;
+        const accountLabel = accounts.find(account => account.id === accountId)?.name;
         return (
         <Pressable key={item.id} accessibilityRole="button" onPress={() => toggle(item.id)} style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <Text style={[styles.name, { color: theme.ink }]}>{`${picked.includes(item.id) ? "已选" : "未选"} · ${item.title}`}</Text>
           <Text style={{ color: theme.inkMuted }}>{item.crossBook ? "疑似另一类账本" : "当前账本"}</Text>
+          {draft && <Text style={{ color: theme.ink, fontVariant: tabularNums }}>
+            {direction} · {draft.txDate} · {accountLabel ?? "账户待选"}
+          </Text>}
           {draft?.currency && <Text style={{ color: theme.ink, fontVariant: tabularNums }}>
-            {formatDisplayMoney(item.amountMinor, draft.currency, props.controller.privacyHidden())}
+            {formatDisplayMoney(item.amountMinor, draft.currency, props.controller.privacyHidden(), draft.direction === "income" ? "income" : "expense")}
             {draft.pdfSource ? ` · PDF 第 ${draft.pdfSource.page} 页（未归档）` : ""}
           </Text>}
           <SecondaryButton kind={kind} label="核对单笔" onPress={() => props.onOpenCard(item.id)} />
@@ -73,7 +79,8 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
           ) : null}
         </Pressable>
       ); })}
-      <Text style={[styles.section, { color: theme.ink }]}>默认支付账户</Text>
+      <Text style={[styles.section, { color: theme.ink }]}>批量账户 · 仅补齐未指定账户</Text>
+      <Text style={{ color: theme.inkMuted }}>已有账户会保留，如需修改可核对单笔。收支方向与日期见各行。</Text>
       {accounts.length === 0 ? <Text style={{ color: theme.inkMuted }}>还没有可支付的账户。</Text> : null}
       {accounts.map((item) => {
         const on = pay === item.id;
@@ -94,7 +101,7 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
         label={committed > 0 ? `处理剩余 ${picked.length} 笔` : "批量确认入账"}
         disabled={picked.length === 0}
         onPress={() => {
-          const saved = props.controller.confirmBatchCards(picked, pay.length > 0 ? { paymentAccountId: pay } : undefined);
+          const saved = props.controller.confirmBatchCards(picked, pay.length > 0 ? { fillMissingPaymentOnly: true, paymentAccountId: pay } : undefined);
           if (!saved.posted) {
             setCommitted(value => value + (saved.batchProgress?.succeeded ?? 0));
             const pending = new Set(props.controller.pendingDrafts().map((item) => item.id));

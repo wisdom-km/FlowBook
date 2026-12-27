@@ -105,7 +105,7 @@ export function pendingDrafts(host: UtilityHost): readonly PendingDraftView[] {
 export function confirmBatchCards(
   host: UtilityHost,
   cardIds: readonly string[],
-  overrides?: { readonly paymentAccountId?: string; readonly categoryAccountId?: string },
+  overrides?: { readonly fillMissingPaymentOnly?: boolean; readonly paymentAccountId?: string; readonly categoryAccountId?: string },
 ): PostOutcome {
   const requestId = host.deps.requestId();
   const workspace = host.current();
@@ -128,7 +128,8 @@ export function confirmBatchCards(
     if (!pending.has(id) || suggestion === undefined) {
       return notPosted(requestId, "not_found", "找不到这张待确认草稿。");
     }
-    const paymentAccountId = suggestion.accountRequired && suggestion.paymentAccountId ? suggestion.paymentAccountId : overrides?.paymentAccountId ?? suggestion.paymentAccountId;
+    const retainAccount = (suggestion.accountRequired || overrides?.fillMissingPaymentOnly) && suggestion.paymentAccountId;
+    const paymentAccountId = retainAccount ? suggestion.paymentAccountId : overrides?.paymentAccountId ?? suggestion.paymentAccountId;
     const categoryAccountId = categoryForBatch(host, workspace.id, suggestion.categoryAccountId, overrides?.categoryAccountId, suggestion.direction);
     if (paymentAccountId.length === 0 || categoryAccountId.length === 0) {
       return notPosted(requestId, "rejected", "请先选择支付账户和分类账户。");

@@ -65,3 +65,30 @@ it("blocks a bank slip without direction", async () => {
   boot(controller);
   expect((await controller.scanReceiptPhotos([photo()])).ok).toBe(false);
 });
+
+it("does not treat stated company payroll as income",async()=>{
+  const {controller}=openEnv(gateway({...income,title:"公司工资"}));
+  const {companyId}=boot(controller);
+  switchTo(controller,companyId);
+  await controller.sendMessage("2026-11-08 公司发工资50元");
+  expect(controller.pendingCount()).toBe(0);
+});
+
+it("can fill a missing account without overwriting preselected accounts", async () => {
+  const {controller} = openEnv(gateway({}));
+  boot(controller);
+  expect(cash(controller).ok).toBe(true);
+  const choices = controller.accountChoices();
+  const existing = choices.find(account => account.name === "农行")?.id ?? "";
+  const fallback = choices.find(account => account.includeInNetWorth && account.id !== existing)?.id ?? "";
+  const category = choices.find(account => account.name === "日常支出")?.id ?? "";
+  expect(existing).not.toBe("");
+  expect(fallback).not.toBe("");
+  expect(controller.stageDraftCards(["existing","missing"].map(id => ({
+    id, title:id, amountMinor:10, workspaceType:"personal", paymentAccountId:id === "existing" ? existing : "",
+    categoryAccountId:category,
+  }))).ok).toBe(true);
+  const result = controller.confirmBatchCards(["existing","missing"], {paymentAccountId:fallback,fillMissingPaymentOnly:true});
+  expect(result.posted).toBe(true);
+  expect(await netWorth(controller)).toBe(-20);
+});

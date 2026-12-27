@@ -163,7 +163,7 @@ async function publish(
     const personal = draft.schema === "personal";
     cards.push({
       id: cardId,
-      currency: host.suggestions.get(cardId)?.currency,
+      currency: input.currency, direction: draft.direction,
       title: personal ? draft.merchant : draft.sellerName,
       amountMinor: personal ? draft.amountMinor : draft.grossMinor,
       workspaceType: personal ? draft.suggestedWorkspaceType : "company",

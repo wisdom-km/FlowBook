@@ -28,6 +28,8 @@ export function draftMatchesStatement(text: string, date: string, direction: "in
   const income = /收到|到账|入账收入|收取/.test(text) && !/退款|退回|转账|划转/.test(text);
   const personalPay = workspace.type === "personal" && /(?:我的|我.+)工资/.test(text) &&
     !/发放|发工资|代发|支付|扣|支出/.test(text);
+  const payrollPaid = /发放工资|发工资|代发工资|支付工资/.test(text);
+  if (payrollPaid && !income && direction !== "expense") return false;
   if ((income || personalPay) && direction !== "income") return false;
   const explicit = text.match(/\d{4}-\d{2}-\d{2}/g);
   if (explicit) return explicit.includes(date);

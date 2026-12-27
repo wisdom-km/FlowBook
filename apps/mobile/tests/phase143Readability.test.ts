@@ -17,3 +17,8 @@ it("raises all ten dock label contrasts and keeps selected state semantics", () 
     expect((luminance(theme.dock) + .05) / (luminance("#435268") + .05), theme.id).toBeGreaterThan(4.5);
   }
 });
+
+it("shows the direction, date and effective account for each draft before posting", () => {
+  const sheet = readFileSync("src/ui/screens/AiBatchConfirmSheet.tsx", "utf8");
+  for (const term of ["收支方向", "draft.txDate", "accountLabel", "仅补齐未指定账户"]) expect(sheet).toContain(term);
+});
