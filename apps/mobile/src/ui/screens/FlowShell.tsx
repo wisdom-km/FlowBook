@@ -24,6 +24,7 @@ import { LedgerCalendarScreen } from "./LedgerCalendarScreen";
 import { LendingAdvanceDetailScreen } from "./LendingAdvanceDetailScreen";
 import { ManualEntryFormScreen } from "./ManualEntryFormScreen";
 import { OnboardingColdStartScreen } from "./OnboardingColdStartScreen";
+import type { TestSpaceActions } from "./TestSpacePanel";
 import { SettingsDiagnosticsScreen } from "./SettingsDiagnosticsScreen";
 import { WorkspaceSwitchSheet } from "./WorkspaceSwitchSheet";
 
@@ -36,6 +37,7 @@ type Route =
 type Overlay = "settings" | "import" | "banks" | "batch" | "company";
 
 interface FlowShellProps {
+  readonly testSpace?: TestSpaceActions;
   readonly controller: AppController;
 }
 
@@ -244,6 +246,7 @@ export function FlowShell(props: FlowShellProps) {
         <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
           {overlay === "settings" ? (
             <SettingsDiagnosticsScreen
+              testSpace={props.testSpace}
               controller={props.controller}
               onClose={closeOverlay}
               onChange={bump}

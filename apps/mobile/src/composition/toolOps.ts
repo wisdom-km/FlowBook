@@ -282,6 +282,7 @@ function importBody(host: UtilityHost, input: ImportRequest, commit: boolean, st
   if (workspace === null || device === undefined) {
     return fail(requestId, "还没有账本。");
   }
+  if (device.testOnly) return fail(requestId, "测试空间请从设置生成合成账单。");
   const expenseAccountId = accountNamed(host.deps.store, host.deps.actor, workspace.id, "日常支出");
   const incomeAccountId = accountNamed(host.deps.store, host.deps.actor, workspace.id, "日常收入");
   const transferAccountId = accountNamed(host.deps.store, host.deps.actor, workspace.id, "校准调整");

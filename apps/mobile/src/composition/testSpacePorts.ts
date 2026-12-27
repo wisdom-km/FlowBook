@@ -1,0 +1,56 @@
+import { isSafeRelativePath, domainError, err, ok, type AiGatewayPort, type SecretStorePort } from "@flowbook/core";
+import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
+import type { FileSystemPort } from "../adapters/storage/fileSystemPort";
+
+function fenced<T extends object>(target: T, active: () => boolean): T {
+  return new Proxy(target, {
+    get(value, key) {
+      const member: unknown = Reflect.get(value, key);
+      if (typeof member !== "function") return member;
+      return (...args: unknown[]) => {
+        if (!active()) throw new Error("TestSpaceExpired");
+        return Reflect.apply(member, value, args);
+      };
+    },
+  });
+}
+
+export function fenceTestDatabase(db: SqlExecutor, active: () => boolean): SqlExecutor {
+  return fenced(db, active);
+}
+export function fenceTestFiles(fs: FileSystemPort, root: string, active: () => boolean): FileSystemPort {
+  const base = root.replace(/\/$/, "");
+  const local = (path: string): string => {
+    if (!active()) throw new Error("TestSpaceExpired");
+    if (path === base || path === root) return path;
+    if (!path.startsWith(base + "/")) throw new Error("TestSpacePathRejected");
+    const relative = path.slice(base.length + 1).replace(/\/$/, "");
+    const decoded = decodeURIComponent(relative);
+    if (!isSafeRelativePath(relative) || !isSafeRelativePath(decoded) || relative.includes("%")) {
+      throw new Error("TestSpacePathRejected");
+    }
+    return path;
+  };
+  return {
+    readBytes: path => fs.readBytes(local(path)),
+    writeBytes: (path, bytes) => fs.writeBytes(local(path), bytes),
+    exists: path => fs.exists(local(path)),
+    list: path => fs.list(local(path)),
+    remove: path => fs.remove(local(path)),
+    rename: (from, to) => fs.rename(local(from), local(to)),
+    mkdir: path => fs.mkdir(local(path)),
+  };
+}
+export const testSecrets: SecretStorePort = {
+  async getSecret() { return null; },
+  async setSecret() { throw new Error("TestSpaceOffline"); },
+  async deleteSecret() { throw new Error("TestSpaceOffline"); },
+};
+export const testGateway: AiGatewayPort = {
+  async streamChat(request) {
+    return ok({ text: "这是本地测试回复。请从测试数据管理生成合成账单。", finishReason: "stop", truncated: false,
+      model: "local_test_stub", gear: request.gear, outChars: 27, inChars: 0, reasoningChars: 0, durationMs: 0, httpStatus: 200 });
+  },
+  async extractVision() { return err(domainError("vision_rejected", "测试空间只使用内置合成数据。")); },
+  async testModelConnection() { return err(domainError("gateway_failed", "测试空间禁用外部模型连接。")); },
+};

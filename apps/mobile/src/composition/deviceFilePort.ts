@@ -72,3 +72,16 @@ export function deviceFilesRoot(): string {
 export function deviceDatabasePath(name: string): string {
   return new File(ensure(["SQLite"]), name).uri;
 }
+
+export function deviceTestPaths() {
+  const root = ensure(["isolated-test-space-v1"]);
+  return {
+    database: new File(root, "sandbox.db").uri,
+    root: root.uri,
+    logs: ensure(["isolated-test-space-v1", "logs"]).uri,
+    removeDirectory(path: string): void {
+      const target = new Directory(path);
+      if (target.exists) target.delete();
+    },
+  };
+}

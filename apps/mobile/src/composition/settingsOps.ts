@@ -74,6 +74,7 @@ function keptKey(typed: string, stored: string | undefined): string {
 export async function saveDualModel(host: UtilityHost, input: AiSaveInput): Promise<AiSaveResult | ScreenFailure> {
   const device = host.deps.device;
   const requestId = host.deps.requestId();
+  if (device?.testOnly) return fail(requestId, "测试空间不接收密钥或外部数据包，也不导出通用备份。");
   if (device === undefined) {
     return fail(requestId, "当前环境没有密钥端口。");
   }
@@ -138,6 +139,7 @@ export function exportBackup(host: UtilityHost): BytesView | ScreenFailure {
   const device = host.deps.device;
   const db = host.database();
   const requestId = host.deps.requestId();
+  if (device?.testOnly) return fail(requestId, "测试空间不接收密钥或外部数据包，也不导出通用备份。");
   if (device === undefined || db === null) {
     return fail(requestId, "当前环境没有备份端口。");
   }
@@ -160,6 +162,7 @@ export function exportBackup(host: UtilityHost): BytesView | ScreenFailure {
 export function restoreBackup(host: UtilityHost, bytes: Uint8Array): DoneView | ScreenFailure {
   const device = host.deps.device;
   const requestId = host.deps.requestId();
+  if (device?.testOnly) return fail(requestId, "测试空间不接收密钥或外部数据包，也不导出通用备份。");
   if (device === undefined) {
     return fail(requestId, "当前环境没有备份端口。");
   }
@@ -229,6 +232,7 @@ export function importClaim(host: UtilityHost, bytes: Uint8Array): DoneView | Sc
   const workspace = host.current();
   const device = host.deps.device;
   const requestId = host.deps.requestId();
+  if (device?.testOnly) return fail(requestId, "测试空间不接收密钥或外部数据包，也不导出通用备份。");
   if (workspace === null || device === undefined) {
     return fail(requestId, "还没有账本。");
   }

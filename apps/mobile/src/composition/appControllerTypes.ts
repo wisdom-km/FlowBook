@@ -13,6 +13,7 @@ export interface OpenedDatabase {
 }
 
 export interface DevicePorts {
+  readonly testOnly?: boolean;
   readonly fs: FileSystemPort;
   readonly db: SqlExecutor;
   readonly dbPath: string;

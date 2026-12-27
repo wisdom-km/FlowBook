@@ -1,19 +1,23 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Platform, StatusBar, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StatusBar, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as Font from "expo-font";
-import { createAppGraph, type AppGraph } from "./src/composition/appGraph";
+import { createAppGraph, type AppGraph, type AppSpace } from "./src/composition/appGraph";
 import { AppErrorBoundary } from "./src/ui/AppErrorBoundary";
 import { FlowShell } from "./src/ui/screens/FlowShell";
 import { color, typeRole } from "./src/ui/tokens/tokens";
 
 export default function App() {
+  const [space, setSpace] = useState<AppSpace>("main");
+  const [revision, setRevision] = useState(0);
+  const [resetNotice, setResetNotice] = useState(false);
   return (
     <AppErrorBoundary>
       <SafeAreaProvider>
         {/* RN 0.88 的 StatusBar 已去掉 backgroundColor 与 translucent；主题里状态栏已是透明，这里只把图标改成深色。 */}
         <StatusBar barStyle="dark-content" />
-        <Boot />
+        <Boot key={`${space}:${revision}`} space={space} enter={() => setSpace("test")} exit={() => { setResetNotice(false); setSpace("main"); }}
+          resetNotice={resetNotice} afterReset={() => { setResetNotice(true); setRevision(value => value + 1); }} />
       </SafeAreaProvider>
     </AppErrorBoundary>
   );
@@ -33,13 +37,16 @@ function loadOpenFonts(): Promise<void> {
   });
 }
 
-function Boot() {
+function Boot(props: { space: AppSpace; enter: () => void; exit: () => void; afterReset: (cleanupPending: boolean) => void; resetNotice: boolean }) {
   const [graph, setGraph] = useState<AppGraph | null>(null);
   const [bootId, setBootId] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    void Promise.allSettled([loadOpenFonts(), createAppGraph()]).then((settled) => {
+    let opened: AppGraph | null = null;
+    void Promise.allSettled([loadOpenFonts(), createAppGraph(props.space)]).then((settled) => {
       if (!live) {
+        const stale = settled[1];
+        if (stale?.status === "fulfilled") stale.value.dispose();
         return;
       }
       const fonts = settled[0];
@@ -52,12 +59,14 @@ function Boot() {
         const name = fonts.reason instanceof Error ? fonts.reason.name : "Error";
         booted.value.logger.warn("font_load_failed", `font_${Date.now()}`, "mobile.ui", { reason_code: name });
       }
+      opened = booted.value;
       setGraph(booted.value);
     });
     return () => {
       live = false;
+      opened?.dispose();
     };
-  }, []);
+  }, [props.space]);
   useEffect(() => {
     if (graph === null) {
       return;
@@ -68,6 +77,9 @@ function Boot() {
     return (
       <SafeAreaView style={styles.boot}>
         <Text selectable style={styles.bootText}>{bootId}</Text>
+        {props.space === "test" && <Pressable accessibilityRole="button" style={styles.returnLink} onPress={props.exit}>
+          <Text style={styles.bootText}>返回正式空间</Text>
+        </Pressable>}
       </SafeAreaView>
     );
   }
@@ -80,12 +92,25 @@ function Boot() {
   }
   return (
     <AppErrorBoundary logger={graph.logger}>
-      <FlowShell controller={graph.controller} />
+      <View style={{ flex: 1 }}>
+        {props.space === "test" && <SafeAreaView edges={["top"]} style={{ backgroundColor: "#77530B", paddingHorizontal: 12 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="退出测试空间，返回正式空间" onPress={props.exit}
+            style={{ minHeight: 48, justifyContent: "center" }}>
+            <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>测试空间 · 本机合成数据　返回正式空间</Text>
+            {(props.resetNotice || graph.testData?.cleanupPending) && <Text style={{ color: "#FFFFFF" }}>
+              {graph.testData?.cleanupPending ? "旧测试文件待清理，下次进入再试。" : "测试业务数据已重置。"}
+            </Text>}
+          </Pressable>
+        </SafeAreaView>}
+        <FlowShell controller={graph.controller} testSpace={{ mode: props.space, enter: props.enter, exit: props.exit,
+          afterReset: props.afterReset, service: graph.testData }} />
+      </View>
     </AppErrorBoundary>
   );
 }
 
 const styles = {
   boot: { alignItems: "center" as const, backgroundColor: color.canvas, flex: 1, justifyContent: "center" as const, padding: 24 },
+  returnLink: { minHeight: 48, justifyContent: "center" as const },
   bootText: { color: color.ink, fontWeight: typeRole.emphasis },
 };

@@ -11,9 +11,11 @@ import type { ScreenFailure } from "../model/core5Models";
 import { useAppTheme } from "../tokens/ThemeContext";
 import type { FontPreference } from "../tokens/tokens";
 import { SettingsModelBlock } from "./SettingsModelBlock";
+import { TestSpacePanel, type TestSpaceActions } from "./TestSpacePanel";
 import { SettingsThemeBlock } from "./SettingsThemeBlock";
 
 interface SettingsDiagnosticsScreenProps {
+  readonly testSpace?: TestSpaceActions;
   readonly controller: AppController;
   readonly onClose: () => void;
   readonly onChange: () => void;
@@ -80,6 +82,11 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {failure !== null ? <ScreenNotice title="设置没有完成" detail={failure.message} requestId={failure.requestId} /> : null}
         {notice !== null ? <Text style={[styles.notice, { backgroundColor: theme.wash, color: theme.primary }]}>{notice}</Text> : null}
+        {props.testSpace && <>
+          <SettingsSectionHeader>隔离测试空间</SettingsSectionHeader>
+          <TestSpacePanel actions={props.testSpace} workspaceId={props.controller.currentWorkspace()?.id}
+            kind={company ? "company" : "personal"} onChange={props.onChange} />
+        </>}
         <SettingsThemeBlock
           controller={props.controller}
           font={font}
@@ -123,6 +130,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
           }}
           onChange={props.onChange}
         />
+        {props.testSpace?.mode !== "test" && <>
         <SettingsModelBlock controller={props.controller} onSaved={(next, text) => { setFailure(next); setNotice(text); }} onChange={props.onChange} />
         <SettingsSectionHeader>数据备份与恢复</SettingsSectionHeader>
         <SettingsCard>
@@ -136,6 +144,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
           {company ? <SettingsInsetDivider /> : null}
           {company ? <SettingsRow icon={FileInput} tone="claimImport" title="导入报销包 .flowclaim" chevron="right" onPress={() => { void props.controller.importClaimFromFile().then((saved) => { mark(saved, "已导入报销包，等待审核。"); if (saved.ok) { props.onChange(); } }); }} /> : null}
         </SettingsCard>
+        </>}
         <SettingsSectionHeader>诊断日志</SettingsSectionHeader>
         <SettingsCard>
           <SettingsRow icon={Share2} tone="logShare" title="分享诊断日志" chevron="right" onPress={() => {
