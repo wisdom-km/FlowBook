@@ -7,6 +7,7 @@ import type { AppController } from "../../composition/appController";
 import { FlowTabBar, type FlowTabId } from "../components/FlowTabBar";
 import type { AssetsScreenModel, ScreenFailure } from "../model/core5Models";
 import { ThemeScope, useAppTheme, useResolvedTheme } from "../tokens/ThemeContext";
+import { chatSurface } from "../tokens/chatSurface";
 import { typeRole } from "../tokens/tokens";
 import { AccountDetailScreen } from "./AccountDetailScreen";
 import { AiBatchConfirmSheet } from "./AiBatchConfirmSheet";
@@ -50,7 +51,7 @@ export function FlowShell(props: FlowShellProps) {
   const [overlays, setOverlays] = useState<readonly Overlay[]>([]);
   const [pickerMode, setPickerMode] = useState<"bank" | "valuation">("bank");
   const [stack, setStack] = useState<readonly Route[]>([]);
-  const [assets, setAssets] = useState<AssetsScreenModel | ScreenFailure | null>(null);
+  const [assets, setAssets] = useState<{ key: string; value: AssetsScreenModel | ScreenFailure } | null>(null);
   const [exitArmedAt, setExitArmedAt] = useState<number | null>(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -122,20 +123,23 @@ export function FlowShell(props: FlowShellProps) {
   const overlay = overlays[overlays.length - 1] ?? null;
   const workspace = props.controller.currentWorkspace();
   const kind = workspace?.type ?? "personal";
+  const assetKey = `${tab}:${workspace?.id ?? ""}:${tick}:${props.controller.privacyHidden()}`;
+  const activeAssetKey = useRef(assetKey);
+  activeAssetKey.current = assetKey;
   useEffect(() => {
     if (tab !== "assets") {
       return;
     }
     let live = true;
-    void props.controller.assets().then((value) => {
-      if (live) {
-        setAssets(value);
-      }
-    });
+    const isCurrent = () => live && activeAssetKey.current === assetKey;
+    const publish = (value: AssetsScreenModel | ScreenFailure) => {
+      if (isCurrent()) setAssets({ key: assetKey, value });
+    };
+    void props.controller.assets({ isCurrent, publish }).then(publish);
     return () => {
       live = false;
     };
-  }, [tab, tick, props.controller]);
+  }, [tab, assetKey, props.controller]);
   if (props.controller.workspaceCount() === 0) {
     return (
       <ThemeScope theme={theme}>
@@ -152,8 +156,8 @@ export function FlowShell(props: FlowShellProps) {
     <ThemeScope theme={theme}>
     <BiometricGate controller={props.controller}>
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
-    <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
-      <View style={styles.body}>
+    <SafeAreaView edges={["top", "left", "right"]} style={[styles.screen, tab === "ai" ? { backgroundColor: chatSurface.white } : null]}>
+      <View style={[styles.body, { backgroundColor: theme.canvas }]}>
         {tab === "ai" ? (
           <AiHomeScreen
             controller={props.controller}
@@ -194,7 +198,7 @@ export function FlowShell(props: FlowShellProps) {
         {tab === "assets" ? (
           <AssetsOverviewScreen
             controller={props.controller}
-            model={assets}
+            model={assets?.key === assetKey ? assets.value : null}
             onChange={bump}
             onOpenAccount={(accountId) => push({ kind: "account", accountId })}
             onOpenLending={() => push({ kind: "lending", focus: "loans" })}
@@ -203,7 +207,7 @@ export function FlowShell(props: FlowShellProps) {
           />
         ) : null}
       </View>
-      {keyboardOpen ? null : <FlowTabBar selected={tab} kind={kind} onSelect={setTab} />}
+      {keyboardOpen ? null : <FlowTabBar selected={tab} kind={kind} onSelect={(next) => { if (next !== tab) setAssets(null); setTab(next); }} />}
       {top !== null ? (
         <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
           {top.kind === "manual" ? (

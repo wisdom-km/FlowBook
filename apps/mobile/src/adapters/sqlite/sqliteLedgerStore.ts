@@ -15,6 +15,7 @@ import type {
 import { listMerchantOverrides as readMerchantOverrides } from "./merchantList";
 import { listAttachmentEntryIds } from "./sqliteAttachmentRead";
 import { migrate } from "./migrations";
+import { readAccountActivityTotals } from "./sqliteAssetTotals";
 import type { SqlExecutor } from "./sqlDriver";
 import {
   createAccount,
@@ -23,6 +24,7 @@ import {
   listCategories,
   listWorkspaces,
   readAccountProfile,
+  readAccountProfiles,
   saveCategory,
   type AccountDraft,
   type AuditLogRecord,
@@ -126,6 +128,10 @@ export class SqliteLedgerStore implements LedgerStore {
     return readEntryLines(this.db, actor, entryId);
   }
 
+  listAccountActivityTotals(actor: ActorContext, workspaceId: string) {
+    return readAccountActivityTotals(this.db, actor, workspaceId);
+  }
+
   listAccountLines(actor: ActorContext, accountId: string): Result<readonly JournalLine[], DomainError> {
     return readAccountLines(this.db, actor, accountId);
   }
@@ -172,6 +178,10 @@ export class SqliteLedgerStore implements LedgerStore {
 
   createAccount(actor: ActorContext, input: AccountDraft): Result<Account, DomainError> {
     return createAccount(this.db, this.depth, actor, input);
+  }
+
+  readAccountProfiles(actor: ActorContext, workspaceId: string): Result<readonly AccountDraft[], DomainError> {
+    return readAccountProfiles(this.db, actor, workspaceId);
   }
 
   readAccountProfile(actor: ActorContext, accountId: string): Result<AccountDraft, DomainError> {

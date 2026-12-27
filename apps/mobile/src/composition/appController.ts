@@ -1,6 +1,6 @@
 import { buildMonthBoard, type StreamDelta, type Workspace, type WorkspaceType } from "@flowbook/core";
 import type { PendingCard } from "./appLedger";
-import { readAssets } from "./assetRead";
+import { readAssets, type AssetRefresh } from "./assetRead";
 import { type AppControllerDeps } from "./appControllerTypes";
 import { createChatSelection } from "./chatHistory";
 import { removeThreadCard, presentTurn, sendAssistantMessage, storedTurns, type StoredTurn } from "./chatThread";
@@ -106,7 +106,6 @@ export function createAppController(deps: AppControllerDeps) {
     }
     return posted;
   }
-
   const utility = wireUtility({
     deps,
     current,
@@ -139,7 +138,6 @@ export function createAppController(deps: AppControllerDeps) {
       removeThreadCard(thread, cardId),
     );
   }
-
   return {
     aiAvailable(): boolean { return deps.gateway !== null; },
     currentWorkspace(): { id: string; type: WorkspaceType; name: string; baseCurrency: Workspace["baseCurrency"] } | null {
@@ -341,12 +339,16 @@ export function createAppController(deps: AppControllerDeps) {
         currency: workspace.baseCurrency,
       });
     },
-    assets(): Promise<AssetsScreenModel | ScreenFailure> {
+    assets(refresh?: AssetRefresh): Promise<AssetsScreenModel | ScreenFailure> {
       const workspace = current();
       if (workspace === null) {
         return Promise.resolve(fail(deps.requestId(), "还没有账本。"));
       }
-      return readAssets(deps, workspace, hidden);
+      const originalHidden = hidden;
+      return readAssets(deps, workspace, originalHidden, refresh && {
+        isCurrent: () => current()?.id === workspace.id && hidden === originalHidden && refresh.isCurrent(),
+        publish: refresh.publish,
+      });
     },
     postManual(input: ManualPostInput): PostOutcome {
       const workspace = current();
@@ -394,5 +396,4 @@ export function createAppController(deps: AppControllerDeps) {
     ...scans,
   };
 }
-
 export type AppController = ReturnType<typeof createAppController>;

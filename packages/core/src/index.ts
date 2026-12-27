@@ -61,12 +61,14 @@ export type {
 } from "./application/useCases/reconcileBalance";
 export {
   calculateAssets,
+  readAssetBalances,
+  valueAssetBalances,
   calculateHistoricalActivity,
   entryDebitBase,
   setIncludeInNetWorth,
   summarizeDayFlow,
 } from "./application/useCases/calculateAssets";
-export type { AccountSnapshot, ActivityReport, AssetLayers, DayFlowEntry, DayFlowTotals } from "./application/useCases/calculateAssets";
+export type { AssetBalances, AccountSnapshot, ActivityReport, AssetLayers, DayFlowEntry, DayFlowTotals } from "./application/useCases/calculateAssets";
 export type { CommandContext } from "./application/commandContext";
 export { LogLine } from "./logging/logger";
 export type { AppLogger, LogFields, LogLevel, LogRecord } from "./logging/logger";
@@ -249,3 +251,5 @@ export {
 export type { ArchiveManifest, FlowclaimBill } from "./domain/archiveContract";
 export { commitBillImport, previewBillImport } from "./application/useCases/importBills";
 export type { BillImportAccounts, BillImportInput, SnapshotPort } from "./application/useCases/importBills";
+
+export type { AccountActivityTotals } from "./application/ports/ledgerStore";

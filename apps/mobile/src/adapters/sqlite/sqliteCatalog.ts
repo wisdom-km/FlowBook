@@ -230,13 +230,24 @@ export function readAccountProfile(db: SqlExecutor, actor: ActorContext, account
   if (!allowed.ok) {
     return allowed;
   }
-  return ok({
-    ...account,
+  return ok(mapAccountProfile(row));
+}
+
+function mapAccountProfile(row: SqlRow): AccountDraft {
+  return {
+    ...mapAccount(row),
     subtype: textOrNull(row, "subtype"),
     bankPresetCode: textOrNull(row, "bank_preset_code"),
     cardLast4: textOrNull(row, "card_last4"),
     creditLimitMinor: integerOrNull(row, "credit_limit_minor"),
-  });
+  };
+}
+
+export function readAccountProfiles(db: SqlExecutor, actor: ActorContext, workspaceId: string): Result<readonly AccountDraft[], DomainError> {
+  const allowed = allowWorkspace(db, actor, workspaceId);
+  if (!allowed.ok) return allowed;
+  return ok(db.getAllSync("SELECT * FROM accounts WHERE workspace_id = ? ORDER BY rowid", workspaceId)
+    .map(row => mapAccountProfile(rowObject(row))));
 }
 
 function mapCategory(row: SqlRow): CategoryRecord {
