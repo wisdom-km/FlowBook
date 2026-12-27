@@ -22,3 +22,9 @@ it("shows the direction, date and effective account for each draft before postin
   const sheet = readFileSync("src/ui/screens/AiBatchConfirmSheet.tsx", "utf8");
   for (const term of ["收支方向", "draft.txDate", "accountLabel", "仅补齐未指定账户"]) expect(sheet).toContain(term);
 });
+
+it("shows company bank income in original major units, without invoice tax fields", () => {
+  const confirm = readFileSync("src/ui/screens/AiConfirmInvoiceScreen.tsx", "utf8");
+  expect(confirm).toContain('kind === "personal" || draft.direction === "income"');
+  expect(confirm).toContain("交易金额待核对");
+});

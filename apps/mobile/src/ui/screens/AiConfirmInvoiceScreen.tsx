@@ -72,7 +72,8 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
     categoryAccountId: draft.categoryAccountId.length > 0 ? draft.categoryAccountId : category,
   };
   const yuanMinor = parseYuanToMinor(yuanText, scale);
-  const ready: InvoiceConfirmInput = kind === "personal"
+  const simpleAmount = kind === "personal" || draft.direction === "income";
+  const ready: InvoiceConfirmInput = simpleAmount
     ? { ...draft, ...accountsReady, txDate: dateText, amountMinor: yuanMinor, netMinor: yuanMinor, taxMinor: 0, grossMinor: yuanMinor }
     : { ...draft, ...accountsReady, txDate: dateText };
   const preview = props.controller.previewInvoice(ready);
@@ -92,9 +93,9 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
       {ready.imageUri && <Pressable accessibilityRole="button" accessibilityLabel={zoomed ? "收起预览" : "点击放大"} onPress={() => setZoomed((value) => !value)} style={styles.zoom}>
         <Text style={styles.zoomText}>{zoomed ? "收起预览" : "点击放大"}</Text>
       </Pressable>}
-      <SemanticBadge tone={preview.match ? "success" : "danger"} label={preview.message} dot />
+      <SemanticBadge tone={preview.match ? "success" : "danger"} label={simpleAmount ? (preview.match ? "请核对交易金额" : "交易金额待核对") : preview.message} dot />
       <TextInput value={ready.description} onChangeText={(description) => setDraft({ ...ready, description })} placeholder="摘要" placeholderTextColor={theme.inkSubtle} style={field} />
-      {kind === "personal" ? (
+      {simpleAmount ? (
         <>
           <TextInput value={yuanText} onChangeText={setYuanText} placeholder={`金额（${currency}，例如 ${scale === 0 ? "1500" : "38.50"}）`} placeholderTextColor={theme.inkSubtle} keyboardType="decimal-pad" style={field} />
           <TextInput value={dateText} onChangeText={setDateText} placeholder="日期（YYYY-MM-DD）" placeholderTextColor={theme.inkSubtle} style={field} />
@@ -106,7 +107,7 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
           <TextInput value={String(ready.grossMinor)} onChangeText={(text) => setDraft({ ...ready, grossMinor: parseMinor(text), amountMinor: parseMinor(text) })} placeholder="价税合计（原币最小单位）" placeholderTextColor={theme.inkSubtle} style={field} />
         </>
       )}
-      {kind === "company" && <TextInput value={dateText} onChangeText={setDateText} placeholder="日期（YYYY-MM-DD）" style={field} />}
+      {!simpleAmount && <TextInput value={dateText} onChangeText={setDateText} placeholder="日期（YYYY-MM-DD）" style={field} />}
       {draft.accountRequired && <View>
         <Text style={{ color: theme.ink }}>{draft.direction === "income" ? "收款账户" : "支付账户"}</Text>
         {choices.filter(item => item.includeInNetWorth && item.groupKind === "liquid" && item.currency === currency).map(item => (
