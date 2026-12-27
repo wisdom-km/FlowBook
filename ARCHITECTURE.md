@@ -260,3 +260,7 @@ D:\FlowBook
 仅测试库拥有 `test_space_epoch`、`test_import_batches` 及批次和反向关联索引。重置先确认数量，在同一事务清测试流水、分录、关联、待办和锁期，保留工作区、账户、期初余额和只追加审计。递增文件代并重建控制器，旧回调的数据库及文件端口随代过期。启动时重试清理旧代目录，清理范围为固定父目录的旧代子目录，不跟随附件记录中的外部路径。
 
 合成数据以批次入库，复用核心复式分录校验。撤销按批次，检查关联退款和核销、封账、凭证及状态变化，在事务内再次核验。事件 `test_space_reset`、`test_space_imported`、`test_space_import_undone` 记请求号及数量。失败事件 `test_space_change_failed`、`test_space_cleanup_pending` 只记原因码。
+
+### Phase 15.1 提议
+
+私有原件、页组授权和公司副本的变更提议见 [ADR 0007](docs/adr/0007-private-evidence-and-controlled-export.md)。[执行计划](docs/exec-plans/phase-15-1-private-evidence-design.md)列出隔离合成证据与实施门禁。上述 9.2、9.3 为现行契约，提议尚未实施。
