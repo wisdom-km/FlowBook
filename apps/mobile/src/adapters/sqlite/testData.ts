@@ -158,7 +158,7 @@ export function openTestDataService(db: SqlExecutor, deps: TestDataDependencies,
       try {
         const saved = deps.store.runInTransaction(tx => {
           db.runSync("INSERT INTO test_import_batches VALUES (?, ?, ?, ?)", batchId, workspaceId, size, nowIso);
-          for (let i = 0; i < size; i++) {
+          for (let i = 0; i < 2; i++) {
             const incoming = i % 2 === 0;
             const amountMinor = incoming ? 500 : 100;
             const id = `${batchId}-${i + 1}`;
@@ -175,6 +175,31 @@ export function openTestDataService(db: SqlExecutor, deps: TestDataDependencies,
             });
             if (!posted.ok) return posted;
           }
+          // Both templates are posted through the core before copying equal, synthetic rows.
+          // The transaction also rolls back the templates if a bulk write fails.
+          const sequence = `WITH RECURSIVE sample(i) AS (
+            SELECT 3 UNION ALL SELECT i + 1 FROM sample WHERE i < ?
+          )`;
+          const source = "CASE WHEN sample.i % 2 = 1 THEN ? ELSE ? END";
+          db.runSync(`${sequence}
+            INSERT INTO journal_entries (
+              id, workspace_id, entry_kind, tx_date, accrual_period, description, category_id, category_kind,
+              source, import_fingerprint, linked_entry_id, parent_entry_id, approval_status, created_by, created_at, updated_at
+            )
+            SELECT ? || sample.i, e.workspace_id, e.entry_kind, e.tx_date, e.accrual_period, '合成样本 ' || sample.i,
+              e.category_id, e.category_kind, e.source, ? || sample.i, e.linked_entry_id, e.parent_entry_id,
+              e.approval_status, e.created_by, e.created_at, e.updated_at
+            FROM sample JOIN journal_entries e ON e.id = ${source}`,
+            size, batchId + "-", batchId + "-", batchId + "-1", batchId + "-2");
+          db.runSync(`${sequence}
+            INSERT INTO journal_lines (
+              id, entry_id, account_id, direction, amount_minor, currency, exchange_rate_e6, base_amount_minor, tax_rate_bps, tax_amount_minor
+            )
+            SELECT ? || sample.i || CASE WHEN l.direction = 'debit' THEN '-d' ELSE '-c' END,
+              ? || sample.i, l.account_id, l.direction, l.amount_minor, l.currency,
+              l.exchange_rate_e6, l.base_amount_minor, l.tax_rate_bps, l.tax_amount_minor
+            FROM sample JOIN journal_lines l ON l.entry_id = ${source}`,
+            size, batchId + "-", batchId + "-", batchId + "-1", batchId + "-2");
           return ok(size);
         });
         if (!saved.ok) return failure(saved.error.message);

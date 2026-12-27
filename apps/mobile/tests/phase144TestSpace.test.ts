@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { fenceTestFiles, testGateway, testSecrets } from "../src/composition/testSpacePorts";
 import { initializeTestData, openTestDataService } from "../src/adapters/sqlite/testData";
 import { openNodeSqlExecutor } from "./nodeSqlExecutor";
@@ -159,5 +159,14 @@ it("reports a committed reset independently from directory enumeration failure",
     const recovered=openTestDataService(f.db,f.deps,f.root,f.port);
     expect(recovered.cleanupPending).toBe(false);
     expect(recovered.previewReset().entries).toBe(0);
+  } finally {f.store.close();}
+});
+
+it("keeps sample generation bounded in SQLite calls for Android", () => {
+  const f=fixture();
+  try {
+    const calls=vi.spyOn(f.db,"runSync");
+    expect(f.service.generate(f.book,100).ok).toBe(true);
+    expect(calls.mock.calls.length).toBeLessThan(25);
   } finally {f.store.close();}
 });
