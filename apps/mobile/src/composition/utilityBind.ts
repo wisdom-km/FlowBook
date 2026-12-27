@@ -76,7 +76,7 @@ export function bindUtility(host: UtilityHost, chats: ChatSelection) {
     pendingDrafts() {
       return pendingDrafts(host);
     },
-    confirmBatchCards(cardIds: readonly string[], overrides?: { readonly paymentAccountId?: string; readonly categoryAccountId?: string }) {
+    confirmBatchCards(cardIds: readonly string[], overrides?: Parameters<typeof confirmBatchCards>[2]) {
       return confirmBatchCards(host, cardIds, overrides);
     },
     transferCardToWorkspace(cardId: string, targetWorkspaceType: WorkspaceType) {
