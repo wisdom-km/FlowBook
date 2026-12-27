@@ -58,7 +58,9 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
   const today = new Date().toISOString().slice(0, 10);
   const choices = props.controller.accountChoices();
   const payment = choices.find((item) => item.includeInNetWorth && item.groupKind === "liquid")?.id ?? "";
-  const category = choices.find((item) => !item.includeInNetWorth)?.id ?? "";
+  const category = choices.find((item) => !item.includeInNetWorth && item.name ===
+    (saved?.direction === "income" ? "日常收入" : "日常支出"))?.id ??
+    (saved?.direction === "income" ? "" : choices.find((item) => !item.includeInNetWorth)?.id ?? "");
   const seeded = saved ?? blank(today);
   const [draft, setDraft] = useState<InvoiceConfirmInput>(seeded);
   const [yuanText, setYuanText] = useState(minorDigits(seeded.amountMinor, scale));
@@ -66,19 +68,19 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
   const [zoomed, setZoomed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const accountsReady = {
-    paymentAccountId: draft.paymentAccountId.length > 0 ? draft.paymentAccountId : payment,
+    paymentAccountId: draft.paymentAccountId.length > 0 ? draft.paymentAccountId : draft.accountRequired ? "" : payment,
     categoryAccountId: draft.categoryAccountId.length > 0 ? draft.categoryAccountId : category,
   };
   const yuanMinor = parseYuanToMinor(yuanText, scale);
   const ready: InvoiceConfirmInput = kind === "personal"
     ? { ...draft, ...accountsReady, txDate: dateText, amountMinor: yuanMinor, netMinor: yuanMinor, taxMinor: 0, grossMinor: yuanMinor }
-    : { ...draft, ...accountsReady };
+    : { ...draft, ...accountsReady, txDate: dateText };
   const preview = props.controller.previewInvoice(ready);
   const field = [styles.input, { fontVariant: tabularNums, backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }];
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={[styles.title, { color: theme.ink }]}>确认入账</Text>
+      <Text style={[styles.title, { color: theme.ink }]}>{draft.direction === "income" ? "确认收入" : "确认入账"}</Text>
       <View style={[styles.preview, { backgroundColor: theme.card, borderColor: theme.border }, zoomed ? styles.previewLarge : null]}>
         {saved?.currency && <Text style={{ color: theme.ink, fontVariant: tabularNums }}>原币 {currency} · 账本 {workspace?.baseCurrency}{saved.pdfSource ? ` · PDF 第 ${saved.pdfSource.page}/${saved.pdfSource.total} 页（本次仅显示页码，未展示原件，未归档）` : ""}</Text>}
         {ready.imageUri ? (
@@ -104,7 +106,18 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
           <TextInput value={String(ready.grossMinor)} onChangeText={(text) => setDraft({ ...ready, grossMinor: parseMinor(text), amountMinor: parseMinor(text) })} placeholder="价税合计（原币最小单位）" placeholderTextColor={theme.inkSubtle} style={field} />
         </>
       )}
-      {kind === "company" ? (
+      {kind === "company" && <TextInput value={dateText} onChangeText={setDateText} placeholder="日期（YYYY-MM-DD）" style={field} />}
+      {draft.accountRequired && <View>
+        <Text style={{ color: theme.ink }}>{draft.direction === "income" ? "收款账户" : "支付账户"}</Text>
+        {choices.filter(item => item.includeInNetWorth && item.groupKind === "liquid" && item.currency === currency).map(item => (
+          <Pressable key={item.id} accessibilityRole="radio" accessibilityState={{ checked: accountsReady.paymentAccountId === item.id }}
+            onPress={() => setDraft({ ...draft, paymentAccountId: item.id })} style={field}>
+            <Text style={{ color: theme.ink }}>{accountsReady.paymentAccountId === item.id ? "✓ " : ""}{item.name}</Text>
+          </Pressable>
+        ))}
+        {accountsReady.paymentAccountId === "" && <Text style={styles.warn}>请选择同币种资金账户。</Text>}
+      </View>}
+      {kind === "company" && draft.direction !== "income" ? (
         <View style={styles.linkRow}>
           <Text style={[styles.linkLabel, { color: theme.ink }]}>公私垫付联动</Text>
           <FlowSwitch
@@ -130,8 +143,8 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
       <View style={styles.gap} />
       <PrimaryButton
         kind={kind}
-        label="确认入账"
-        disabled={!preview.match}
+        label={draft.direction === "income" ? "确认收入" : "确认入账"}
+        disabled={!preview.match || (draft.accountRequired === true && !accountsReady.paymentAccountId)}
         onPress={() => {
           if (props.cardId && !saved) { setMessage("草稿已失效，请返回待确认列表。"); return; }
           const posted = props.controller.confirmInvoice({ ...ready, cardId: props.cardId ?? undefined });

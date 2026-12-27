@@ -128,8 +128,8 @@ export function confirmBatchCards(
     if (!pending.has(id) || suggestion === undefined) {
       return notPosted(requestId, "not_found", "找不到这张待确认草稿。");
     }
-    const paymentAccountId = overrides?.paymentAccountId ?? suggestion.paymentAccountId;
-    const categoryAccountId = categoryForBatch(host, workspace.id, suggestion.categoryAccountId, overrides?.categoryAccountId);
+    const paymentAccountId = suggestion.accountRequired && suggestion.paymentAccountId ? suggestion.paymentAccountId : overrides?.paymentAccountId ?? suggestion.paymentAccountId;
+    const categoryAccountId = categoryForBatch(host, workspace.id, suggestion.categoryAccountId, overrides?.categoryAccountId, suggestion.direction);
     if (paymentAccountId.length === 0 || categoryAccountId.length === 0) {
       return notPosted(requestId, "rejected", "请先选择支付账户和分类账户。");
     }
@@ -139,7 +139,7 @@ export function confirmBatchCards(
   for (const [index, input] of prepared.entries()) {
     last = host.confirmCard(input);
     if (!last.posted) {
-      return { ...last, message: `成功 ${index} 笔，失败 1 笔，未执行 ${prepared.length - index - 1} 笔。第 ${index + 1} 笔：${last.message}` };
+      return { ...last, batchProgress: { succeeded: index, failed: 1, notRun: prepared.length - index - 1 }, message: `成功 ${index} 笔，失败 1 笔，未执行 ${prepared.length - index - 1} 笔。第 ${index + 1} 笔：${last.message}` };
     }
   }
   return { ...last, message: `已批量入账 ${prepared.length} 笔` };
@@ -170,7 +170,7 @@ export function transferCardToWorkspace(host: UtilityHost, cardId: string, targe
   return { ok: true, requestId, message: "已转到另一账本的待确认队列，没有切换当前账本。" };
 }
 
-function categoryForBatch(host: UtilityHost, workspaceId: string, suggested: string, override: string | undefined): string {
+function categoryForBatch(host: UtilityHost, workspaceId: string, suggested: string, override: string | undefined, direction?: "income" | "expense"): string {
   if (override !== undefined) {
     return override;
   }
@@ -182,7 +182,7 @@ function categoryForBatch(host: UtilityHost, workspaceId: string, suggested: str
     return "";
   }
   const open = listed.value.filter((item) => item.archivedAt === null && !item.includeInNetWorth);
-  return open.find((item) => item.name === "日常支出")?.id ?? open[0]?.id ?? "";
+  return open.find((item) => item.name === (direction === "income" ? "日常收入" : "日常支出"))?.id ?? (direction === "income" ? "" : open[0]?.id ?? "");
 }
 
 export function exportCalendarRange(host: UtilityHost, months: 1 | 3, channel: "ics" | "gemini_prompt"): CalendarExportView | ScreenFailure {

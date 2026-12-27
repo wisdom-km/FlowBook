@@ -1,4 +1,5 @@
 import {
+  SUPPORTED_CURRENCIES,
   chatQuickReply,
   runAssistantTurn,
   type StreamDelta,
@@ -13,6 +14,7 @@ import { recordChatTurn, type ChatSelection } from "./chatHistory";
 import type { AppControllerDeps } from "./appControllerTypes";
 import { cachedRatesFor, refreshRatesInBackground } from "./assetRead";
 import { calendarQuery, todayOf } from "./controllerSupport";
+import { draftAccounts, draftMatchesStatement, validDraftDate } from "./assistantDraftAccounts";
 import type { InvoiceConfirmInput } from "./invoicePost";
 
 export interface StoredCard {
@@ -175,21 +177,30 @@ export async function sendAssistantMessage(input: {
       thoughtSeconds: 0,
     });
   }
-  const cards = turned.value.draftCards.map((card) => {
+  const cards = turned.value.draftCards.flatMap((card) => {
+    const { direction, txDate } = card;
+    const currency = SUPPORTED_CURRENCIES.find(code => code === card.currency);
+    if (!direction || !txDate || !validDraftDate(txDate) || !currency || !card.amountMinor || card.amountMinor <= 0 ||
+        !draftMatchesStatement(input.text, txDate, direction, workspace, todayOf(deps.now()))) return [];
+    const hint = card.accountHint && input.text.replace(/\s+/g, "").includes(card.accountHint.replace(/\s+/g, "")) ? card.accountHint : undefined;
+    const accounts = draftAccounts(deps, workspace, direction, currency, hint);
     const cardId = deps.entryId();
     const amount = card.amountMinor ?? 0;
     input.suggestions.set(cardId, {
       description: card.title,
-      txDate: todayOf(deps.now()),
-      paymentAccountId: "",
-      categoryAccountId: "",
+      txDate,
+      currency,
+      direction,
+      accountRequired: true,
+      workspaceId: workspace.id,
+      ...accounts,
       amountMinor: amount,
       netMinor: amount,
       taxMinor: 0,
       grossMinor: amount,
       linkPersonalAdvance: false,
     });
-    return { id: cardId, title: card.title, amountMinor: card.amountMinor, workspaceType: card.workspaceType };
+    return [{ id: cardId, title: card.title, currency, amountMinor: card.amountMinor, workspaceType: card.workspaceType }];
   });
   const prior = deps.chat.getState().book(workspace.id).pendingCards;
   deps.chat.getState().setPendingCards(workspace.id, [
@@ -204,7 +215,7 @@ export async function sendAssistantMessage(input: {
   return show({
     id: deps.entryId(),
     role: "assistant",
-    text: turned.value.say,
+    text: cards.length < turned.value.draftCards.length ? "部分内容无法确认方向、日期、账户或币种，请核对后手动记账。" : turned.value.say,
     alert: turned.value.crossWorkspaceAlert?.message ?? null,
     cards,
     degraded: false,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent } from "react-native";
-import { ArrowUp, ChevronRight, Menu, Plus, SquarePen, X } from "lucide-react-native";
+import { ArrowUp, ChevronRight, Menu, Plus, X } from "lucide-react-native";
 import { unpackAssistantReply } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
 import { AiBubble } from "../components/AiBubble";
@@ -9,6 +9,7 @@ import { PdfPageSelectSheet } from "../components/PdfPageSelectSheet";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenTopBar } from "../components/ScreenTopBar";
 import { WorkspacePill } from "../components/WorkspacePill";
+import { chatSurface } from "../tokens/chatSurface";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { ICON_STROKE, MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 import { useHomeAttach } from "./useHomeAttach";
@@ -216,8 +217,8 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
     onOpenImport: props.onOpenImport,
   });
   return (
-    <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
-      <ScreenTopBar
+    <KeyboardSafeView style={[styles.screen, { backgroundColor: chatSurface.canvas }]}>
+      <ScreenTopBar backgroundColor={chatSurface.white}
         left={(
           <Pressable accessibilityRole="button" accessibilityLabel="打开侧栏" onPress={props.onOpenMenu} style={styles.side}>
             <Menu color={theme.ink} size={22} strokeWidth={ICON_STROKE} />
@@ -226,7 +227,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         title={<WorkspacePill kind={kind} name={workspace?.name ?? "还没有账本"} onPress={props.onOpenSwitch} />}
         right={(
           <Pressable accessibilityRole="button" accessibilityLabel="手动记一笔" onPress={props.onOpenManual} style={styles.side}>
-            <SquarePen color={theme.ink} size={22} strokeWidth={ICON_STROKE} />
+            <Text style={{ color: chatSurface.body, fontWeight: "700" }}>记一笔</Text>
           </Pressable>
         )}
       />
@@ -341,7 +342,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           <TextInput
             value={draft}
             placeholder="记一笔，或问这个账本"
-            placeholderTextColor={theme.inkSubtle}
+            placeholderTextColor={chatSurface.muted}
             returnKeyType="send"
             onFocus={attach.closeTray}
             onSubmitEditing={send}

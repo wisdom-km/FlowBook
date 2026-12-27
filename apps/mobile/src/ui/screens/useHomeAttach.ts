@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BackHandler, Keyboard } from "react-native";
+import { Alert, BackHandler, Keyboard } from "react-native";
 import type { AppController } from "../../composition/appController";
 import type { PdfCanceled, PdfScanResult, PhotoScanResult, ScanCanceled } from "../../composition/receiptScanOps";
 import { decideAttachBack, visibleAttachStatus } from "./attachBack";
@@ -95,6 +95,13 @@ export function useHomeAttach(input: UseHomeAttachInput) {
     return () => sub.remove();
   }, [pdf, trayOpen]);
 
+  const authorize = (scope: string, task: () => Promise<PhotoScanResult | PdfScanResult>) => {
+    Alert.alert("发送给识图模型？", `${scope}将发给此设备设置中的识图模型。取消不会发送附件。`, [
+      { text: "取消", style: "cancel" },
+      { text: "继续识图", onPress: () => run(task) },
+    ]);
+  };
+
   return {
     trayOpen,
     status: visibleAttachStatus(status, input.controller.aiAvailable(), noVision.current),
@@ -110,10 +117,10 @@ export function useHomeAttach(input: UseHomeAttachInput) {
       setTrayOpen(false);
     },
     onAlbum(): void {
-      run(() => input.controller.pickAndScanPhotos());
+      authorize("接下来选择的照片", () => input.controller.pickAndScanPhotos());
     },
     onCamera(): void {
-      run(() => input.controller.takeAndScanPhoto());
+      authorize("确认拍摄的照片", () => input.controller.takeAndScanPhoto());
     },
     onImport(): void {
       setTrayOpen(false);
@@ -121,7 +128,7 @@ export function useHomeAttach(input: UseHomeAttachInput) {
       input.onOpenImport();
     },
     onPdf(): void {
-      run(() => input.controller.pickAndInspectPdf());
+      authorize("接下来选择的 PDF 中最多五张页面图", () => input.controller.pickAndInspectPdf());
     },
     pdf: pdf === null ? null : {
       name: pdf.name,
@@ -143,7 +150,7 @@ export function useHomeAttach(input: UseHomeAttachInput) {
         setSelected(pdf.suggestedPages);
       },
       onStart(): void {
-        run(() => input.controller.scanSelectedPdfPages(pdf.uri, pdf.name, selected, pdf.token));
+        authorize(`选中的第 ${selected.join("、")} 页页面图`, () => input.controller.scanSelectedPdfPages(pdf.uri, pdf.name, selected, pdf.token));
       },
       onClose(): void {
         input.controller.cancelReceiptScan();

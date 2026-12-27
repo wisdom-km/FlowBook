@@ -98,7 +98,7 @@ export function createAppController(deps: AppControllerDeps) {
       { store: deps.store, actor: deps.actor, logger: deps.logger, requestId: id, nowIso: deps.now(), entryId: deps.entryId, noteEntry: daily.remember },
       workspace,
       workspaces(),
-      source?.currency ? { ...input, currency: source.currency } : input,
+      source?.currency ? { ...input, currency: source.currency, direction: source.direction } : input,
     );
     if (posted.posted && cardId !== undefined && cardId.length > 0) {
       confirmedCards.add(cardId);

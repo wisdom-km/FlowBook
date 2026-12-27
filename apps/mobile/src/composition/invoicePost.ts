@@ -7,9 +7,12 @@ import {
   type Workspace,
 } from "@flowbook/core";
 import type { AppLedger } from "./appLedger";
+import { validDraftDate } from "./assistantDraftAccounts";
 import { commandOf, totalsMatch } from "./controllerSupport";
 
 export interface InvoiceConfirmInput {
+  readonly direction?: "income" | "expense";
+  readonly accountRequired?: boolean;
   readonly description: string;
   readonly txDate: string;
   readonly paymentAccountId: string;
@@ -34,6 +37,7 @@ export interface ManualPostInput {
 }
 
 export interface PostOutcome {
+  readonly batchProgress?: { readonly succeeded: number; readonly failed: number; readonly notRun: number };
   readonly ok: boolean;
   readonly posted: boolean;
   readonly requestId: string;
@@ -162,11 +166,15 @@ export function confirmInvoice(deps: PostDeps, workspace: Workspace, workspaces:
     return notPosted(deps.requestId, "workspace_mismatch", "这张草稿属于另一个账本，没有写入当前账本。");
   }
   if (input.currency !== undefined) {
+    if (!validDraftDate(input.txDate)) return notPosted(deps.requestId, "invalid_date", "请核对交易日期。");
     const accounts = deps.store.listAccounts(deps.actor, workspace.id);
     if (!accounts.ok) return notPosted(deps.requestId, accounts.error.reasonCode, accounts.error.message);
     const active = accounts.value.filter((a) => a.archivedAt === null);
     const pay = active.find((a) => a.id === input.paymentAccountId && a.includeInNetWorth && a.groupKind === "liquid");
     const category = active.find((a) => a.id === input.categoryAccountId && !a.includeInNetWorth);
+    if (input.direction === "income" && (category?.name !== "日常收入" || input.linkPersonalAdvance)) {
+      return notPosted(deps.requestId, "income_account_required", "请核对收入科目，收入不能按垫付支出记账。");
+    }
     const advance = input.linkPersonalAdvance && workspace.type === "company";
     if ((!advance && pay?.currency !== input.currency) || category?.currency !== input.currency ||
         workspace.baseCurrency !== input.currency) {
@@ -216,7 +224,7 @@ export function confirmInvoice(deps: PostDeps, workspace: Workspace, workspaces:
     txDate: input.txDate,
     accrualPeriod: input.txDate.slice(0, 7),
     description: input.description,
-    categoryKind: "expense",
+    categoryKind: input.direction ?? "expense",
     categoryId: null,
     paymentAccountId: input.paymentAccountId,
     categoryAccountId: input.categoryAccountId,

@@ -148,9 +148,9 @@ async function readSse(
 
 function visionInstruction(schema: "personal" | "company", today: string): string {
   if (schema === "personal") {
-    return `只输出一个纯 JSON 对象，不要解释，不要 Markdown。字段：txDate（YYYY-MM-DD，图片未标日期时用 ${today}）、amountMinor（原币最小单位正整数，JPY 100 填 100，例如 38.50 元填 3850，商品订单有实付金额时优先取实付金额）、currency（3 位 ISO 代码，例如 CNY、HKD 或 USD，JPY 等，不明确填 null，禁止换汇或推测实扣）、merchant（商户名或商品名，简洁明确）、categoryHint（中文分类，例如餐饮、购物、交通、日用、娱乐或订阅）、suggestedWorkspaceType（personal、company 或 null）。`;
+    return `只输出一个纯 JSON 对象，不要解释，不要 Markdown。字段：docType（receipt 或 bank_slip）、direction（账户实际入账 income 或扣款 expense，回单方向不明填 null）、accountHint（明确的银行和尾号，未知填 null）、txDate（YYYY-MM-DD，图片未标日期时用 ${today}）、amountMinor（原币最小单位正整数，JPY 100 填 100，例如 38.50 元填 3850，商品订单有实付金额时优先取实付金额）、currency（3 位 ISO 代码，例如 CNY、HKD 或 USD，JPY 等，不明确填 null，禁止换汇或推测实扣）、merchant（商户名或商品名，简洁明确）、categoryHint（中文分类，例如餐饮、购物、交通、日用、娱乐或订阅）、suggestedWorkspaceType（personal、company 或 null）。`;
   }
-  return `只输出一个纯 JSON 对象，不要解释，不要 Markdown。字段：currency（原币 ISO 代码，不明确填 null，禁止换汇或推测实扣）、docType（vat_special、vat_normal、receipt 或 other）、invoiceNo、invoiceDate（YYYY-MM-DD，图片未标日期时用 ${today}）、sellerName、buyerName、netMinor、taxMinor、grossMinor（原币最小单位整数，JPY 100 填 100，CNY 38.50 填 3850）、taxRateBps（税率基点整数，例如 6% 填 600，无税填 0）。`;
+  return `只输出一个纯 JSON 对象，不要解释，不要 Markdown。字段：currency（原币 ISO 代码，不明确填 null，禁止换汇或推测实扣）、direction（实际收入 income 或支出 expense，无法辨别填 null）、accountHint（明确的银行和尾号，未知填 null）、docType（vat_special、vat_normal、receipt 或 other）、invoiceNo、invoiceDate（YYYY-MM-DD，图片未标日期时用 ${today}）、sellerName、buyerName、netMinor、taxMinor、grossMinor（原币最小单位整数，JPY 100 填 100，CNY 38.50 填 3850）、taxRateBps（税率基点整数，例如 6% 填 600，无税填 0）。`;
 }
 
 export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPort {

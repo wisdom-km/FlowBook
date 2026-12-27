@@ -18,7 +18,7 @@ import type { SqlExecutor } from "../sqlite/sqlDriver";
 import { rowObject, text } from "../sqlite/sqlRows";
 import type { FileSystemPort } from "../storage/fileSystemPort";
 import { joinPath } from "../storage/pathJoin";
-import { buildAccountantSheets, periodOf } from "./accountantSheets";
+import { ACCOUNTANT_PERIOD_SCOPE, buildAccountantSheets, periodOf } from "./accountantSheets";
 import { writeXlsx } from "./xlsxWriter";
 import type { Zippable } from "fflate";
 
@@ -45,11 +45,19 @@ function fileName(workspaceName: string, period: string): string {
   return `FlowBook-Accountant-${label}-${period}.zip`;
 }
 
-function referenced(db: SqlExecutor, workspaceId: string): Result<readonly string[], DomainError> {
+function referenced(db: SqlExecutor, workspaceId: string, period: string): Result<readonly string[], DomainError> {
   const paths: string[] = [];
-  for (const item of db.getAllSync("SELECT rel_path FROM attachments WHERE workspace_id = ?", workspaceId)) {
+  const source = `SELECT DISTINCT att.rel_path, EXISTS (
+    SELECT 1 FROM attachments other JOIN journal_entries oe ON oe.id = other.entry_id
+    WHERE lower(other.rel_path) = lower(att.rel_path)
+      AND (other.workspace_id <> att.workspace_id OR oe.workspace_id <> att.workspace_id)
+  ) AS cross_book
+  FROM attachments att JOIN journal_entries e ON e.id = att.entry_id AND e.workspace_id = att.workspace_id
+  WHERE ${ACCOUNTANT_PERIOD_SCOPE} ORDER BY att.rel_path`;
+  for (const item of db.getAllSync(source, workspaceId, period)) {
     const rel = text(rowObject(item), "rel_path");
-    if (!isSafeRelativePath(rel) || isForbiddenArchivePath(rel)) {
+    const reserved = /^(?:manifest\.json|ledger-[^/]*\.xlsx)$/i.test(rel);
+    if (!isSafeRelativePath(rel) || isForbiddenArchivePath(rel) || reserved || rowObject(item).cross_book !== 0) {
       return err(domainError(REASON.archiveRejected, "公司账本引用了不允许打包的路径。"));
     }
     paths.push(rel);
@@ -83,7 +91,7 @@ function packBody(input: AccountantPackInput): Result<AccountantPack, DomainErro
     backupFailed(input.logger, input.requestId, "accountant_pack", "sheet_rejected");
     return sheets;
   }
-  const paths = referenced(input.db, input.workspaceId);
+  const paths = referenced(input.db, input.workspaceId, period.value);
   if (!paths.ok) {
     backupFailed(input.logger, input.requestId, "accountant_pack", "unsafe_path");
     return paths;

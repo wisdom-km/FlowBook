@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Sparkles } from "lucide-react-native";
 import { parseReplyBlocks, type FormatBlock } from "@flowbook/core";
+import { chatAccent, chatSurface } from "../tokens/chatSurface";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole, type WorkspaceKind } from "../tokens/tokens";
 
@@ -139,7 +140,7 @@ export function AiBubble(props: AiBubbleProps) {
     }
   };
   const body = user ? (
-    props.text.trim().length > 0 ? <Text style={[styles.body, { color: theme.ink }]}>{props.text}</Text> : null
+    props.text.trim().length > 0 ? <Text style={[styles.body, { color: chatSurface.white }]}>{props.text}</Text> : null
   ) : blocks.length > 0 ? (
     <ReplyBlocks blocks={blocks} />
   ) : null;
@@ -164,7 +165,7 @@ export function AiBubble(props: AiBubbleProps) {
     </>
   );
   if (user) {
-    return <View style={[styles.userBubble, { backgroundColor: theme.wash, borderColor: theme.border }]}>{body}</View>;
+    return <View style={[styles.userBubble, { backgroundColor: chatAccent(props.kind), borderColor: theme.border }]}>{body}</View>;
   }
   const wide = blocks.some((block) => block.kind === "ul" || block.kind === "ol" || block.kind === "callout") || hasThinking || props.cards.length > 0;
   const collapsedGap = hasThinking && !openThinking && hasBody;
@@ -181,7 +182,7 @@ export function AiBubble(props: AiBubbleProps) {
         </View>
         <Text style={[styles.headText, { color: theme.inkMuted }]}>流记助手</Text>
       </View>
-      <View style={[styles.assistantBubble, { backgroundColor: theme.card, borderColor: theme.border }]}>
+      <View style={[styles.assistantBubble, { backgroundColor: chatSurface.white, borderColor: theme.border }]}>
         {live && !hasBody && !hasThinking ? (
           <View style={[styles.capsule, { backgroundColor: theme.surfaceSubtle }]}>
             <Text style={[styles.capsuleText, { color: theme.inkMuted }]}>思考中…</Text>
@@ -260,7 +261,7 @@ const styles = StyleSheet.create({
   alertText: { color: color.warning, fontWeight: typeRole.emphasis },
   card: { borderRadius: radius.card, borderWidth: 1, marginTop: 8, minHeight: MIN_TOUCH_TARGET, padding: 10 },
   cardTitle: { fontWeight: typeRole.emphasis },
-  cardAmount: {},
+  cardAmount: { fontVariant: tabularNums },
   hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET },
   fold: { fontWeight: typeRole.emphasis },
 });

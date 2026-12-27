@@ -341,7 +341,7 @@ describe("phase 10 speed, scroll, dock, and range", () => {
     const dock = source("src/ui/components/FlowTabBar.tsx");
     expect(dock).toContain("borderRadius: 10");
     expect(dock).toContain('overflow: "hidden"');
-    expect(dock).toContain('backgroundColor: active ? theme.primary : "transparent"');
+    expect(dock).toContain('backgroundColor: active ? chatAccent(props.kind) : "transparent"');
     expect(dock).toContain('key={`${tab.id}-${active ? "on" : "off"}`}');
     const sheet = source("src/ui/components/CustomRangeSheet.tsx");
     const personal = source("src/ui/screens/FinanceHubPersonalScreen.tsx");

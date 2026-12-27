@@ -11,6 +11,7 @@ import type { PickedPhoto } from "../adapters/media/receiptPicker";
 import type { StoredTurn } from "./chatThread";
 import { recordChatTurn, type ChatSelection } from "./chatHistory";
 import type { AppControllerDeps } from "./appControllerTypes";
+import { draftAccounts } from "./assistantDraftAccounts";
 import type { InvoiceConfirmInput } from "./invoicePost";
 
 const NO_VISION = "还没有配置识图模型，请先到「设置 → 识图模型」填写后再试。";
@@ -129,6 +130,10 @@ async function publish(
   requestId: string,
   pdf?: { uri: string; pages: readonly number[]; total: number },
 ): Promise<ScanReady | ScanFailure> {
+  if (drafts.some(draft => draft.docType === "bank_slip" && !draft.direction)) {
+    host.deps.logger.warn("scan_rejected", requestId, "mobile.receipt", { reason_code: "direction_unknown" });
+    return fail(requestId, "银行截图资金方向不明确，请核对后手动记账。");
+  }
   if (drafts.some((draft) => !SUPPORTED_CURRENCIES.some((code) => code === draft.currency))) {
     host.deps.logger.warn("scan_rejected", requestId, "mobile.receipt", { reason_code: "currency_unknown" });
     return fail(requestId, "原币缺失或暂不支持，请核对票据币种后手动入账。");
@@ -149,7 +154,12 @@ async function publish(
     const imageUri = imageUris[index];
     const page = pdf?.pages[index];
     const pdfSource = pdf && page ? { uri: pdf.uri, page, total: pdf.total } : undefined;
-    host.suggestions.set(cardId, { ...toInput(draft, imageUri, workspace.id), pdfSource });
+    const input = toInput(draft, imageUri, workspace.id);
+    const direction = draft.direction ?? "expense";
+    const accounts = input.currency && draft.direction
+      ? draftAccounts(host.deps, workspace, direction, input.currency, draft.accountHint)
+      : {};
+    host.suggestions.set(cardId, { ...input, ...accounts, direction, accountRequired: draft.direction === "income" || !!draft.accountHint, pdfSource });
     const personal = draft.schema === "personal";
     cards.push({
       id: cardId,

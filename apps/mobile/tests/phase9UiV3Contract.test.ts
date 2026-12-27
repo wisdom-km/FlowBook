@@ -105,10 +105,10 @@ describe("phase 9 ui v3 contract", () => {
     expect(dock).toContain("height: 30");
     expect(dock).toContain("borderRadius: 10");
     expect(dock).toContain('overflow: "hidden"');
-    expect(dock).toContain('backgroundColor: active ? theme.primary : "transparent"');
-    expect(dock).toContain("size={20}");
+    expect(dock).toContain('backgroundColor: active ? chatAccent(props.kind) : "transparent"');
+    expect(dock).toContain("size={24}");
     expect(dock).toContain('fontWeight: active ? "700" : "400"');
-    expect(dock).toContain("backgroundColor: theme.dock");
+    expect(dock).toContain("backgroundColor: chatSurface.white");
   });
 
   it("shares one equal-height currency card and a seven-color high contrast palette", () => {

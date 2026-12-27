@@ -15,6 +15,9 @@ export interface ReceiptImage {
 }
 
 export interface PersonalReceiptDraft {
+  readonly docType?: string;
+  readonly direction?: "income" | "expense";
+  readonly accountHint?: string;
   readonly schema: "personal";
   readonly txDate: string;
   readonly amountMinor: number;
@@ -25,6 +28,8 @@ export interface PersonalReceiptDraft {
 }
 
 export interface CompanyReceiptDraft {
+  readonly direction?: "income" | "expense";
+  readonly accountHint?: string;
   readonly schema: "company";
   readonly currency?: string;
   readonly docType: string;
@@ -122,6 +127,8 @@ function parsePersonal(record: Record<string, unknown>): Result<PersonalReceiptD
   }
   return ok({
     schema: "personal",
+    ...(typeof record.docType === "string" ? { docType: record.docType } : {}),
+    ...paymentDetails(record),
     txDate,
     amountMinor: amountMinor.value,
     currency,
@@ -136,6 +143,15 @@ const VAT_DOC_TYPES = new Set(["vat_special", "vat_normal"]);
 function readText(record: Record<string, unknown>, key: string): string {
   const value = record[key];
   return typeof value === "string" ? value.trim() : "";
+}
+
+function paymentDetails(record: Record<string, unknown>): Pick<PersonalReceiptDraft, "direction" | "accountHint"> {
+  const direction = record.direction;
+  const accountHint = readString(record, "accountHint");
+  return {
+    ...(direction === "income" || direction === "expense" ? { direction } : {}),
+    ...(accountHint ? { accountHint } : {}),
+  };
 }
 
 function parseCompany(record: Record<string, unknown>): Result<CompanyReceiptDraft, DomainError> {
@@ -166,6 +182,7 @@ function parseCompany(record: Record<string, unknown>): Result<CompanyReceiptDra
   }
   return ok({
     schema: "company",
+    ...paymentDetails(record),
     currency: readText(record, "currency"),
     docType,
     invoiceNo,

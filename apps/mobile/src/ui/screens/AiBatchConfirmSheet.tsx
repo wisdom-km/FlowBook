@@ -23,7 +23,8 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
   const drafts = props.controller.pendingDrafts();
   const accounts = props.controller.accountChoices().filter((item) => item.groupKind === "liquid" && item.includeInNetWorth);
   const [picked, setPicked] = useState<readonly string[]>(drafts.map((item) => item.id));
-  const [pay, setPay] = useState(accounts[0]?.id ?? "");
+  const [pay, setPay] = useState("");
+  const [committed, setCommitted] = useState(0);
   const [failure, setFailure] = useState<ScreenFailure | null>(null);
   const cross = drafts.filter((item) => item.crossBook);
   const toggle = (id: string) => setPicked((value) => (value.includes(id) ? value.filter((item) => item !== id) : [...value, id]));
@@ -36,7 +37,7 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={[styles.title, { color: theme.ink }]}>AI 批量确认</Text>
-      {failure !== null ? <ScreenNotice title="这次没有完成" detail={failure.message} requestId={failure.requestId} /> : null}
+      {failure !== null ? <ScreenNotice title={committed > 0 ? `已记 ${committed} 笔，剩 ${picked.length} 笔` : "这次没有完成"} detail={failure.message} requestId={failure.requestId} /> : null}
       {drafts.length === 0 ? <ScreenNotice title="还没有待确认草稿" detail="确认卡入账后会离开这个队列。" /> : null}
       <Pressable accessibilityRole="button" onPress={() => setPicked(picked.length === drafts.length ? [] : drafts.map((item) => item.id))} style={styles.hit}>
         <Text style={[styles.name, { color: theme.ink }]}>{picked.length === drafts.length ? "取消全选" : "全选"}</Text>
@@ -79,20 +80,23 @@ export function AiBatchConfirmSheet(props: AiBatchConfirmSheetProps) {
         return (
           <Pressable
             key={item.id}
-            accessibilityRole="button"
-            onPress={() => setPay(item.id)}
-            style={[styles.choice, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            onPress={() => setPay(on ? "" : item.id)}
+            style={[styles.choice, { backgroundColor: theme.card, borderColor: on ? theme.primary : theme.border }]}
           >
-            <Text style={[styles.name, { color: on ? theme.onPrimary : theme.ink }]}>{item.name}</Text>
+            <Text style={[styles.name, { color: theme.ink }]}>{on ? "✓ " : ""}{item.name}</Text>
           </Pressable>
         );
       })}
       <PrimaryButton
         kind={kind}
-        label="批量确认入账"
+        label={committed > 0 ? `处理剩余 ${picked.length} 笔` : "批量确认入账"}
+        disabled={picked.length === 0}
         onPress={() => {
           const saved = props.controller.confirmBatchCards(picked, pay.length > 0 ? { paymentAccountId: pay } : undefined);
           if (!saved.posted) {
+            setCommitted(value => value + (saved.batchProgress?.succeeded ?? 0));
             const pending = new Set(props.controller.pendingDrafts().map((item) => item.id));
             setPicked(picked.filter((id) => pending.has(id)));
             setFailure({ ok: false, requestId: saved.requestId, message: saved.message });

@@ -23,6 +23,10 @@ export interface ThinkingRetry {
 }
 
 export interface DraftCard {
+  readonly direction?: "income" | "expense";
+  readonly txDate?: string;
+  readonly currency?: string;
+  readonly accountHint?: string;
   readonly title: string;
   readonly amountMinor: number | null;
   readonly workspaceType: "personal" | "company" | null;
@@ -94,6 +98,10 @@ function asCards(value: unknown): DraftCard[] {
       continue;
     }
     cards.push({
+      ...(record.direction === "income" || record.direction === "expense" ? { direction: record.direction } : {}),
+      ...(typeof record.txDate === "string" ? { txDate: record.txDate } : {}),
+      ...(typeof record.currency === "string" ? { currency: record.currency } : {}),
+      ...(typeof record.accountHint === "string" ? { accountHint: record.accountHint } : {}),
       title: record.title,
       amountMinor: amount === null || amount === undefined ? null : amount,
       workspaceType: workspaceHint(record.workspaceType),

@@ -320,7 +320,7 @@ describe("phase 4a core 5 contract", () => {
         return ok({
           text: JSON.stringify({
             say: "已记下",
-            draftCards: [{ title: "发票", amountMinor: 113, workspaceType: "personal" }],
+            draftCards: [{ title: "发票", amountMinor: 113, workspaceType: "personal", currency: "CNY", direction: "expense", txDate: "2026-12-10" }],
           }),
           finishReason: "stop",
           reasoningChars: 0,
