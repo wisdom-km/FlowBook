@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { chatSurface } from "../src/ui/tokens/chatSurface";
 import { APP_THEMES } from "../src/ui/tokens/themes";
 
 function luminance(hex: string): number {
@@ -27,4 +28,19 @@ it("shows company bank income in original major units, without invoice tax field
   const confirm = readFileSync("src/ui/screens/AiConfirmInvoiceScreen.tsx", "utf8");
   expect(confirm).toContain('kind === "personal" || draft.direction === "income"');
   expect(confirm).toContain("交易金额待核对");
+});
+
+it("keeps confirmation labels visible and readable after entry in all ten themes", () => {
+  const confirm = readFileSync("src/ui/screens/AiConfirmInvoiceScreen.tsx", "utf8");
+  expect(confirm).toContain("accessibilityLabel={label}");
+  expect(confirm).toContain('label="交易日期（YYYY-MM-DD）"');
+  expect(confirm).toContain("placeholderTextColor={chatSurface.muted}");
+  expect(confirm).not.toContain("placeholderTextColor={theme.inkSubtle}");
+  for (const theme of APP_THEMES) {
+    for (const [front, back] of [[chatSurface.muted, theme.canvas], [theme.ink, theme.canvas]] as const) {
+      const a = luminance(front) + .05;
+      const b = luminance(back) + .05;
+      expect(Math.max(a,b) / Math.min(a,b), theme.id).toBeGreaterThanOrEqual(4.5);
+    }
+  }
 });

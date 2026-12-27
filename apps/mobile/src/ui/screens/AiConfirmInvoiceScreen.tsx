@@ -1,11 +1,12 @@
 import { formatMinorDigits, minorScale, parseDecimalToMinor, type CurrencyCode } from "@flowbook/core";
 import { useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 import type { AppController, InvoiceConfirmInput } from "../../composition/appController";
 import { FlowSwitch } from "../components/FlowSwitch";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { SemanticBadge } from "../components/SemanticBadge";
+import { chatSurface } from "../tokens/chatSurface";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { color, radius, tabularNums, typeRole } from "../tokens/tokens";
 
@@ -46,6 +47,16 @@ function parseYuanToMinor(raw: string, scale: 0 | 2): number {
 function minorDigits(minor: number, scale: 0 | 2): string {
   const safe = Number.isSafeInteger(minor) && minor > 0 ? minor : 0;
   return formatMinorDigits(safe, scale);
+}
+
+function InvoiceField({ label, ...input }: TextInputProps & { readonly label: string }) {
+  const theme = useAppTheme();
+  return (
+    <View>
+      <Text importantForAccessibility="no" style={[styles.fieldLabel, { color: theme.ink }]}>{label}</Text>
+      <TextInput {...input} accessibilityLabel={label} placeholderTextColor={chatSurface.muted} />
+    </View>
+  );
 }
 
 export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
@@ -94,20 +105,25 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
         <Text style={styles.zoomText}>{zoomed ? "收起预览" : "点击放大"}</Text>
       </Pressable>}
       <SemanticBadge tone={preview.match ? "success" : "danger"} label={simpleAmount ? (preview.match ? "请核对交易金额" : "交易金额待核对") : preview.message} dot />
-      <TextInput value={ready.description} onChangeText={(description) => setDraft({ ...ready, description })} placeholder="摘要" placeholderTextColor={theme.inkSubtle} style={field} />
+      <InvoiceField label="摘要" value={ready.description} placeholder="填写摘要"
+        onChangeText={(description) => setDraft({ ...ready, description })} style={field} />
       {simpleAmount ? (
-        <>
-          <TextInput value={yuanText} onChangeText={setYuanText} placeholder={`金额（${currency}，例如 ${scale === 0 ? "1500" : "38.50"}）`} placeholderTextColor={theme.inkSubtle} keyboardType="decimal-pad" style={field} />
-          <TextInput value={dateText} onChangeText={setDateText} placeholder="日期（YYYY-MM-DD）" placeholderTextColor={theme.inkSubtle} style={field} />
-        </>
+        <InvoiceField label={`金额（${currency}${currency === "CNY" ? " 元" : ""}）`}
+          value={yuanText} onChangeText={setYuanText} placeholder={scale === 0 ? "1500" : "38.50"}
+          keyboardType="decimal-pad" style={field} />
       ) : (
         <>
-          <TextInput value={String(ready.netMinor)} onChangeText={(text) => setDraft({ ...ready, netMinor: parseMinor(text) })} placeholder="不含税（原币最小单位）" placeholderTextColor={theme.inkSubtle} style={field} />
-          <TextInput value={String(ready.taxMinor)} onChangeText={(text) => setDraft({ ...ready, taxMinor: parseMinor(text) })} placeholder="税额（原币最小单位）" placeholderTextColor={theme.inkSubtle} style={field} />
-          <TextInput value={String(ready.grossMinor)} onChangeText={(text) => setDraft({ ...ready, grossMinor: parseMinor(text), amountMinor: parseMinor(text) })} placeholder="价税合计（原币最小单位）" placeholderTextColor={theme.inkSubtle} style={field} />
+          <InvoiceField label={`不含税（${currency} 最小单位）`} value={String(ready.netMinor)}
+            onChangeText={(text) => setDraft({ ...ready, netMinor: parseMinor(text) })} keyboardType="number-pad" style={field} />
+          <InvoiceField label={`税额（${currency} 最小单位）`} value={String(ready.taxMinor)}
+            onChangeText={(text) => setDraft({ ...ready, taxMinor: parseMinor(text) })} keyboardType="number-pad" style={field} />
+          <InvoiceField label={`价税合计（${currency} 最小单位）`} value={String(ready.grossMinor)}
+            onChangeText={(text) => setDraft({ ...ready, grossMinor: parseMinor(text), amountMinor: parseMinor(text) })}
+            keyboardType="number-pad" style={field} />
         </>
       )}
-      {!simpleAmount && <TextInput value={dateText} onChangeText={setDateText} placeholder="日期（YYYY-MM-DD）" style={field} />}
+      <InvoiceField label="交易日期（YYYY-MM-DD）" value={dateText} onChangeText={setDateText}
+        placeholder="YYYY-MM-DD" style={field} />
       {draft.accountRequired && <View>
         <Text style={{ color: theme.ink }}>{draft.direction === "income" ? "收款账户" : "支付账户"}</Text>
         {choices.filter(item => item.includeInNetWorth && item.groupKind === "liquid" && item.currency === currency).map(item => (
@@ -176,6 +192,7 @@ const styles = StyleSheet.create({
   photoLarge: { height: 320 },
   zoom: { alignSelf: "flex-end", minHeight: 44, justifyContent: "center" },
   zoomText: { color: color.info, fontWeight: typeRole.emphasis },
+  fieldLabel: { fontWeight: typeRole.emphasis, marginTop: 12 },
   input: { borderRadius: radius.thumb, borderWidth: 1, marginTop: 8, minHeight: 44, paddingHorizontal: 12 },
   linkRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginVertical: 12, minHeight: 44 },
   linkLabel: { fontWeight: typeRole.emphasis },
