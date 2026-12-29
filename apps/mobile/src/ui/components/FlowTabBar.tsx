@@ -26,7 +26,7 @@ export function FlowTabBar(props: FlowTabBarProps) {
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
   return (
-    <View style={[styles.bar, { backgroundColor: chatSurface.white, borderTopColor: theme.border }]}>
+    <View style={[styles.bar, { backgroundColor: theme.chrome ?? chatSurface.white, borderTopColor: theme.border }]}>
       <View accessibilityRole="tablist" style={styles.row}>
         {TABS.map((tab) => {
           const active = tab.id === props.selected;
@@ -40,15 +40,15 @@ export function FlowTabBar(props: FlowTabBarProps) {
               onPress={() => props.onSelect(tab.id)}
               style={styles.tab}
             >
-              <Icon color={active ? theme.primary : chatSurface.muted} size={24} strokeWidth={active ? 2.5 : 2} />
-              <Text style={[styles.label, { color: active ? theme.primary : chatSurface.muted, fontWeight: active ? "700" : "400" }]}>
+              <Icon color={active ? (theme.dockActive ?? theme.primary) : chatSurface.muted} size={24} strokeWidth={active ? 2.5 : 2} />
+              <Text style={[styles.label, { color: active ? (theme.dockActive ?? theme.primary) : chatSurface.muted, fontWeight: active ? "700" : "400" }]}>
                 {tab.label}
               </Text>
             </Pressable>
           );
         })}
       </View>
-      <View style={{ height: insets.bottom, backgroundColor: chatSurface.white }} />
+      <View style={{ height: insets.bottom, backgroundColor: theme.chrome ?? chatSurface.white }} />
     </View>
   );
 }

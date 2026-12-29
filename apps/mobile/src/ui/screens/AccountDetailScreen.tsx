@@ -1,3 +1,4 @@
+import { ScreenTopBar } from "../components/ScreenTopBar";
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
@@ -55,6 +56,7 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
   const hidden = props.controller.privacyHidden();
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
+      {theme.chrome && <ScreenTopBar title="账户详情" />}
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.head}>
           <BankBadge bankPresetCode={model.bankPresetCode} />

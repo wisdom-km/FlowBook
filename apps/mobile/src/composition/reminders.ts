@@ -16,6 +16,7 @@ export interface ReminderAlarmPort {
 export interface ReminderEdit extends ReminderFields {
   readonly workspaceId: string;
   readonly suggestedTime?: true;
+  readonly needsFutureTime?: true;
   readonly draftId?: string;
   readonly id?: string;
   readonly revision?: number;
@@ -43,7 +44,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     }
     const id = deps.entryId();
     drafts.set(id, { ...fields, workspaceId: workspace.id, draftId: id });
-    return { id, title: fields.title, amountMinor: null, workspaceType: workspace.type, suggestedTime: fields.suggestedTime };
+    return { id, title: fields.title, amountMinor: null, workspaceType: workspace.type, suggestedTime: fields.suggestedTime, needsFutureTime: fields.needsFutureTime };
   }
 
   async function syncReminders(expectedId?: string): Promise<AlarmStatus> {

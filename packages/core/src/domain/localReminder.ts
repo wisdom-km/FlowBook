@@ -50,7 +50,7 @@ function parseTimedReminder(text: string, now: Date): ReminderFields | null {
 }
 
 
-export function parseReminderRequest(text: string, now: Date, allowSuggestedTime = false): (ReminderFields & { readonly suggestedTime?: true }) | null {
+export function parseReminderRequest(text: string, now: Date, allowSuggestedTime = false): (ReminderFields & { readonly suggestedTime?: true; readonly needsFutureTime?: true }) | null {
   if (!allowSuggestedTime) return parseTimedReminder(text, now);
   const match = /^(?:请\s*)?(?:提醒我|帮我设置(?:一个)?提醒)[，：:\s]*(?:(今天|明天|后天)|(\d{4}-\d{2}-\d{2})|(?:(\d{4})\s*年\s*)?(?:(\d{1,2})\s*月\s*)?(\d{1,2})\s*[日号])\s*[，、：:\s]*(.+)$/u.exec(text.trim());
   if (!match || !Number.isFinite(now.valueOf())) return null;
@@ -67,5 +67,8 @@ export function parseReminderRequest(text: string, now: Date, allowSuggestedTime
     return parseTimedReminder(`提醒我${date} ${title}`, now);
   }
   const fields = { title, date, time: "09:00", suggestedTime: true as const };
-  return reminderTime(fields) === null ? null : fields;
+  const at = reminderTime(fields);
+  if (at === null) return null;
+  if (at <= now.getTime()) return { title, date, time: "", needsFutureTime: true };
+  return fields;
 }

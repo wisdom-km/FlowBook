@@ -10,7 +10,7 @@ export function ScreenTopBar(props: { readonly backgroundColor?: string; readonl
     props.title
   );
   return (
-    <View style={[styles.bar, { backgroundColor: props.backgroundColor }]}>
+    <View style={[styles.bar, { backgroundColor: theme.chrome ?? props.backgroundColor }]}>
       <View style={styles.left}>{props.left}</View>
       <View style={styles.center}>{title}</View>
       <View style={styles.right}>{props.right}</View>

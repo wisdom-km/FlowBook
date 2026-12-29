@@ -35,6 +35,7 @@ interface CalendarRowModel {
   readonly amountLabel: string | null;
   readonly category?: PersonalCalendarKind;
   readonly overdue?: boolean;
+  readonly dueSoon?: boolean;
 }
 
 export interface CalendarCellModel {
@@ -191,6 +192,7 @@ export function buildCalendarModel(input: {
         category: item.family === "subscription" ? "subscription" : item.kind === "card_due" ? "repayment" :
           item.kind === "debt" ? "loan" : "other",
         overdue: item.tone === "danger",
+        dueSoon: item.tone === "warning",
       } : {}),
       title: item.title,
       amountLabel:

@@ -1,3 +1,4 @@
+import { ScreenTopBar } from "../components/ScreenTopBar";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
@@ -60,8 +61,9 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
   const field = [styles.input, { backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }];
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
+      {theme.chrome && <ScreenTopBar title={model.description} />}
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.title, { color: theme.ink }]}>{model.description}</Text>
+        {!theme.chrome && <Text style={[styles.title, { color: theme.ink }]}>{model.description}</Text>}
         <MoneyText amountMinor={model.amountMinor} currency={model.currency} hidden={hidden} size="section" />
         <Text style={{ color: theme.inkMuted }}>{model.pricing?.estimated ? "估算扣款" : model.pricing ? "实际扣款" : model.currency} · 锁定汇率 {model.rateLabel}</Text>
         {model.pricing && <Text style={{ color: theme.inkMuted }}>

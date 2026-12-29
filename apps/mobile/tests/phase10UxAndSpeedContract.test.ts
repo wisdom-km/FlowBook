@@ -340,7 +340,7 @@ describe("phase 10 speed, scroll, dock, and range", () => {
     expect(home).toContain("height: 24");
     const dock = source("src/ui/components/FlowTabBar.tsx");
     expect(dock).not.toContain("capsule");
-    expect(dock).toContain("color={active ? theme.primary : chatSurface.muted}");
+    expect(dock).toContain("color={active ? (theme.dockActive ?? theme.primary) : chatSurface.muted}");
     expect(dock).toContain('accessibilityRole="tab"');
     expect(dock).toContain('accessibilityState={{ selected: active }}');
     const sheet = source("src/ui/components/CustomRangeSheet.tsx");

@@ -1,3 +1,4 @@
+import { ScreenTopBar } from "../components/ScreenTopBar";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Check } from "lucide-react-native";
@@ -72,8 +73,9 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
   const counterpartyLabel = kind === "transfer" ? "转入账户" : "借贷本金账户";
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
+      {theme.chrome && <ScreenTopBar title={"手动记一笔"} />}
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.title, { color: theme.ink }]}>手动记一笔</Text>
+        {!theme.chrome && <Text style={[styles.title, { color: theme.ink }]}>手动记一笔</Text>}
         <Text style={[styles.muted, { color: theme.inkMuted }]}>语音请用系统输入法。分类在后台入账，不展示内部过渡户。</Text>
         <SegmentedControl
           options={KINDS}

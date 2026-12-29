@@ -12,7 +12,7 @@ it.each([
 it("keeps the requested day across midnight and rejects impossible or passed dates", () => {
   expect(parseReminderRequest("提醒我明天下午三点订阅", new Date(2026, 11, 31, 19), true))
     .toMatchObject({ date: "2027-01-01", time: "15:00" });
-  expect(parseReminderRequest("提醒我29号订阅", now, true)).toMatchObject({ date: "2026-12-29", time: "09:00" });
+  expect(parseReminderRequest("提醒我29号订阅", now, true)).toMatchObject({ date: "2026-12-29", time: "", needsFutureTime: true });
   expect(parseReminderRequest("提醒我28号订阅", now, true)).toBeNull();
   expect(parseReminderRequest("提醒我2027年2月29日订阅", now, true)).toBeNull();
   expect(parseReminderRequest("提醒我明天下午25点订阅", now, true)).toBeNull();

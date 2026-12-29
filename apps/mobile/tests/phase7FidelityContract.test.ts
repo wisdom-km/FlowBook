@@ -220,7 +220,7 @@ describe("phase 7 fidelity", () => {
     expect(dock).not.toContain("Keyboard.addListener");
     expect(dock).toContain("size={24}");
     expect(dock).toContain("height: insets.bottom");
-    expect(dock).toContain("backgroundColor: chatSurface.white");
+    expect(dock).toContain("backgroundColor: theme.chrome ?? chatSurface.white");
     expect(activity).toContain("WindowCompat.setDecorFitsSystemWindows(window, false)");
     expect(activity).toContain("isNavigationBarContrastEnforced = false");
     expect(styles).toContain('android:enforceNavigationBarContrast');

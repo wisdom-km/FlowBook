@@ -249,9 +249,10 @@ export function createAppController(deps: AppControllerDeps) {
       if (workspace === null) {
         return { reviewCount: 0, confirmCount: 0, dueCount: 0 };
       }
+      const confirmCount = deps.chat.getState().book(workspace.id).pendingCards.length;
+      if (workspace.type === "personal") return { reviewCount: 0, confirmCount, dueCount: 0 };
       const entries = deps.store.listEntries(deps.actor, workspace.id);
       const reviewCount = entries.ok ? entries.value.filter((entry) => entry.approvalStatus === "pending").length : 0;
-      const confirmCount = deps.chat.getState().book(workspace.id).pendingCards.length;
       const query = calendarQuery(deps.store, deps.actor, workspace, bookCalendar(workspace.id), todayOf(deps.now()));
       const due = query.ok ? dueCount(query.value) : null;
       return { reviewCount, confirmCount, dueCount: due !== null && due.ok ? due.value : 0 };

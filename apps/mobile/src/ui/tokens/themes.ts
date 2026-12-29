@@ -5,6 +5,8 @@ export interface AppTheme {
   readonly name: string;
   readonly tag: string;
   readonly dock: string;
+  readonly chrome?: string;
+  readonly dockActive?: string;
   readonly sidebar: string;
   readonly canvas: string;
   readonly card: string;
@@ -97,4 +99,12 @@ export function surfacesDiffer(item: AppTheme): boolean {
 
 export function workspaceShellTheme(saved: AppTheme): AppTheme {
   return { ...saved, dock: chatSurface.white, canvas: chatSurface.canvas, card: chatSurface.white };
+}
+
+
+export function personalWorkspaceTheme(saved: AppTheme): AppTheme {
+  const dockActive = "#" + [1, 3, 5].map(offset =>
+    Math.round(Number.parseInt(saved.primary.slice(offset, offset + 2), 16) * 0.75).toString(16).padStart(2, "0"),
+  ).join("");
+  return { ...workspaceShellTheme(saved), chrome: saved.dock, dock: saved.dock, dockActive };
 }

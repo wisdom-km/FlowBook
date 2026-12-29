@@ -1,4 +1,4 @@
-import { workspaceShellTheme } from "../tokens/themes";
+import { personalWorkspaceTheme, workspaceShellTheme } from "../tokens/themes";
 import type { ReminderEdit, ReminderTarget } from "../../composition/reminders";
 import { ReminderEditor } from "./ReminderEditor";
 import { useEffect, useRef, useState } from "react";
@@ -62,7 +62,8 @@ export function FlowShell(props: FlowShellProps) {
   const [exitArmedAt, setExitArmedAt] = useState<number | null>(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const theme = useResolvedTheme(props.controller, tick);
+  const savedTheme = useResolvedTheme(props.controller, tick);
+  const theme = props.controller.currentWorkspace()?.type === "personal" ? personalWorkspaceTheme(savedTheme) : savedTheme;
   const navRef = useRef({ accountFormOpen: false, drawerOpen: false, cardOpen: false, switchOpen: false, calendarOpen: false, overlayDepth: 0, stackDepth: 0, tab, exitArmedAt });
   navRef.current = {
     accountFormOpen: overlays[overlays.length - 1] === "banks" && accountFormOpen,
@@ -190,8 +191,8 @@ export function FlowShell(props: FlowShellProps) {
     <ThemeScope theme={theme}>
     <BiometricGate controller={props.controller}>
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
-    <SafeAreaView edges={["top", "left", "right"]} style={[styles.screen, { backgroundColor: chatSurface.white }]}>
-      <ThemeScope theme={workspaceShellTheme(theme)}>
+    <SafeAreaView edges={["top", "left", "right"]} style={[styles.screen, { backgroundColor: theme.chrome ?? chatSurface.white }]}>
+      <ThemeScope theme={theme.chrome ? theme : workspaceShellTheme(theme)}>
       <View style={[styles.body, { backgroundColor: chatSurface.canvas }]}>
         {tab === "ai" ? (
           <AiHomeScreen
@@ -250,7 +251,7 @@ export function FlowShell(props: FlowShellProps) {
       {keyboardOpen ? null : <FlowTabBar selected={tab} onSelect={(next) => { if (next !== tab) setAssets(null); setTab(next); }} />}
       </ThemeScope>
       {top !== null ? (
-        <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
+        <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.chrome ?? theme.canvas }]}>
           {top.kind === "manual" ? (
             <ManualEntryFormScreen controller={props.controller} onClose={pop} onPosted={() => { pop(); bump(); }} />
           ) : null}
@@ -288,7 +289,7 @@ export function FlowShell(props: FlowShellProps) {
         }}
       />
       {overlay !== null ? (
-        <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
+        <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.chrome ?? theme.canvas }]}>
           {overlay === "settings" ? (
             <SettingsDiagnosticsScreen
               testSpace={props.testSpace}
@@ -315,12 +316,12 @@ export function FlowShell(props: FlowShellProps) {
       ) : null}
       <CalendarExportSheet controller={props.controller} visible={calendarOpen} onClose={() => setCalendarOpen(false)} />
       {reminder && (
-        <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
+        <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.chrome ?? theme.canvas }]}>
           <ReminderEditor controller={props.controller} input={reminder} onSaved={bump} onClose={() => setReminder(null)} />
         </SafeAreaView>
       )}
       {cardId !== null ? (
-        <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
+        <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.chrome ?? theme.canvas }]}>
           <AiConfirmInvoiceScreen
             key={cardId}
             controller={props.controller}

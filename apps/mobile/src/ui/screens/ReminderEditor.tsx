@@ -59,7 +59,8 @@ export function ReminderEditor(props: ReminderEditorProps) {
         {status === null ? <>
           <FlowTextField label="事项" placeholder="填写提醒事项" value={draft.title} onChangeText={title => setDraft({ ...draft, title })} />
           <FlowTextField label="日期（YYYY-MM-DD）" placeholder="YYYY-MM-DD" value={draft.date} onChangeText={date => setDraft({ ...draft, date })} />
-          <FlowTextField label="时间（24 小时制 HH:mm）" placeholder="15:00" value={draft.time} onChangeText={time => setDraft({ ...draft, time, suggestedTime: undefined })} />
+          <FlowTextField label="时间（24 小时制 HH:mm）" placeholder="15:00" value={draft.time} onChangeText={time => setDraft({ ...draft, time, suggestedTime: undefined, needsFutureTime: undefined })} />
+          {draft.needsFutureTime && <Text style={{ color: theme.inkMuted }}>当天的建议时间已过，请填写未来时间。</Text>}
           {draft.suggestedTime && <Text style={{ color: theme.inkMuted }}>建议时间 09:00，可修改。若当天已过这个时间，请填写未来时间。</Text>}
           <Text style={{ color: theme.inkMuted }}>{`本机时间${zone ? ` · ${zone}` : ""}。仅提醒事项。`}</Text>
           <PrimaryButton kind={kind} label="保存提醒" disabled={busy} onPress={() => { void save(); }} />

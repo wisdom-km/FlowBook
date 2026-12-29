@@ -138,9 +138,10 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
   );
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
+      {personal && !props.editing && <ScreenTopBar title={valuation ? "添加投资 / 固定资产" : "添加账户"} />}
       <View style={styles.screen} pointerEvents={props.editing ? "none" : "auto"} importantForAccessibility={props.editing ? "no-hide-descendants" : "auto"}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.title, { color: theme.ink }]}>{valuation ? "添加投资 / 固定资产" : "添加账户"}</Text>
+        {personal ? null : <Text style={[styles.title, { color: theme.ink }]}>{valuation ? "添加投资 / 固定资产" : "添加账户"}</Text>}
         <SegmentedControl
           options={[{ id: "bank", label: "银行与钱包" }, { id: "valuation", label: "投资与固定资产" }]}
           value={mode}

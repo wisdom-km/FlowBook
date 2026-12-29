@@ -231,11 +231,11 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           </Pressable>
         )}
       />
-      <Pressable
+      {(kind === "company" || strip.confirmCount > 0) && <Pressable
         accessibilityRole="button"
         hitSlop={{ top: 5, bottom: 5 }}
         onPress={() => {
-          if (!collapsed && strip.confirmCount > 0) {
+          if ((kind === "personal" || !collapsed) && strip.confirmCount > 0) {
             props.onOpenBatch();
             return;
           }
@@ -244,10 +244,10 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         style={[styles.strip, { backgroundColor: theme.wash }]}
       >
         <Text style={[styles.stripText, { color: theme.ink }]}>
-          {collapsed ? "展开行动项" : `待审 ${strip.reviewCount} · 待确认 ${strip.confirmCount} · 临期 ${strip.dueCount}`}
+          {kind === "personal" ? `待确认 ${strip.confirmCount}` : collapsed ? "展开行动项" : `待审 ${strip.reviewCount} · 待确认 ${strip.confirmCount} · 临期 ${strip.dueCount}`}
         </Text>
         <ChevronRight color={theme.inkMuted} size={14} strokeWidth={ICON_STROKE} />
-      </Pressable>
+      </Pressable>}
       {!props.controller.aiAvailable() ? <Text style={[styles.degrade, { color: color.warning }]}>还没有配置对话模型，或当前离线。请用右上角手动记一笔。</Text> : null}
       <ScrollView
         ref={scrollRef}

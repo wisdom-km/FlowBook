@@ -1,3 +1,4 @@
+import { ScreenTopBar } from "../components/ScreenTopBar";
 import { formatMinorDigits, minorScale, parseDecimalToMinor, type CurrencyCode } from "@flowbook/core";
 import { useEffect, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
@@ -122,8 +123,9 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
   const field = [styles.input, { fontVariant: tabularNums, backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }];
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={[styles.title, { color: theme.ink }]}>{draft.direction === "income" ? "确认收入" : "确认入账"}</Text>
+    {theme.chrome && <ScreenTopBar title={draft.direction === "income" ? "确认收入" : "确认入账"} />}
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {!theme.chrome && <Text style={[styles.title, { color: theme.ink }]}>{draft.direction === "income" ? "确认收入" : "确认入账"}</Text>}
       <View style={[styles.preview, { backgroundColor: theme.card, borderColor: theme.border }, zoomed ? styles.previewLarge : null]}>
         {saved?.currency && <Text style={{ color: theme.ink, fontVariant: tabularNums }}>原币 {currency} · 账本 {workspace?.baseCurrency}{saved.pdfSource ? ` · PDF 第 ${saved.pdfSource.page}/${saved.pdfSource.total} 页（本次仅显示页码，未展示原件，未归档）` : ""}</Text>}
         {ready.imageUri ? (

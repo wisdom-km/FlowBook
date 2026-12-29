@@ -102,12 +102,12 @@ describe("phase 9 ui v3 contract", () => {
     expect(dock).not.toContain("PiggyBank");
     expect(dock).not.toContain("Robot");
     expect(dock).not.toContain("capsule");
-    expect(dock).toContain("color={active ? theme.primary : chatSurface.muted}");
+    expect(dock).toContain("color={active ? (theme.dockActive ?? theme.primary) : chatSurface.muted}");
     expect(dock).toContain("strokeWidth={active ? 2.5 : 2}");
     expect(dock).toContain('accessibilityState={{ selected: active }}');
     expect(dock).toContain("size={24}");
     expect(dock).toContain('fontWeight: active ? "700" : "400"');
-    expect(dock).toContain("backgroundColor: chatSurface.white");
+    expect(dock).toContain("backgroundColor: theme.chrome ?? chatSurface.white");
   });
 
   it("shares one equal-height currency card and a seven-color high contrast palette", () => {

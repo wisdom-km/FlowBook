@@ -1,4 +1,5 @@
-import { groupCalendarItems, personalCalendarKinds, type PersonalCalendarKind, type PersonalCalendarSelection } from "../model/personalCalendar";
+import { personalCalendarKinds } from "../tokens/personalCalendarPaint";
+import { groupCalendarItems, type PersonalCalendarKind, type PersonalCalendarSelection } from "../model/personalCalendar";
 import type { ReminderEdit } from "../../composition/reminders";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -118,7 +119,7 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
                 {personal && Object.values(personalCalendarKinds).map(kind =>
                   <Text key={kind.label} style={{ color: kind.ink }}>● {kind.label}</Text>)}
                 <SemanticBadge tone="danger" label="逾期" dot />
-                {!personal && <SemanticBadge tone="warning" label="临期" dot />}
+                <SemanticBadge tone="warning" label="临期" dot />
                 {!personal && <SemanticBadge tone="info" label="计划" dot />}
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="导出日历" onPress={props.onOpenExport} style={styles.hit}>
@@ -144,7 +145,7 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
             {visibleItems.map((item) => (
               <Text key={`${item.title}-${item.amountLabel ?? ""}`} style={[styles.item, { color: theme.ink }]}>
                 {personal && item.category ? <Text style={{ color: personalCalendarKinds[item.category].ink }}>{personalCalendarKinds[item.category].label} · </Text> : null}
-                {item.overdue ? "逾期 · " : ""}
+                {item.overdue ? "逾期 · " : item.dueSoon ? "临期 · " : ""}
                 {item.amountLabel === null ? item.title : `${item.title}  ${item.amountLabel}`}
               </Text>
             ))}

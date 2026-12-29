@@ -1,4 +1,4 @@
-import { personalCalendarKinds } from "../model/personalCalendar";
+import { personalCalendarKinds } from "../tokens/personalCalendarPaint";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { calendarPaint } from "../tokens/themes";
 import { useAppTheme } from "../tokens/ThemeContext";
@@ -61,7 +61,9 @@ export function CalendarGrid(props: CalendarGridProps) {
                     { borderRadius: radius.calendarDay },
                     paint !== null && !cell.isToday ? { backgroundColor: paint.wash } : null,
                     cell.isToday ? { backgroundColor: cell.categories ? theme.wash : theme.primary } : null,
-                    selected ? { borderColor: theme.primary, borderWidth: 2 } : null,
+                    cell.categories
+                      ? { borderWidth: 2, borderColor: selected ? theme.primary : "transparent", overflow: "hidden" }
+                      : selected ? { borderColor: theme.primary, borderWidth: 1.5 } : null,
                   ]}
                 >
                   <Text
