@@ -111,6 +111,9 @@ export function LedgerStreamScreen(props: LedgerStreamScreenProps) {
                   </View>
                   <View style={styles.amountCol}>
                     <MoneyText amountMinor={row.amountMinor} currency={row.currency} hidden={hidden} sign={row.flowSign} toneColor={amountColor(row, theme.ink)} />
+                    {row.pricing && <Text style={[styles.approx, { color: theme.inkMuted }]}>
+                      { `原价 ${formatDisplayMoney(row.pricing.originalMinor, row.pricing.originalCurrency, hidden)} · ${row.pricing.estimated ? "估算" : "实扣"}` }
+                    </Text>}
                     {row.crossCurrency ? <Text style={[styles.approx, { color: theme.inkMuted }]}>{`≈ ${formatDisplayMoney(row.baseMinor, row.baseCurrency, hidden, row.flowSign)}`}</Text> : null}
                   </View>
                 </View>

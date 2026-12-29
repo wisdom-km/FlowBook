@@ -7,6 +7,7 @@ export interface FxRateQuery {
   readonly baseCurrency: CurrencyCode;
   readonly quoteCurrency: CurrencyCode;
   readonly rateDate: string;
+  readonly requireDateEvidence?: boolean;
 }
 
 export interface FxRateQuote {

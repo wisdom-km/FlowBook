@@ -27,6 +27,10 @@ export interface InvoiceConfirmInput {
   readonly imageUri?: string;
   readonly workspaceId?: string;
   readonly currency?: import("@flowbook/core").CurrencyCode;
+  readonly paymentCurrency?: import("@flowbook/core").CurrencyCode;
+  readonly settledAmountMinor?: number;
+  readonly bookAmountMinor?: number;
+  readonly useFxEstimate?: boolean;
   readonly pdfSource?: { readonly uri: string; readonly page: number; readonly total: number };
 }
 

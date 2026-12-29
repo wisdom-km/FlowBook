@@ -63,7 +63,11 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={[styles.title, { color: theme.ink }]}>{model.description}</Text>
         <MoneyText amountMinor={model.amountMinor} currency={model.currency} hidden={hidden} size="section" />
-        <Text style={{ color: theme.inkMuted }}>{`${model.currency} · 锁定汇率 ${model.rateLabel}`}</Text>
+        <Text style={{ color: theme.inkMuted }}>{model.pricing?.estimated ? "估算扣款" : model.pricing ? "实际扣款" : model.currency} · 锁定汇率 {model.rateLabel}</Text>
+        {model.pricing && <Text style={{ color: theme.inkMuted }}>
+          { `原价 ${formatDisplayMoney(model.pricing.originalMinor, model.pricing.originalCurrency, hidden)}` }
+          { model.pricing.referenceDate ? ` · 参考 ${model.pricing.referenceDate} · ${model.pricing.referenceSource}` : "" }
+        </Text>}
         <Text style={{ color: theme.inkMuted }}>{`入账 ${model.txDate} · 账期 ${model.accrualPeriod}`}</Text>
         <Text style={{ color: theme.inkMuted }}>{model.voided ? "状态：已冲销" : model.locked ? "状态：已封账" : "状态：可纠偏"}</Text>
         <GroupedCard>

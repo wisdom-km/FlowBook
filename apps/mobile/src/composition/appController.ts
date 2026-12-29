@@ -1,3 +1,5 @@
+import { bindCardConfirmation } from "./cardConfirmation";
+import { bindInvoiceSettlement } from "./invoiceSettlement";
 import { buildMonthBoard, type StreamDelta, type Workspace, type WorkspaceType } from "@flowbook/core";
 import type { PendingCard } from "./appLedger";
 import { readAssets, type AssetRefresh } from "./assetRead";
@@ -9,7 +11,6 @@ import { bindDaily } from "./dailyBooks";
 import { bindReceiptScan } from "./receiptScanOps";
 import { wireUtility } from "./wireUtility";
 import {
-  confirmInvoice,
   notPosted,
   postManual,
   type InvoiceConfirmInput,
@@ -74,38 +75,11 @@ export function createAppController(deps: AppControllerDeps) {
   }
   boot();
   const scans = bindReceiptScan({ deps, threads, suggestions, current, chats });
+  const settlements = bindInvoiceSettlement(deps, current, suggestions);
   const daily = bindDaily(deps, current, workspaces);
-  function confirmCard(input: InvoiceConfirmInput): PostOutcome {
-    const workspace = current();
-    const id = deps.requestId();
-    if (workspace === null) {
-      return notPosted(id, "not_found", "还没有账本。");
-    }
-    const cardId = input.cardId;
-    if (cardId !== undefined && cardId.length > 0 && confirmedCards.has(cardId)) {
-      return notPosted(id, "already_confirmed", "这张确认卡已经入账，不能再记一次。");
-    }
-    const source = cardId ? suggestions.get(cardId) : undefined;
-    if (source?.workspaceId && source.workspaceId !== workspace.id) {
-      deps.logger.warn("scan_rejected", id, "mobile.receipt", { reason_code: "workspace_mismatch" });
-      return notPosted(id, "workspace_mismatch", "草稿已转交或属于另一账本。");
-    }
-    const pending = cardId && deps.chat.getState().book(workspace.id).pendingCards.some(card => card.id === cardId);
-    if ((cardId !== undefined && (!source || !pending)) || (!source && (input.currency || input.pdfSource || input.imageUri))) {
-      return notPosted(id, "expired", "草稿已失效，请重新识别。");
-    }
-    const posted = confirmInvoice(
-      { store: deps.store, actor: deps.actor, logger: deps.logger, requestId: id, nowIso: deps.now(), entryId: deps.entryId, noteEntry: daily.remember },
-      workspace,
-      workspaces(),
-      source?.currency ? { ...input, currency: source.currency, direction: source.direction } : input,
-    );
-    if (posted.posted && cardId !== undefined && cardId.length > 0) {
-      confirmedCards.add(cardId);
-      forgetCard(workspace.id, cardId);
-    }
-    return posted;
-  }
+  const confirmCard = bindCardConfirmation({
+    deps, current, workspaces, suggestions, confirmedCards, forgetCard, remember: daily.remember, settlements,
+  });
   const utility = wireUtility({
     deps,
     current,
@@ -124,8 +98,8 @@ export function createAppController(deps: AppControllerDeps) {
     },
     chats,
   });
-
   function forgetCard(workspaceId: string, cardId: string): void {
+    settlements.release(cardId);
     suggestions.delete(cardId);
     const pending = deps.chat.getState().book(workspaceId).pendingCards;
     deps.chat.getState().setPendingCards(
@@ -362,6 +336,7 @@ export function createAppController(deps: AppControllerDeps) {
         input,
       );
     },
+    quoteInvoiceSettlement: settlements.quoteInvoiceSettlement,
     previewInvoice(input: InvoiceConfirmInput): { match: boolean; message: string } {
       const matched = totalsMatch(input.netMinor, input.taxMinor, input.grossMinor, input.amountMinor);
       if (!matched.ok) {

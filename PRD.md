@@ -140,3 +140,5 @@
 
 - V1 阶段无后端服务器，用户自行在设置页填入兼容 OpenAI 协议的 API BaseURL / Model / API Key（BYOK）。
 - 开发机为 Windows，已具备 Android Studio、JDK `D:\Andiord\jbr` 与 Android SDK `D:\DevAndroidSdk`。
+
+明确提出的跨币种支出可生成待确认卡，区分商品原价、资金账户结算币和本位币。未能校验交易日汇率时允许手填结算与本位币金额。采用估算需明确选择，流水保留估算或实扣标识。

@@ -5,6 +5,14 @@ export type EntryBadge = "void" | "refund" | "advance";
 export type EntryKindName = "expense" | "income" | "transfer" | "lending" | "borrowing";
 export type AccountAction = "reconcile" | "valuation" | "opening";
 
+interface PricingEvidence {
+  readonly originalCurrency: CurrencyCode;
+  readonly originalMinor: number;
+  readonly estimated: boolean;
+  readonly referenceDate: string | null;
+  readonly referenceSource: string | null;
+}
+
 export interface StreamRowModel {
   readonly entryId: string;
   readonly date: string;
@@ -21,6 +29,7 @@ export interface StreamRowModel {
   readonly accountName: string;
   readonly bankPresetCode: string | null;
   readonly crossCurrency: boolean;
+  readonly pricing?: PricingEvidence;
 }
 
 export interface StreamDayModel {
@@ -58,6 +67,7 @@ export interface EntryDetailModel {
   readonly currency: CurrencyCode;
   readonly rateE6: number;
   readonly rateLabel: string;
+  readonly pricing?: PricingEvidence;
   readonly suggestion: { readonly description: string; readonly categoryId: string | null } | null;
   readonly lines: readonly EntryLineModel[];
 }
@@ -118,6 +128,7 @@ export interface CompanyHubModel {
 export interface RatePreviewModel {
   readonly ok: true;
   readonly crossCurrency: boolean;
+  readonly pricing?: PricingEvidence;
   readonly rateE6: number | null;
   readonly rateLabel: string | null;
 }

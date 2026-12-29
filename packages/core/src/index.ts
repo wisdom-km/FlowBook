@@ -253,3 +253,4 @@ export { commitBillImport, previewBillImport } from "./application/useCases/impo
 export type { BillImportAccounts, BillImportInput, SnapshotPort } from "./application/useCases/importBills";
 
 export type { AccountActivityTotals } from "./application/ports/ledgerStore";
+export { postPricedSettlement, type PricedSettlementInput } from "./application/useCases/postPricedSettlement";

@@ -1,5 +1,5 @@
 import { formatMinorDigits, minorScale, parseDecimalToMinor, type CurrencyCode } from "@flowbook/core";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 import type { AppController, InvoiceConfirmInput } from "../../composition/appController";
 import { FlowSwitch } from "../components/FlowSwitch";
@@ -8,6 +8,7 @@ import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { SemanticBadge } from "../components/SemanticBadge";
 import { chatSurface } from "../tokens/chatSurface";
 import { useAppTheme } from "../tokens/ThemeContext";
+import { formatDisplayMoney } from "../tokens/moneyFormat";
 import { color, radius, tabularNums, typeRole } from "../tokens/tokens";
 
 interface AiConfirmInvoiceScreenProps {
@@ -78,15 +79,45 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
   const [dateText, setDateText] = useState(seeded.txDate);
   const [zoomed, setZoomed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const paymentCurrency = saved?.paymentCurrency;
+  const baseCurrency = workspace?.baseCurrency ?? "CNY";
+  const paymentScale = minorScale(paymentCurrency ?? currency);
+  const baseScale = minorScale(baseCurrency);
+  const [actualText, setActualText] = useState(seeded.settledAmountMinor ? minorDigits(seeded.settledAmountMinor, paymentScale) : "");
+  const [bookText, setBookText] = useState("");
+  const [acceptedEstimate, setAcceptedEstimate] = useState<string | null>(null);
+  const [reference, setReference] = useState<{ key: string; value: Awaited<ReturnType<AppController["quoteInvoiceSettlement"]>> } | null>(null);
   const accountsReady = {
     paymentAccountId: draft.paymentAccountId.length > 0 ? draft.paymentAccountId : draft.accountRequired ? "" : payment,
     categoryAccountId: draft.categoryAccountId.length > 0 ? draft.categoryAccountId : category,
   };
   const yuanMinor = parseYuanToMinor(yuanText, scale);
-  const simpleAmount = kind === "personal" || draft.direction === "income";
-  const ready: InvoiceConfirmInput = simpleAmount
+  const simpleAmount = kind === "personal" || draft.direction === "income" || Boolean(paymentCurrency);
+  const edit: InvoiceConfirmInput = simpleAmount
     ? { ...draft, ...accountsReady, txDate: dateText, amountMinor: yuanMinor, netMinor: yuanMinor, taxMinor: 0, grossMinor: yuanMinor }
     : { ...draft, ...accountsReady, txDate: dateText };
+  const quoteKey = JSON.stringify([props.cardId, workspace?.id, edit.txDate, edit.amountMinor, edit.paymentAccountId]);
+  const quote = reference?.key === quoteKey ? reference.value : null;
+  useEffect(() => {
+    if (!paymentCurrency || !edit.paymentAccountId || !edit.amountMinor || !/^\d{4}-\d{2}-\d{2}$/.test(edit.txDate)) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      void props.controller.quoteInvoiceSettlement({ ...edit, cardId: props.cardId ?? undefined }).then(value => {
+        if (live) setReference({ key: quoteKey, value });
+      });
+    }, 250);
+    return () => { live = false; clearTimeout(timer); };
+  }, [quoteKey, paymentCurrency, props.controller]);
+  const useFxEstimate = acceptedEstimate === quoteKey && quote !== null && actualText.trim() === "" && bookText.trim() === "";
+  const settledAmountMinor = parseYuanToMinor(actualText, paymentScale);
+  const bookAmountMinor = parseYuanToMinor(bookText, baseScale);
+  const ready = paymentCurrency ? {
+    ...edit, useFxEstimate,
+    settledAmountMinor: settledAmountMinor || undefined,
+    bookAmountMinor: bookAmountMinor || undefined,
+  } : edit;
+  const settlementReady = !paymentCurrency || useFxEstimate || (settledAmountMinor > 0 &&
+    (paymentCurrency === baseCurrency || (bookText.trim() ? bookAmountMinor > 0 : quote !== null)));
   const preview = props.controller.previewInvoice(ready);
   const field = [styles.input, { fontVariant: tabularNums, backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }];
   return (
@@ -108,7 +139,7 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
       <InvoiceField label="摘要" value={ready.description} placeholder="填写摘要"
         onChangeText={(description) => setDraft({ ...ready, description })} style={field} />
       {simpleAmount ? (
-        <InvoiceField label={`金额（${currency}${currency === "CNY" ? " 元" : ""}）`}
+        <InvoiceField label={`${paymentCurrency ? "原价" : "金额"}（${currency}${currency === "CNY" ? " 元" : ""}）`}
           value={yuanText} onChangeText={setYuanText} placeholder={scale === 0 ? "1500" : "38.50"}
           keyboardType="decimal-pad" style={field} />
       ) : (
@@ -126,15 +157,27 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
         placeholder="YYYY-MM-DD" style={field} />
       {draft.accountRequired && <View>
         <Text style={{ color: theme.ink }}>{draft.direction === "income" ? "收款账户" : "支付账户"}</Text>
-        {choices.filter(item => item.includeInNetWorth && item.groupKind === "liquid" && item.currency === currency).map(item => (
+        {choices.filter(item => item.includeInNetWorth && item.groupKind === "liquid" && item.currency === (paymentCurrency ?? currency)).map(item => (
           <Pressable key={item.id} accessibilityRole="radio" accessibilityState={{ checked: accountsReady.paymentAccountId === item.id }}
             onPress={() => setDraft({ ...draft, paymentAccountId: item.id })} style={field}>
-            <Text style={{ color: theme.ink }}>{accountsReady.paymentAccountId === item.id ? "✓ " : ""}{item.name}</Text>
+            <Text style={{ color: theme.ink }}>{accountsReady.paymentAccountId === item.id ? "✓ " : ""}{item.name}{paymentCurrency ? ` · ${item.currency}` : ""}</Text>
           </Pressable>
         ))}
-        {accountsReady.paymentAccountId === "" && <Text style={styles.warn}>请选择同币种资金账户。</Text>}
+        {accountsReady.paymentAccountId === "" && <Text style={styles.warn}>请选择对应币种的资金账户。</Text>}
       </View>}
-      {kind === "company" && draft.direction !== "income" ? (
+      {paymentCurrency && <View>
+        <InvoiceField label={`实际扣款（${paymentCurrency}）`} value={actualText}
+          onChangeText={(text) => { setAcceptedEstimate(null); setActualText(text); }} keyboardType="decimal-pad" style={field} />
+        {paymentCurrency !== baseCurrency && <InvoiceField label={`手填本位币金额（${baseCurrency}）`} value={bookText}
+          onChangeText={(text) => { setAcceptedEstimate(null); setBookText(text); }} keyboardType="decimal-pad" style={field} />}
+        {quote ? <>
+          <Text style={{ color: theme.ink }}>{`参考估算 ${formatDisplayMoney(quote.settledMinor, paymentCurrency, false)} · 本位币 ${formatDisplayMoney(quote.bookMinor, baseCurrency, false)}`}</Text>
+          <Text style={{ color: theme.inkMuted }}>{`汇率日期 ${quote.date} · 来源 ${quote.source} · 请核对银行实际扣款`}</Text>
+          {!actualText.trim() && !bookText.trim() && <SecondaryButton kind={kind} label={useFxEstimate ? "已选用参考估算" : "采用参考估算"}
+            onPress={() => setAcceptedEstimate(useFxEstimate ? null : quoteKey)} />}
+        </> : <Text style={{ color: theme.inkMuted }}>{reference?.key === quoteKey ? "缺少可信交易日汇率，请手填金额。" : "选定账户与日期后可查询交易日参考汇率。"}</Text>}
+      </View>}
+      {kind === "company" && draft.direction !== "income" && !paymentCurrency ? (
         <View style={styles.linkRow}>
           <Text style={[styles.linkLabel, { color: theme.ink }]}>公私垫付联动</Text>
           <FlowSwitch
@@ -153,6 +196,9 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
             setDraft(saved);
             setYuanText(minorDigits(saved.amountMinor, scale));
             setDateText(saved.txDate);
+            setActualText(saved.settledAmountMinor ? minorDigits(saved.settledAmountMinor, paymentScale) : "");
+            setBookText("");
+            setAcceptedEstimate(null);
             setMessage(null);
           }
         }}
@@ -161,7 +207,7 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
       <PrimaryButton
         kind={kind}
         label={draft.direction === "income" ? "确认收入" : "确认入账"}
-        disabled={!preview.match || (draft.accountRequired === true && !accountsReady.paymentAccountId)}
+        disabled={!settlementReady || !preview.match || (draft.accountRequired === true && !accountsReady.paymentAccountId)}
         onPress={() => {
           if (props.cardId && !saved) { setMessage("草稿已失效，请返回待确认列表。"); return; }
           const posted = props.controller.confirmInvoice({ ...ready, cardId: props.cardId ?? undefined });
