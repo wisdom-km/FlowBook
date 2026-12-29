@@ -1,3 +1,4 @@
+import { groupCalendarItems, personalCalendarKinds, type PersonalCalendarKind, type PersonalCalendarSelection } from "../model/personalCalendar";
 import type { ReminderEdit } from "../../composition/reminders";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -24,7 +25,9 @@ interface LedgerCalendarScreenProps {
 export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
   const theme = useAppTheme();
   const [mode, setMode] = useState<"detail" | "calendar">("calendar");
-  const model = props.controller.calendar();
+  const personal = props.controller.currentWorkspace()?.type === "personal";
+  const [personalFilter, setPersonalFilter] = useState<PersonalCalendarSelection>("all");
+  const model = props.controller.calendar(personal);
   if (!model.ok) {
     return (
       <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
@@ -35,6 +38,12 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
   }
   const reminders = props.controller.localReminders(`${model.year}-${String(model.month).padStart(2, "0")}`);
   const dayReminders = reminders.filter(item => item.date === model.selectedDate);
+  const visibleReminders = personal && personalFilter !== "all" && personalFilter !== "reminder" ? [] : dayReminders;
+  const visibleItems = personal ? groupCalendarItems(model.dayItems.map(item => ({
+    ...item, category: item.category ?? "other",
+  })), personalFilter).items : model.dayItems;
+  const filters = personal ? (["all", "reminder", "subscription", "repayment", "loan", "other"] as const)
+    .map(id => ({ id, label: id === "all" ? "全部" : personalCalendarKinds[id].label, selected: personalFilter === id })) : model.filters;
   const reminderDates = new Set(reminders.map(item => item.date));
   const month = `${model.year}年${String(model.month).padStart(2, "0")}月`;
   const selected = model.cells.find((cell) => cell.date === model.selectedDate);
@@ -64,13 +73,14 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
       ) : (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.filters}>
-            {model.filters.map((filter) => (
+            {filters.map((filter) => (
               <ChoiceChip
                 key={filter.id}
                 label={filter.label}
                 selected={filter.selected}
                 onPress={() => {
-                  props.controller.setCalendarFilter(filter.id);
+                  if (personal) setPersonalFilter(filter.id as PersonalCalendarSelection);
+                  else props.controller.setCalendarFilter(filter.id);
                   props.onChange();
                 }}
               />
@@ -88,8 +98,14 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
               </Pressable>
             </View>
             <CalendarGrid
-              cells={model.cells.map(cell => reminderDates.has(cell.date)
-                ? { ...cell, marked: true, tone: cell.tone ?? "info" } : cell)}
+              cells={model.cells.map(cell => {
+                if (!personal) return reminderDates.has(cell.date) ? { ...cell, marked: true, tone: cell.tone ?? "info" } : cell;
+                const items = cell.items.map(item => ({ ...item, category: item.category ?? "other" }));
+                const visible = groupCalendarItems(items, personalFilter);
+                const categories: PersonalCalendarKind[] = [...visible.categories];
+                if (reminderDates.has(cell.date) && (personalFilter === "all" || personalFilter === "reminder")) categories.unshift("reminder");
+                return { ...cell, categories, marked: categories.length > 0, tone: visible.items.some(item => item.overdue) ? "danger" : null };
+              })}
               selectedDate={model.selectedDate}
               onSelect={(date) => {
                 props.controller.selectDate(date);
@@ -99,9 +115,11 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
             <View style={[styles.legendLine, { backgroundColor: theme.border }]} />
             <View style={styles.legendRow}>
               <View style={styles.legend}>
+                {personal && Object.values(personalCalendarKinds).map(kind =>
+                  <Text key={kind.label} style={{ color: kind.ink }}>● {kind.label}</Text>)}
                 <SemanticBadge tone="danger" label="逾期" dot />
-                <SemanticBadge tone="warning" label="临期" dot />
-                <SemanticBadge tone="info" label="计划" dot />
+                {!personal && <SemanticBadge tone="warning" label="临期" dot />}
+                {!personal && <SemanticBadge tone="info" label="计划" dot />}
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="导出日历" onPress={props.onOpenExport} style={styles.hit}>
                 <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>导出日历 ›</Text>
@@ -116,15 +134,17 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
             }}>
               <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>新增提醒</Text>
             </Pressable>
-            {dayReminders.map(item => (
+            {visibleReminders.map(item => (
               <Pressable key={item.id} accessibilityRole="button" onPress={() => props.onOpenReminder(item)} style={styles.hit}>
                 <Text style={{ color: theme.ink }}>{`${item.time} · ${item.title}`}</Text>
                 <Text style={{ color: theme.inkMuted }}>{({ planned: "计划提醒", attempted: "已请求系统通知", blocked: "到点时通知不可用", dismissed: "已停止" })[item.state]}</Text>
               </Pressable>
             ))}
-            {dayReminders.length === 0 && model.dayEmpty !== null ? <Text style={{ color: theme.inkMuted }}>{model.dayEmpty}</Text> : null}
-            {model.dayItems.map((item) => (
+            {visibleReminders.length === 0 && visibleItems.length === 0 ? <Text style={{ color: theme.inkMuted }}>这一天没有待办</Text> : null}
+            {visibleItems.map((item) => (
               <Text key={`${item.title}-${item.amountLabel ?? ""}`} style={[styles.item, { color: theme.ink }]}>
+                {personal && item.category ? <Text style={{ color: personalCalendarKinds[item.category].ink }}>{personalCalendarKinds[item.category].label} · </Text> : null}
+                {item.overdue ? "逾期 · " : ""}
                 {item.amountLabel === null ? item.title : `${item.title}  ${item.amountLabel}`}
               </Text>
             ))}
@@ -148,8 +168,8 @@ const styles = StyleSheet.create({
   nav: { alignItems: "center", flexDirection: "row", gap: 2, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
   legendLine: { height: 1, marginVertical: 8 },
   hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
-  legendRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
-  legend: { flexDirection: "row", gap: 8 },
+  legendRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
+  legend: { flexDirection: "row", flexWrap: "wrap", flexShrink: 1, gap: 6 },
   dayCard: { borderRadius: radius.card, borderWidth: 1, marginTop: 12, padding: 12 },
   dayTitle: { fontWeight: typeRole.emphasis },
   item: { marginTop: 6 },

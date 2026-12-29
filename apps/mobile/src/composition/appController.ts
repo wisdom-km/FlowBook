@@ -289,7 +289,7 @@ export function createAppController(deps: AppControllerDeps) {
           };
         });
     },
-    calendar(): CalendarScreenModel | ScreenFailure {
+    calendar(allPersonalTypes = false): CalendarScreenModel | ScreenFailure {
       const workspace = current();
       const id = deps.requestId();
       if (workspace === null) {
@@ -297,7 +297,8 @@ export function createAppController(deps: AppControllerDeps) {
       }
       const calendar = bookCalendar(workspace.id);
       const today = todayOf(deps.now());
-      const query = calendarQuery(deps.store, deps.actor, workspace, calendar, today);
+      const source = allPersonalTypes && workspace.type === "personal" ? { ...calendar, filter: "all" } : calendar;
+      const query = calendarQuery(deps.store, deps.actor, workspace, source, today);
       if (!query.ok) {
         return fail(id, query.error.message);
       }

@@ -63,4 +63,3 @@ it("asks for missing reminder date locally and leaves no finance card", async ()
   expect(outgoing).toBe(0);
   expect(controller.pendingCount()).toBe(0);
 });
-

@@ -1,3 +1,4 @@
+import { personalCalendarKinds } from "../model/personalCalendar";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { calendarPaint } from "../tokens/themes";
 import { useAppTheme } from "../tokens/ThemeContext";
@@ -49,7 +50,8 @@ export function CalendarGrid(props: CalendarGridProps) {
               <Pressable
                 key={cell.date}
                 accessibilityRole="button"
-                accessibilityLabel={cell.date}
+                accessibilityLabel={cell.categories?.length ? `${cell.date}，${cell.categories.map(kind => personalCalendarKinds[kind].label).join("、")}${cell.tone === "danger" ? "，逾期" : ""}` : cell.date}
+                accessibilityState={{ selected }}
                 onPress={() => props.onSelect(cell.date)}
                 style={styles.hit}
               >
@@ -58,20 +60,23 @@ export function CalendarGrid(props: CalendarGridProps) {
                     styles.day,
                     { borderRadius: radius.calendarDay },
                     paint !== null && !cell.isToday ? { backgroundColor: paint.wash } : null,
-                    cell.isToday ? { backgroundColor: theme.primary } : null,
-                    selected ? { borderColor: theme.primary, borderWidth: 1.5 } : null,
+                    cell.isToday ? { backgroundColor: cell.categories ? theme.wash : theme.primary } : null,
+                    selected ? { borderColor: theme.primary, borderWidth: 2 } : null,
                   ]}
                 >
                   <Text
                     style={[
                       styles.dayText,
-                      { color: cell.isToday ? theme.onPrimary : cell.inMonth ? (paint?.ink ?? theme.ink) : theme.inkSubtle },
+                      { color: cell.isToday ? (cell.categories ? theme.ink : theme.onPrimary) : cell.inMonth ? (paint?.ink ?? theme.ink) : theme.inkSubtle },
                       cell.marked || cell.isToday ? styles.emphasis : null,
                     ]}
                   >
                     {cell.day}
                   </Text>
-                  {cell.marked && paint && !cell.isToday ? <View style={[styles.dot, { backgroundColor: paint.ink }]} /> : null}
+                  {cell.categories?.length ? <View style={styles.dots}>
+                    {cell.categories.map(category => <View key={category} style={[styles.dot, { backgroundColor: personalCalendarKinds[category].ink }]} />)}
+                  </View> : null}
+                  {!cell.categories && cell.marked && paint && !cell.isToday ? <View style={[styles.dot, { backgroundColor: paint.ink }]} /> : null}
                 </View>
               </Pressable>
             );
@@ -96,6 +101,7 @@ const styles = StyleSheet.create({
   emphasis: {
     fontWeight: typeRole.emphasis,
   },
+  dots: { flexDirection: "row", gap: 2, minHeight: 6 },
   dot: {
     borderRadius: radius.calendarDay,
     height: 4,

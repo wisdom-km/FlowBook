@@ -1,3 +1,4 @@
+import type { PersonalCalendarKind } from "./personalCalendar";
 import {
   addMinor,
   daysInMonth,
@@ -29,7 +30,15 @@ export interface CalendarFilterChoice {
   readonly selected: boolean;
 }
 
+interface CalendarRowModel {
+  readonly title: string;
+  readonly amountLabel: string | null;
+  readonly category?: PersonalCalendarKind;
+  readonly overdue?: boolean;
+}
+
 export interface CalendarCellModel {
+  readonly categories?: readonly PersonalCalendarKind[];
   readonly date: string;
   readonly day: number;
   readonly inMonth: boolean;
@@ -37,7 +46,7 @@ export interface CalendarCellModel {
   readonly marked: boolean;
   readonly tone: "danger" | "warning" | "info" | null;
   readonly cornerRadius: typeof radius.calendarDay;
-  readonly items: readonly { readonly title: string; readonly amountLabel: string | null }[];
+  readonly items: readonly CalendarRowModel[];
 }
 
 export interface CalendarScreenModel {
@@ -48,7 +57,7 @@ export interface CalendarScreenModel {
   readonly selectedDate: string;
   readonly cells: readonly CalendarCellModel[];
   readonly dayTitle: string;
-  readonly dayItems: readonly { readonly title: string; readonly amountLabel: string | null }[];
+  readonly dayItems: readonly CalendarRowModel[];
   readonly dayEmpty: string | null;
 }
 
@@ -177,7 +186,12 @@ export function buildCalendarModel(input: {
     const dayCell = input.board.cells[date];
     const marked = dayCell !== undefined && dayCell.items.length > 0;
     const tone = marked && dayCell !== undefined ? dayCell.tone : null;
-    const items = (dayCell?.items ?? []).map((item) => ({
+    const items = (dayCell?.items ?? []).map((item): CalendarRowModel => ({
+      ...(input.type === "personal" ? {
+        category: item.family === "subscription" ? "subscription" : item.kind === "card_due" ? "repayment" :
+          item.kind === "debt" ? "loan" : "other",
+        overdue: item.tone === "danger",
+      } : {}),
       title: item.title,
       amountLabel:
         item.amountMinor === null || item.currency === null
