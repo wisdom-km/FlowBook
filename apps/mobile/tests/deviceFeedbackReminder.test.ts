@@ -54,12 +54,13 @@ it("persists edits with a revision and cancels only the authorized current remin
   expect(synced).toBe(3);
 });
 
-it("asks for missing reminder time locally and leaves no finance card", async () => {
+it("asks for missing reminder date locally and leaves no finance card", async () => {
   const {controller} = openEnv(offline);
   boot(controller);
   outgoing = 0;
-  const reply = await controller.sendMessage("提醒我明天订阅Grok");
+  const reply = await controller.sendMessage("提醒我订阅Grok");
   expect(reply).toMatchObject({ cards: [] });
   expect(outgoing).toBe(0);
   expect(controller.pendingCount()).toBe(0);
 });
+

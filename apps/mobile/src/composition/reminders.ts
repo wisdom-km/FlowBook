@@ -15,6 +15,7 @@ export interface ReminderAlarmPort {
 }
 export interface ReminderEdit extends ReminderFields {
   readonly workspaceId: string;
+  readonly suggestedTime?: true;
   readonly draftId?: string;
   readonly id?: string;
   readonly revision?: number;
@@ -35,11 +36,14 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
 
   function makeDraft(workspace: Workspace, text: string) {
     if (!isReminderRequest(text)) return undefined;
-    const fields = parseReminderRequest(text, new Date(deps.now()));
-    if (!fields) return null;
+    const fields = parseReminderRequest(text, new Date(deps.now()), workspace.type === "personal");
+    if (!fields) {
+      if (workspace.type === "personal") failure("reminder_draft_invalid", "请核对提醒日期、时间和事项。");
+      return null;
+    }
     const id = deps.entryId();
     drafts.set(id, { ...fields, workspaceId: workspace.id, draftId: id });
-    return { id, title: fields.title, amountMinor: null, workspaceType: workspace.type };
+    return { id, title: fields.title, amountMinor: null, workspaceType: workspace.type, suggestedTime: fields.suggestedTime };
   }
 
   async function syncReminders(expectedId?: string): Promise<AlarmStatus> {

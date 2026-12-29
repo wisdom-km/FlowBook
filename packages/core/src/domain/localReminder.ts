@@ -32,7 +32,7 @@ export function isReminderRequest(text: string): boolean {
   return /^(?:请\s*)?(?:提醒我|帮我设置(?:一个)?提醒)/.test(text.trim());
 }
 
-export function parseReminderRequest(text: string, now: Date): ReminderFields | null {
+function parseTimedReminder(text: string, now: Date): ReminderFields | null {
   const match = /^(?:请\s*)?(?:提醒我|帮我设置(?:一个)?提醒)[，：:\s]*(今天|明天|后天|\d{4}-\d{2}-\d{2})\s*(上午|早上|中午|下午|晚上)?\s*(\d{1,2}|[零一二两三四五六七八九十]{1,3})(?:(?:点|时)(半|\d{1,2}分?)?|[:：](\d{2}))[，、：:\s]*(.+)$/u.exec(text.trim());
   if (!match) return null;
   const [, day, period, hourText, afterPoint, colonMinute, title] = match;
@@ -46,5 +46,26 @@ export function parseReminderRequest(text: string, now: Date): ReminderFields | 
   date.setDate(date.getDate() + (day === "后天" ? 2 : day === "明天" ? 1 : 0));
   const fields = { title: title?.trim() ?? "", date: day?.includes("-") ? day : localDay(date),
     time: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}` };
+  return reminderTime(fields) === null ? null : fields;
+}
+
+
+export function parseReminderRequest(text: string, now: Date, allowSuggestedTime = false): (ReminderFields & { readonly suggestedTime?: true }) | null {
+  if (!allowSuggestedTime) return parseTimedReminder(text, now);
+  const match = /^(?:请\s*)?(?:提醒我|帮我设置(?:一个)?提醒)[，：:\s]*(?:(今天|明天|后天)|(\d{4}-\d{2}-\d{2})|(?:(\d{4})\s*年\s*)?(?:(\d{1,2})\s*月\s*)?(\d{1,2})\s*[日号])\s*[，、：:\s]*(.+)$/u.exec(text.trim());
+  if (!match || !Number.isFinite(now.valueOf())) return null;
+  const [, relative, iso, year, month, day, remainder] = match;
+  const pad = (value: number | string) => String(value).padStart(2, "0");
+  const relativeDay = new Date(now);
+  relativeDay.setDate(relativeDay.getDate() + (relative === "后天" ? 2 : relative === "明天" ? 1 : 0));
+  const date = iso ?? (relative ? localDay(relativeDay) : `${year ?? now.getFullYear()}-${pad(month ?? now.getMonth() + 1)}-${pad(day ?? 0)}`);
+  // Incomplete calendar dates refer to the current local month or year. A past
+  // date must be clarified explicitly rather than rolled into another period.
+  if (date < localDay(now)) return null;
+  const title = remainder?.trim() ?? "";
+  if (/^(?:上午|早上|中午|下午|晚上|(?:\d+|[零一二两三四五六七八九十]+)\s*(?:点|时|[:：]))/.test(title)) {
+    return parseTimedReminder(`提醒我${date} ${title}`, now);
+  }
+  const fields = { title, date, time: "09:00", suggestedTime: true as const };
   return reminderTime(fields) === null ? null : fields;
 }

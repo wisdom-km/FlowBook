@@ -19,6 +19,7 @@ import { draftAccounts, draftMatchesStatement, validDraftDate } from "./assistan
 import type { InvoiceConfirmInput } from "./invoicePost";
 
 export interface StoredCard {
+  readonly suggestedTime?: true;
   readonly currency?: Workspace["baseCurrency"];
   readonly direction?: "income" | "expense";
   readonly id: string;
@@ -126,7 +127,7 @@ export async function sendAssistantMessage(input: {
   const reminder = input.reminder?.(workspace, input.text);
   if (reminder !== undefined) {
     return show({
-      id: deps.entryId(), role: "assistant", text: reminder ? "请检查提醒时间和事项，再确认保存。" : "请告诉我提醒日期、时间和事项。",
+      id: deps.entryId(), role: "assistant", text: reminder?.suggestedTime ? "建议时间 09:00，可修改。请核对日期和事项后保存。" : reminder ? "请检查提醒时间和事项，再确认保存。" : workspace.type === "personal" ? "请核对提醒日期、时间和事项。已过的日期需要重新指定。" : "请告诉我提醒日期、时间和事项。",
       cards: reminder ? [reminder] : [], alert: null, degraded: false, thinking: null, thoughtSeconds: 0,
     });
   }
