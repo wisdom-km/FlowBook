@@ -128,6 +128,7 @@ export function confirmBatchCards(
     if (!pending.has(id) || suggestion === undefined) {
       return notPosted(requestId, "not_found", "找不到这张待确认草稿。");
     }
+    if (suggestion.paymentCurrency) return notPosted(requestId, "settlement_single_card", "跨币种草稿请打开卡片，核对实扣与本位币后单独确认。");
     const retainAccount = (suggestion.accountRequired || overrides?.fillMissingPaymentOnly) && suggestion.paymentAccountId;
     const paymentAccountId = retainAccount ? suggestion.paymentAccountId : overrides?.paymentAccountId ?? suggestion.paymentAccountId;
     const categoryAccountId = categoryForBatch(host, workspace.id, suggestion.categoryAccountId, overrides?.categoryAccountId, suggestion.direction);

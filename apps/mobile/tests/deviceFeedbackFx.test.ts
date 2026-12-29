@@ -126,3 +126,15 @@ it("supports a stated EUR price and HKD payment without model rate fields", asyn
   const draft = await draftFor(controller, "今天支出5欧元，使用众安银行支付港币，帮我记账");
   expect(draft).toMatchObject({ currency: "EUR", paymentCurrency: "HKD", amountMinor: 500 });
 });
+
+it("uses locally explicit USD and HKD fields when the model substitutes an inferred settlement price", async () => {
+  const {controller} = openEnv(gateway({ ...fullCard, currency: "HKD", amountMinor: 23400 }));
+  boot(controller);
+  addZa(controller);
+  const reply = await controller.sendMessage("今天支出30美元，使用众安银行支付港币，请记账");
+  expect(reply).toMatchObject({ text: expect.stringContaining("模型建议与原文不一致") });
+  if (!("cards" in reply)) throw new Error("no reply");
+  expect(controller.suggestion(reply.cards[0]?.id ?? "")).toMatchObject({
+    currency: "USD", amountMinor: 3000, paymentCurrency: "HKD", settledAmountMinor: undefined,
+  });
+});

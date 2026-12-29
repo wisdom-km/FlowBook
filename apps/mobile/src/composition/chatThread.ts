@@ -187,15 +187,23 @@ export async function sendAssistantMessage(input: {
       thoughtSeconds: 0,
     });
   }
-  const payment = turned.value.draftCards.length <= 1 && !turned.value.crossWorkspaceAlert
+  const originalCards = turned.value.draftCards;
+  const modelCard = originalCards[0];
+  const payment = originalCards.length <= 1 && !turned.value.crossWorkspaceAlert &&
+    (!modelCard?.workspaceType || modelCard.workspaceType === workspace.type)
     ? explicitForeignPayment(input.text, deps.now()) : null;
-  const candidates = payment && turned.value.draftCards.length === 0
-    ? [{ title: "跨币种支出", amountMinor: null, workspaceType: null }] : turned.value.draftCards;
+  const conflict = Boolean(payment && modelCard && (
+    (modelCard.direction && modelCard.direction !== "expense") ||
+    (modelCard.currency && modelCard.currency !== payment.currency) ||
+    (modelCard.amountMinor != null && modelCard.amountMinor !== payment.amountMinor) ||
+    (modelCard.txDate && payment.txDate && modelCard.txDate !== payment.txDate)
+  ));
+  const local = payment && payment.txDate && (!modelCard || conflict);
+  const candidates = local
+    ? [{ title: modelCard?.title ?? "跨币种支出", amountMinor: null, workspaceType: null }]
+    : conflict ? [] : originalCards;
   const cards = candidates.flatMap((card) => {
-    if (payment && ((card.direction && card.direction !== "expense") ||
-        (card.currency && card.currency !== payment.currency) ||
-        (card.amountMinor != null && card.amountMinor !== payment.amountMinor) ||
-        (card.txDate && payment.txDate && card.txDate !== payment.txDate))) return [];
+    if (card.workspaceType && card.workspaceType !== workspace.type) return [];
     const direction = card.direction ?? (payment ? "expense" : undefined);
     const txDate = card.txDate ?? payment?.txDate;
     const currency = SUPPORTED_CURRENCIES.find(code => code === (card.currency ?? payment?.currency));
@@ -239,7 +247,9 @@ export async function sendAssistantMessage(input: {
   return show({
     id: deps.entryId(),
     role: "assistant",
-    text: cards.length < candidates.length ? "部分内容无法确认方向、日期、账户或币种，请核对后手动记账。" : turned.value.say,
+    text: conflict && cards.length > 0 ? "模型建议与原文不一致。已按原文生成草稿，请核对原价与账户；请填写实扣或明确采用参考估算。"
+      : conflict || cards.length < candidates.length ? "部分内容无法确认方向、日期、账户或币种，请核对后手动记账。"
+      : turned.value.say,
     alert: turned.value.crossWorkspaceAlert?.message ?? null,
     cards,
     degraded: false,
