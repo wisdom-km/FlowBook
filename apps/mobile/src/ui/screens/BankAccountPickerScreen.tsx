@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { ScreenTopBar } from "../components/ScreenTopBar";
+import { personalAccountSeed } from "../model/personalAccountSeed";
+import { useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { Search } from "lucide-react-native";
+import { ChevronRight, Search } from "lucide-react-native";
 import { SUPPORTED_CURRENCIES, type CurrencyCode, type GroupKind } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
 import { BankBadge } from "../components/BankBadge";
 import { FlowSwitch } from "../components/FlowSwitch";
-import { PrimaryButton } from "../components/FlowButtons";
+import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
 import { GroupedCard, ListRow } from "../components/GroupedCard";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
@@ -32,6 +34,8 @@ const GROUPS: readonly { id: GroupKind; label: string }[] = [
 interface BankAccountPickerScreenProps {
   readonly controller: AppController;
   readonly initialMode?: "bank" | "valuation";
+  readonly editing?: boolean;
+  readonly onEditing?: (value: boolean) => void;
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }
@@ -52,56 +56,23 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
   const [failure, setFailure] = useState<ScreenFailure | null>(null);
   const banks = mode === "bank" ? props.controller.searchBanks(query, region) : props.controller.searchValuationAssets(query);
   const valuation = mode === "valuation";
-  return (
-    <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.title, { color: theme.ink }]}>{valuation ? "添加投资 / 固定资产" : "添加账户"}</Text>
-        <SegmentedControl
-          options={[{ id: "bank", label: "银行与钱包" }, { id: "valuation", label: "投资与固定资产" }]}
-          value={mode}
-          onChange={(value) => {
-            setMode(value);
-            setPresetCode(null);
-            setGroupKind(value === "valuation" ? "valuation" : "liquid");
-            if (value === "valuation") {
-              setLast4("");
-            }
-          }}
-        />
-        {failure !== null ? <ScreenNotice title="账户没有保存" detail={failure.message} requestId={failure.requestId} /> : null}
-        <View style={[styles.search, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          <Search color={theme.inkSubtle} size={16} strokeWidth={ICON_STROKE} />
-          <TextInput value={query} onChangeText={setQuery} placeholder={valuation ? "搜索黄金、基金定投、股票、期权或定期" : "搜索国内银行、港卡、美卡或钱包"} placeholderTextColor={theme.inkSubtle} style={[styles.searchInput, { color: theme.ink }]} />
-        </View>
-        {valuation ? null : (
-          <View style={styles.row}>
-            {REGIONS.map((item) => {
-              const on = region === item.id;
-              return (
-                <Pressable key={item.id} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8 }} onPress={() => setRegion(item.id)} style={[styles.pill, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}>
-                  <Text style={{ color: on ? theme.onPrimary : theme.ink, fontSize: 13, fontWeight: typeRole.emphasis }}>{item.label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
-        {banks.length === 0 ? <ScreenNotice title={valuation ? "没有匹配的估值资产" : "没有匹配的银行"} detail="可以在下面自定义名称。" /> : (
-          <GroupedCard>
-            {banks.map((item, index) => {
-              const on = presetCode === item.code;
-              return (
-                <ListRow key={item.code} last={index === banks.length - 1} onPress={() => { setPresetCode(item.code); setName(item.name); setCurrency(item.currency); setGroupKind(valuation ? "valuation" : item.groupKind); }}>
-                  <View style={[styles.bank, { backgroundColor: on ? theme.primary : "transparent" }]}>
-                    <BankBadge bankPresetCode={item.code} />
-                    <Text style={[styles.name, { color: on ? theme.onPrimary : theme.ink }]}>{item.name}</Text>
-                    <Text style={[styles.currency, { backgroundColor: on ? theme.card : theme.surfaceSubtle, color: on ? theme.ink : theme.inkMuted }]}>{item.currency}</Text>
-                  </View>
-                </ListRow>
-              );
-            })}
-          </GroupedCard>
-        )}
-        <Text style={[styles.section, { color: theme.ink }]}>{valuation ? "自定义估值资产" : "自定义账户"}</Text>
+  const workspace = props.controller.currentWorkspace();
+  const personal = workspace?.type === "personal";
+  const submitted = useRef(false);
+  function openDetails(item?: (typeof banks)[number]) {
+    const seed = personalAccountSeed(mode, workspace?.baseCurrency ?? "CNY", item);
+    setName(seed.name);
+    setLast4(seed.last4);
+    setCurrency(seed.currency);
+    setGroupKind(seed.groupKind);
+    setOpening(seed.opening);
+    setNet(seed.net);
+    setPresetCode(seed.presetCode);
+    setFailure(null);
+    submitted.current = false;
+    props.onEditing?.(true);
+  }
+  const form = (
         <GroupedCard>
           <View style={styles.fields}>
             <Text style={{ color: theme.inkMuted }}>{valuation ? "资产名称" : "账户名称"}</Text>
@@ -144,6 +115,7 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
               kind={props.controller.currentWorkspace()?.type ?? "personal"}
               label="保存账户"
               onPress={() => {
+                if (submitted.current) return;
                 const saved = props.controller.createAccountFromPicker({
                   name,
                   last4,
@@ -157,12 +129,83 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
                   setFailure(saved);
                   return;
                 }
+                submitted.current = true;
                 props.onSaved();
               }}
             />
           </View>
         </GroupedCard>
+  );
+  return (
+    <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
+      <View style={styles.screen} pointerEvents={props.editing ? "none" : "auto"} importantForAccessibility={props.editing ? "no-hide-descendants" : "auto"}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <Text style={[styles.title, { color: theme.ink }]}>{valuation ? "添加投资 / 固定资产" : "添加账户"}</Text>
+        <SegmentedControl
+          options={[{ id: "bank", label: "银行与钱包" }, { id: "valuation", label: "投资与固定资产" }]}
+          value={mode}
+          onChange={(value) => {
+            setMode(value);
+            setPresetCode(null);
+            setGroupKind(value === "valuation" ? "valuation" : "liquid");
+            if (value === "valuation") {
+              setLast4("");
+            }
+          }}
+        />
+        {!personal && failure !== null ? <ScreenNotice title="账户没有保存" detail={failure.message} requestId={failure.requestId} /> : null}
+        <View style={[styles.search, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <Search color={theme.inkSubtle} size={16} strokeWidth={ICON_STROKE} />
+          <TextInput value={query} onChangeText={setQuery} placeholder={valuation ? "搜索黄金、基金定投、股票、期权或定期" : "搜索国内银行、港卡、美卡或钱包"} placeholderTextColor={theme.inkSubtle} style={[styles.searchInput, { color: theme.ink }]} />
+        </View>
+        {valuation ? null : (
+          <View style={styles.row}>
+            {REGIONS.map((item) => {
+              const on = region === item.id;
+              return (
+                <Pressable key={item.id} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8 }} onPress={() => setRegion(item.id)} style={[styles.pill, { backgroundColor: on ? theme.primary : theme.card, borderColor: on ? theme.primary : theme.border }]}>
+                  <Text style={{ color: on ? theme.onPrimary : theme.ink, fontSize: 13, fontWeight: typeRole.emphasis }}>{item.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+        {banks.length === 0 ? <ScreenNotice title={valuation ? "没有匹配的估值资产" : "没有匹配的银行"} detail="可以在下面自定义名称。" /> : (
+          <GroupedCard>
+            {banks.map((item, index) => {
+              const on = presetCode === item.code;
+              return (
+                <ListRow key={item.code} last={index === banks.length - 1} onPress={() => { if (personal) { openDetails(item); return; } setPresetCode(item.code); setName(item.name); setCurrency(item.currency); setGroupKind(valuation ? "valuation" : item.groupKind); }}>
+                  <View style={[styles.bank, { backgroundColor: on ? theme.primary : "transparent" }]}>
+                    <BankBadge bankPresetCode={item.code} />
+                    <Text style={[styles.name, { color: on ? theme.onPrimary : theme.ink }]}>{item.name}</Text>
+                    <Text style={[styles.currency, { backgroundColor: on ? theme.card : theme.surfaceSubtle, color: on ? theme.ink : theme.inkMuted }]}>{item.currency}</Text>
+                    {personal && <ChevronRight size={18} color={theme.inkMuted} />}
+                  </View>
+                </ListRow>
+              );
+            })}
+          </GroupedCard>
+        )}
+        {!personal && <Text style={[styles.section, { color: theme.ink }]}>{valuation ? "自定义估值资产" : "自定义账户"}</Text>}
+        {personal ? <GroupedCard>
+          <ListRow last onPress={() => openDetails()}>
+            <View style={styles.bank}>
+              <Text style={[styles.name, { color: theme.ink }]}>{valuation ? "自定义估值资产" : "自定义账户"}</Text>
+              <ChevronRight size={18} color={theme.inkMuted} />
+            </View>
+          </ListRow>
+        </GroupedCard> : form}
       </ScrollView>
+      </View>
+      {personal && props.editing && <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.canvas }]}>
+        <ScreenTopBar title={valuation ? "新建估值资产" : "新建账户"} />
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {failure && <ScreenNotice title="账户没有保存" detail={failure.message} requestId={failure.requestId} />}
+          {form}
+          <SecondaryButton kind="personal" label="取消" onPress={() => props.onEditing?.(false)} />
+        </ScrollView>
+      </View>}
     </KeyboardSafeView>
   );
 }

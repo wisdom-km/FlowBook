@@ -55,6 +55,7 @@ export function FlowShell(props: FlowShellProps) {
   const [reminder, setReminder] = useState<ReminderEdit | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [overlays, setOverlays] = useState<readonly Overlay[]>([]);
+  const [accountFormOpen, setAccountFormOpen] = useState(false);
   const [pickerMode, setPickerMode] = useState<"bank" | "valuation">("bank");
   const [stack, setStack] = useState<readonly Route[]>([]);
   const [assets, setAssets] = useState<{ key: string; value: AssetsScreenModel | ScreenFailure } | null>(null);
@@ -62,8 +63,9 @@ export function FlowShell(props: FlowShellProps) {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const theme = useResolvedTheme(props.controller, tick);
-  const navRef = useRef({ drawerOpen: false, cardOpen: false, switchOpen: false, calendarOpen: false, overlayDepth: 0, stackDepth: 0, tab, exitArmedAt });
+  const navRef = useRef({ accountFormOpen: false, drawerOpen: false, cardOpen: false, switchOpen: false, calendarOpen: false, overlayDepth: 0, stackDepth: 0, tab, exitArmedAt });
   navRef.current = {
+    accountFormOpen: overlays[overlays.length - 1] === "banks" && accountFormOpen,
     drawerOpen,
     cardOpen: cardId !== null || reminder !== null,
     switchOpen,
@@ -75,6 +77,10 @@ export function FlowShell(props: FlowShellProps) {
   };
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (navRef.current.accountFormOpen) {
+        setAccountFormOpen(false);
+        return true;
+      }
       const decision = decideHardwareBack(navRef.current, Date.now());
       setExitArmedAt(decision.exitArmedAt);
       const effect = decision.effect.type;
@@ -122,6 +128,7 @@ export function FlowShell(props: FlowShellProps) {
   const pop = () => setStack((value) => value.slice(0, -1));
   const open = (name: Overlay) => setOverlays((value) => [...value, name]);
   const openBanks = (mode: "bank" | "valuation") => {
+    setAccountFormOpen(false);
     setPickerMode(mode);
     open("banks");
   };
@@ -296,7 +303,7 @@ export function FlowShell(props: FlowShellProps) {
             <BillImportPreviewScreen controller={props.controller} onClose={closeOverlay} onImported={bump} />
           ) : null}
           {overlay === "banks" ? (
-            <BankAccountPickerScreen controller={props.controller} initialMode={pickerMode} onClose={closeOverlay} onSaved={() => { closeOverlay(); bump(); }} />
+            <BankAccountPickerScreen controller={props.controller} initialMode={pickerMode} editing={accountFormOpen} onEditing={setAccountFormOpen} onClose={closeOverlay} onSaved={() => { closeOverlay(); bump(); }} />
           ) : null}
           {overlay === "batch" ? (
             <AiBatchConfirmSheet onOpenCard={(id) => { closeOverlay(); setCardId(id); }} controller={props.controller} onClose={closeOverlay} onPosted={() => { closeOverlay(); bump(); }} />
