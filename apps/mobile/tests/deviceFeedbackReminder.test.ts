@@ -27,6 +27,7 @@ it("drafts the explicit reminder locally without posting or calling an AI gatewa
   expect(await controller.saveReminder(draft)).toMatchObject({ ok: true, status: "unavailable" });
   expect(await controller.saveReminder(draft)).toMatchObject({ ok: false });
   expect(controller.localReminders("2026-12")).toHaveLength(1);
+  expect(controller.localReminders("2026-12")[0]).toMatchObject({ category: "reminder" });
   expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
 });
 
@@ -62,4 +63,26 @@ it("asks for missing reminder date locally and leaves no finance card", async ()
   expect(reply).toMatchObject({ cards: [] });
   expect(outgoing).toBe(0);
   expect(controller.pendingCount()).toBe(0);
+});
+
+it("stores explicit personal reminder types without transactions and keeps company reminders ordinary", async () => {
+  const { controller } = openEnv(offline);
+  const { personalId, companyId } = boot(controller);
+  const fields = { title: "合成借款事项", date: "2026-12-27", time: "15:20", workspaceId: personalId };
+  await expect(controller.saveReminder({ ...fields, category: "loan" })).resolves.toMatchObject({ ok: true });
+  const reminder = controller.localReminders("2026-12")[0]!;
+  expect(reminder).toMatchObject({ category: "loan", revision: 1 });
+  expect(controller.openReminder({ space: "main", workspaceId: personalId, id: reminder.id })).toEqual(reminder);
+  await expect(controller.saveReminder({ ...reminder, category: "repayment" })).resolves.toMatchObject({ ok: true });
+  expect(controller.localReminders("2026-12")[0]).toMatchObject({ category: "repayment", revision: 2 });
+  await expect(controller.saveReminder({ ...fields, category: "other" as never })).resolves.toMatchObject({ ok: false });
+  await expect(controller.cancelReminder(reminder)).resolves.toMatchObject({ ok: false });
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+  switchTo(controller, companyId);
+  await expect(controller.saveReminder({ ...fields, workspaceId: companyId, category: "loan" })).resolves.toMatchObject({ ok: false });
+  await expect(controller.saveReminder({ ...fields, workspaceId: companyId })).resolves.toMatchObject({ ok: true });
+  expect(controller.localReminders("2026-12")[0]).toMatchObject({ category: "reminder" });
+  switchTo(controller, personalId);
+  await expect(controller.cancelReminder(controller.localReminders("2026-12")[0]!)).resolves.toMatchObject({ ok: true });
+  expect(controller.localReminders("2026-12")).toEqual([]);
 });

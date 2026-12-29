@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
-import { hasZipMagic, readManifest } from "@flowbook/core";
+import { DB_SCHEMA_VERSION, hasZipMagic, readManifest } from "@flowbook/core";
 import { exportFlowbook } from "../src/adapters/backup/flowbookExport";
 import { restoreFlowbook } from "../src/adapters/backup/flowbookRestore";
 import { decodeText, encodeText, unpackZip } from "../src/adapters/backup/zipArchive";
@@ -125,13 +125,14 @@ it("records that legacy migrate alone does not reject an unknown higher database
   const f = fixture();
   try {
     migrate(f.db);
-    f.db.execSync("PRAGMA user_version = 4;");
+    const futureVersion = DB_SCHEMA_VERSION + 1;
+    f.db.execSync(`PRAGMA user_version = ${futureVersion};`);
     expect(() => migrate(f.db)).not.toThrow();
-    expect(readUserVersion(f.db)).toBe(4);
+    expect(readUserVersion(f.db)).toBe(futureVersion);
   } finally { f.cleanup(); }
 });
 
-it("restores both legacy v2 ledgers and v3 local reminders through the real ZIP restore path", () => {
+it("restores legacy v2 ledgers, v3 reminders and v4 typed reminders through the real ZIP restore path", () => {
   const f = fixture();
   try {
     migrate(f.db, MIGRATIONS.filter(step => step.version <= 2));
@@ -154,17 +155,26 @@ it("restores both legacy v2 ledgers and v3 local reminders through the real ZIP 
     };
     const old = restoreAt("old");
     try {
-      expect(readUserVersion(old)).toBe(3);
+      expect(readUserVersion(old)).toBe(DB_SCHEMA_VERSION);
       expect(old.getFirstSync("SELECT COUNT(*) AS n FROM local_reminders")).toEqual({ n: 0 });
       expect(old.getFirstSync("SELECT id FROM journal_entries")).toEqual({ id: "e" });
     } finally { old.closeSync(); }
-    migrate(f.db);
+    migrate(f.db, MIGRATIONS.filter(step => step.version <= 3));
     f.db.runSync("INSERT INTO local_reminders VALUES ('r','c','Synthetic reminder','2026-12-27','15:00',100,100,1,'planned')");
+    const v3 = restoreAt("v3");
+    try {
+      expect(readUserVersion(v3)).toBe(DB_SCHEMA_VERSION);
+      expect(v3.getFirstSync("SELECT id, workspace_id, state, category FROM local_reminders"))
+        .toEqual({ id: "r", workspace_id: "c", state: "planned", category: "reminder" });
+    } finally { v3.closeSync(); }
+    migrate(f.db);
+    f.db.runSync("INSERT INTO workspaces(id,type,name,base_currency,created_at) VALUES ('p','personal','Synthetic personal','CNY',?)", now);
+    f.db.runSync("INSERT INTO local_reminders VALUES ('loan','p','Synthetic loan reminder','2026-12-27','15:00',100,100,1,'planned','loan')");
     const modern = restoreAt("modern");
     try {
-      expect(readUserVersion(modern)).toBe(3);
-      expect(modern.getFirstSync("SELECT id, workspace_id, state FROM local_reminders"))
-        .toEqual({ id: "r", workspace_id: "c", state: "planned" });
+      expect(readUserVersion(modern)).toBe(DB_SCHEMA_VERSION);
+      expect(modern.getFirstSync("SELECT id, workspace_id, state, category FROM local_reminders WHERE id='loan'"))
+        .toEqual({ id: "loan", workspace_id: "p", state: "planned", category: "loan" });
     } finally { modern.closeSync(); }
   } finally { f.cleanup(); }
 });

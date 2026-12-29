@@ -129,7 +129,7 @@ describe("phase 8 release readiness", () => {
     expect(countNamed(db, "trigger", "audit_logs_block_delete")).toBe(1);
     expect(countNamed(db, "trigger", "audit_logs_block_update")).toBe(1);
     migrate(db);
-    expect(readUserVersion(db)).toBe(3);
+    expect(readUserVersion(db)).toBe(DB_SCHEMA_VERSION);
     expect(countNamed(db, "table", "local_reminders")).toBe(1);
     rollbackMigration(db, 2);
     expect(readUserVersion(db)).toBe(2);
@@ -143,7 +143,7 @@ describe("phase 8 release readiness", () => {
     expect(integer(rowObject(db.getFirstSync("SELECT COUNT(*) AS n FROM audit_logs")), "n")).toBe(1);
     expect(() => rollbackMigration(db, 0)).toThrow(/没有 down/);
     migrate(db);
-    expect(readUserVersion(db)).toBe(3);
+    expect(readUserVersion(db)).toBe(DB_SCHEMA_VERSION);
     expect(countNamed(db, "index", "journal_lines_entry_direction")).toBe(1);
     expect(text(rowObject(db.getFirstSync("SELECT name FROM workspaces WHERE id = ?", "ws-keep")), "name")).toBe("kept");
     expect(integer(rowObject(db.getFirstSync("SELECT COUNT(*) AS n FROM audit_logs")), "n")).toBe(1);

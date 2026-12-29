@@ -1,5 +1,5 @@
 import { personalCalendarKinds } from "../tokens/personalCalendarPaint";
-import { groupCalendarItems, personalCalendarFilterColumns, personalCalendarFilterGap, type PersonalCalendarKind, type PersonalCalendarSelection } from "../model/personalCalendar";
+import { calendarCategories, groupCalendarItems, personalCalendarFilterColumns, personalCalendarFilterGap, type PersonalCalendarKind, type PersonalCalendarSelection } from "../model/personalCalendar";
 import type { ReminderEdit } from "../../composition/reminders";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
@@ -39,8 +39,8 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
     );
   }
   const reminders = props.controller.localReminders(`${model.year}-${String(model.month).padStart(2, "0")}`);
-  const dayReminders = reminders.filter(item => item.date === model.selectedDate);
-  const visibleReminders = personal && personalFilter !== "all" && personalFilter !== "reminder" ? [] : dayReminders;
+  const filteredReminders = personal ? groupCalendarItems(reminders, personalFilter).items : reminders;
+  const visibleReminders = filteredReminders.filter(item => item.date === model.selectedDate);
   const visibleItems = personal ? groupCalendarItems(model.dayItems.map(item => ({
     ...item, category: item.category ?? "other",
   })), personalFilter).items : model.dayItems;
@@ -49,6 +49,12 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
   const columns = personalCalendarFilterColumns(width - 2 * calendarPadding, fontScale);
   const filterRows = personal && columns === 3 ? [filters.slice(0, 3), filters.slice(3)] : [filters];
   const reminderDates = new Set(reminders.map(item => item.date));
+  const reminderKindsByDate = new Map<string, PersonalCalendarKind[]>();
+  for (const reminder of filteredReminders) {
+    const kinds = reminderKindsByDate.get(reminder.date) ?? [];
+    kinds.push(reminder.category);
+    reminderKindsByDate.set(reminder.date, kinds);
+  }
   const month = `${model.year}年${String(model.month).padStart(2, "0")}月`;
   const selected = model.cells.find((cell) => cell.date === model.selectedDate);
   const parts = model.selectedDate.split("-");
@@ -111,8 +117,7 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
                 if (!personal) return reminderDates.has(cell.date) ? { ...cell, marked: true, tone: cell.tone ?? "info" } : cell;
                 const items = cell.items.map(item => ({ ...item, category: item.category ?? "other" }));
                 const visible = groupCalendarItems(items, personalFilter);
-                const categories: PersonalCalendarKind[] = [...visible.categories];
-                if (reminderDates.has(cell.date) && (personalFilter === "all" || personalFilter === "reminder")) categories.unshift("reminder");
+                const categories = calendarCategories(reminderKindsByDate.get(cell.date) ?? [], visible.categories);
                 return { ...cell, categories, marked: categories.length > 0, tone: visible.items.some(item => item.overdue) ? "danger" : null };
               })}
               selectedDate={model.selectedDate}
@@ -145,7 +150,10 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
             </Pressable>
             {visibleReminders.map(item => (
               <Pressable key={item.id} accessibilityRole="button" onPress={() => props.onOpenReminder(item)} style={styles.hit}>
-                <Text style={{ color: theme.ink }}>{`${item.time} · ${item.title}`}</Text>
+                <Text style={{ color: theme.ink }}>
+                  {personal && <Text style={{ color: personalCalendarKinds[item.category].ink }}>{personalCalendarKinds[item.category].label} · </Text>}
+                  {`${item.time} · ${item.title}`}
+                </Text>
                 <Text style={{ color: theme.inkMuted }}>{({ planned: "计划提醒", attempted: "已请求系统通知", blocked: "到点时通知不可用", dismissed: "已停止" })[item.state]}</Text>
               </Pressable>
             ))}

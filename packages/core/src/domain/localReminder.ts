@@ -4,6 +4,13 @@ export interface ReminderFields {
   readonly time: string;
 }
 
+export const localReminderCategories = ["reminder", "subscription", "repayment", "loan"] as const;
+export type LocalReminderCategory = typeof localReminderCategories[number];
+
+export function isLocalReminderCategory(value: unknown): value is LocalReminderCategory {
+  return localReminderCategories.some(category => category === value);
+}
+
 export function localDay(date: Date): string {
   const pad = (digit: number) => String(digit).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;

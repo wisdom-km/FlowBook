@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { MIGRATIONS, migrate, readUserVersion } from "../src/adapters/sqlite/migrations";
+import { DB_SCHEMA_VERSION } from "@flowbook/core";
+import { MIGRATIONS, migrate, readUserVersion, rollbackMigration } from "../src/adapters/sqlite/migrations";
 import { integer, rowObject, text } from "../src/adapters/sqlite/sqlRows";
 import { openNodeSqlExecutor } from "./nodeSqlExecutor";
 import type { SqlExecutor } from "../src/adapters/sqlite/sqlDriver";
@@ -38,7 +39,7 @@ describe("sqlite migrations", () => {
     migrate(db);
     expect(pragma(db, "PRAGMA journal_mode", "journal_mode")).toBe("wal");
     expect(pragma(db, "PRAGMA foreign_keys", "foreign_keys")).toBe(1);
-    expect(readUserVersion(db)).toBe(3);
+    expect(readUserVersion(db)).toBe(DB_SCHEMA_VERSION);
   });
 
   it("is idempotent and keeps rows when a later migration runs", () => {
@@ -51,7 +52,7 @@ describe("sqlite migrations", () => {
     );
     migrate(db);
     migrate(db);
-    expect(readUserVersion(db)).toBe(3);
+    expect(readUserVersion(db)).toBe(DB_SCHEMA_VERSION);
     const row = rowObject(db.getFirstSync("SELECT name FROM workspaces WHERE id = ?", "ws-keep"));
     expect(text(row, "name")).toBe("kept");
     const index = rowObject(
@@ -83,6 +84,27 @@ describe("sqlite migrations", () => {
       "workspaces",
     ]);
     expect(integer(rowObject(db.getFirstSync("SELECT COUNT(*) AS n FROM workspaces")), "n")).toBe(1);
+  });
+
+  it("upgrades real v3 reminders to the ordinary type and prevents a lossy downgrade", () => {
+    const { db } = fileDb();
+    migrate(db, MIGRATIONS.filter(step => step.version <= 3));
+    expect(readUserVersion(db)).toBe(3);
+    db.runSync("INSERT INTO workspaces(id,type,name,base_currency,created_at) VALUES ('p','personal','Fixture','CNY','2026-12-26')");
+    db.runSync("INSERT INTO local_reminders VALUES ('r','p','Legacy','2026-12-29','09:00',100,200,3,'attempted')");
+    migrate(db);
+    expect(readUserVersion(db)).toBe(4);
+    expect(db.getFirstSync("SELECT category, due_at, notify_at, revision, state FROM local_reminders"))
+      .toEqual({ category: "reminder", due_at: 100, notify_at: 200, revision: 3, state: "attempted" });
+    expect(() => db.runSync("UPDATE local_reminders SET category='invalid'")).toThrow(/CHECK/);
+    db.runSync("UPDATE local_reminders SET category='loan'");
+    expect(() => rollbackMigration(db, 3)).toThrow(/丢失类型/);
+    expect(readUserVersion(db)).toBe(4);
+    db.runSync("UPDATE local_reminders SET category='reminder'");
+    rollbackMigration(db, 3);
+    expect(readUserVersion(db)).toBe(3);
+    expect(db.getFirstSync("SELECT title, revision, state FROM local_reminders"))
+      .toEqual({ title: "Legacy", revision: 3, state: "attempted" });
   });
 
   it("rejects a dangling foreign key", () => {

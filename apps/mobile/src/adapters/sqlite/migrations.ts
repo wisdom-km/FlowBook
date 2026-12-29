@@ -27,6 +27,18 @@ export const MIGRATIONS: readonly MigrationStep[] = [
       db.execSync(SCHEMA_V3_DOWN);
     },
   },
+  {
+    version: 4,
+    name: "local-reminder-category",
+    up: db => db.execSync(`ALTER TABLE local_reminders ADD COLUMN category TEXT NOT NULL DEFAULT 'reminder'
+      CHECK (category IN ('reminder', 'subscription', 'repayment', 'loan'));`),
+    down: db => {
+      if (db.getFirstSync("SELECT 1 FROM local_reminders WHERE category <> 'reminder' LIMIT 1")) {
+        throw new Error("提醒仍含自定义事项类型，回退会丢失类型。");
+      }
+      db.execSync("ALTER TABLE local_reminders DROP COLUMN category;");
+    },
+  },
 ];
 
 export function readUserVersion(db: SqlExecutor): number {

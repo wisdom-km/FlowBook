@@ -1,12 +1,18 @@
 import { useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { localReminderCategories } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
 import type { AlarmStatus, ReminderEdit } from "../../composition/reminders";
 import { PrimaryButton, SecondaryButton } from "../components/FlowButtons";
 import { FlowTextField } from "../components/FlowTextField";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenTopBar } from "../components/ScreenTopBar";
+import { SegmentedControl } from "../components/SegmentedControl";
 import { useAppTheme } from "../tokens/ThemeContext";
+import { personalCalendarKinds } from "../tokens/personalCalendarPaint";
+import { MIN_TOUCH_TARGET, typeRole } from "../tokens/tokens";
+
+const reminderTypes = localReminderCategories.map(id => ({ id, label: personalCalendarKinds[id].label }));
 
 const statusText: Record<AlarmStatus, string> = {
   exact: "已保存，系统提醒已排程。",
@@ -58,6 +64,11 @@ export function ReminderEditor(props: ReminderEditorProps) {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {status === null ? <>
           <FlowTextField label="事项" placeholder="填写提醒事项" value={draft.title} onChangeText={title => setDraft({ ...draft, title })} />
+          {kind === "personal" && <View style={styles.typeField}>
+            <Text style={{ color: theme.ink, fontWeight: typeRole.emphasis }}>事项类型</Text>
+            <SegmentedControl options={reminderTypes} value={draft.category ?? "reminder"} itemMinHeight={MIN_TOUCH_TARGET}
+              onChange={category => setDraft({ ...draft, category })} />
+          </View>}
           <FlowTextField label="日期（YYYY-MM-DD）" placeholder="YYYY-MM-DD" value={draft.date} onChangeText={date => setDraft({ ...draft, date })} />
           <FlowTextField label="时间（24 小时制 HH:mm）" placeholder="15:00" value={draft.time} onChangeText={time => setDraft({ ...draft, time, suggestedTime: undefined, needsFutureTime: undefined })} />
           {draft.needsFutureTime && <Text style={{ color: theme.inkMuted }}>当天的建议时间已过，请填写未来时间。</Text>}
@@ -90,4 +101,5 @@ export function ReminderEditor(props: ReminderEditorProps) {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { padding: 16, gap: 12 },
+  typeField: { gap: 6 },
 });

@@ -175,7 +175,7 @@ it("counts and clears local alarms in the test database without changing formal 
   const f = fixture();
   try {
     const before = f.hash();
-    f.db.runSync("INSERT INTO local_reminders VALUES ('test-reminder',?,'Synthetic reminder','2026-12-27','15:00',100,100,1,'planned')", f.book);
+    f.db.runSync("INSERT INTO local_reminders VALUES ('test-reminder',?,'Synthetic reminder','2026-12-27','15:00',100,100,1,'planned','loan')", f.book);
     const preview = f.service.previewReset();
     expect(preview.reminders).toBe(1);
     expect(f.service.confirmReset(preview.token).ok).toBe(true);

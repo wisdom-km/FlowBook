@@ -17,3 +17,9 @@ export function groupCalendarItems<T extends { readonly category: PersonalCalend
   const visible = filter === "all" ? items : items.filter(item => item.category === filter);
   return { items: visible, categories: [...new Set(visible.map(item => item.category))] };
 }
+
+export function calendarCategories(
+  reminders: readonly PersonalCalendarKind[], items: readonly PersonalCalendarKind[],
+): PersonalCalendarKind[] {
+  return [...new Set([...reminders, ...items])];
+}

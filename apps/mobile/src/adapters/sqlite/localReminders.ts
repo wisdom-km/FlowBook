@@ -1,4 +1,4 @@
-import type { ReminderFields } from "@flowbook/core";
+import { isLocalReminderCategory, type LocalReminderCategory, type ReminderFields } from "@flowbook/core";
 import type { SqlExecutor } from "./sqlDriver";
 import { integer, rowObject, text } from "./sqlRows";
 
@@ -7,15 +7,18 @@ export interface LocalReminder extends ReminderFields {
   readonly workspaceId: string;
   readonly state: "planned" | "attempted" | "blocked" | "dismissed";
   readonly revision: number;
+  readonly category: LocalReminderCategory;
 }
 
 function model(value: unknown): LocalReminder {
   const row = rowObject(value);
   const state = text(row, "state");
   if (state !== "planned" && state !== "attempted" && state !== "blocked" && state !== "dismissed") throw new Error("invalid_reminder_state");
+  const category = text(row, "category");
+  if (!isLocalReminderCategory(category)) throw new Error("invalid_reminder_category");
   return {
     id: text(row, "id"), workspaceId: text(row, "workspace_id"), title: text(row, "title"),
-    date: text(row, "local_date"), time: text(row, "local_time"), state, revision: integer(row, "revision"),
+    date: text(row, "local_date"), time: text(row, "local_time"), state, category, revision: integer(row, "revision"),
   };
 }
 export function queryReminders(db: SqlExecutor, workspaceId: string, month: string) {
@@ -26,12 +29,15 @@ export function findReminder(db: SqlExecutor, workspaceId: string, id: string) {
   const row = db.getFirstSync("SELECT * FROM local_reminders WHERE workspace_id=? AND id=?", workspaceId, id);
   return row ? model(row) : null;
 }
-export function saveLocalReminder(db: SqlExecutor, workspaceId: string, id: string, input: ReminderFields, at: number, previous: number | undefined) {
+export function saveLocalReminder(db: SqlExecutor, workspaceId: string, id: string,
+  input: ReminderFields & { readonly category?: LocalReminderCategory }, at: number, previous: number | undefined) {
   if (previous !== undefined) {
-    return db.runSync(`UPDATE local_reminders SET title=?,local_date=?,local_time=?,due_at=?,notify_at=?,revision=revision+1,state='planned'
-      WHERE workspace_id=? AND id=? AND revision=?`, input.title, input.date, input.time, at, at, workspaceId, id, previous).changes === 1;
+    return db.runSync(`UPDATE local_reminders SET title=?,local_date=?,local_time=?,due_at=?,notify_at=?,
+      category=COALESCE(?,category),revision=revision+1,state='planned' WHERE workspace_id=? AND id=? AND revision=?`,
+      input.title, input.date, input.time, at, at, input.category ?? null, workspaceId, id, previous).changes === 1;
   }
-  db.runSync("INSERT INTO local_reminders VALUES (?,?,?,?,?,?,?,1,'planned')", id, workspaceId, input.title, input.date, input.time, at, at);
+  db.runSync(`INSERT INTO local_reminders (id,workspace_id,title,local_date,local_time,due_at,notify_at,revision,state,category)
+    VALUES (?,?,?,?,?,?,?,1,'planned',?)`, id, workspaceId, input.title, input.date, input.time, at, at, input.category ?? "reminder");
   return true;
 }
 export function deleteLocalReminder(db: SqlExecutor, workspaceId: string, id: string, revision: number) {

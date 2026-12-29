@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { groupCalendarItems, personalCalendarFilterColumns } from "../src/ui/model/personalCalendar";
+import { calendarCategories, groupCalendarItems, personalCalendarFilterColumns } from "../src/ui/model/personalCalendar";
 
 it("fits six equal filters at typical width and balances constrained rows", () => {
   expect(personalCalendarFilterColumns(369, 1)).toBe(6);
@@ -16,4 +16,9 @@ it("keeps each actual category on a shared date and filters rows and dots togeth
   expect(groupCalendarItems(items, "all").categories).toEqual(["reminder", "subscription", "repayment", "loan"]);
   expect(groupCalendarItems(items, "repayment")).toEqual({ categories: ["repayment"], items: [items[2], items[4]] });
   expect(groupCalendarItems(items.slice(0, 3), "loan")).toEqual({ categories: [], items: [] });
+});
+
+it("deduplicates dots shared by a manual reminder and a business item without merging their records", () => {
+  expect(calendarCategories(["reminder", "loan", "subscription"], ["subscription", "repayment"]))
+    .toEqual(["reminder", "loan", "subscription", "repayment"]);
 });

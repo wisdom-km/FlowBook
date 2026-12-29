@@ -1,6 +1,7 @@
 import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
 import {
-  isReminderRequest, localDay, parseReminderRequest, reminderTime, type ReminderFields, type Workspace,
+  isLocalReminderCategory, isReminderRequest, localDay, parseReminderRequest, reminderTime,
+  type LocalReminderCategory, type ReminderFields, type Workspace,
 } from "@flowbook/core";
 import {
   deleteLocalReminder, findReminder, queryReminders, saveLocalReminder, type LocalReminder,
@@ -15,6 +16,7 @@ export interface ReminderAlarmPort {
 }
 export interface ReminderEdit extends ReminderFields {
   readonly workspaceId: string;
+  readonly category?: LocalReminderCategory;
   readonly suggestedTime?: true;
   readonly needsFutureTime?: true;
   readonly draftId?: string;
@@ -68,6 +70,10 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
   async function saveReminder(input: ReminderEdit) {
     if (!authorize(input.workspaceId) || (input.draftId && !reminderDraft(input.draftId))) {
       return failure("workspace_or_expired", "提醒草稿已失效，或属于另一个账本。");
+    }
+    if (input.category !== undefined && (!isLocalReminderCategory(input.category) ||
+      (input.category !== "reminder" && current()?.type !== "personal"))) {
+      return failure("reminder_category", "请选择此账本可用的提醒类型。");
     }
     const storage = db();
     if (!storage) return failure("storage_unavailable", "本机提醒暂不可用。");
