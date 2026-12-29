@@ -18,7 +18,7 @@ export function wireUtility(input: {
   readonly chats: ChatSelection;
 }) {
   let database = input.deps.device?.db ?? null;
-  return bindUtility({
+  const api = bindUtility({
     deps: input.deps,
     current: input.current,
     workspaces: input.workspaces,
@@ -40,4 +40,5 @@ export function wireUtility(input: {
     setPrivacy: input.setPrivacy,
     replaceThread: input.replaceThread,
   }, input.chats);
+  return { api, database: () => database };
 }

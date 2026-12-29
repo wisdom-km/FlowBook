@@ -161,6 +161,7 @@ D:\FlowBook
   - 恢复前在互斥锁内自动生成 `before-restore-YYYYMMDD-HHmmss-SSS.db` 安全快照（留最近 5 份）。读取现有账本前可调用 `onBeforeSnapshot`。若旁边已有 `-wal` / `-shm`，先读入内存；替换失败时连同数据库一起回写。临时库的 `-wal` / `-shm` 不留在快照目录。包内引用的票据按相对路径写回目标 `files/`。
   - `.flowclaim` 导入前确认目标工作区是 `company`，且清单里的附件都在包内。个人账本记 `backup_failed`，`cause` 为 `workspace_not_company`，不写分录。通过后只进待审队列（`approval_status = pending`），不静默 `posted`。当前入账只接受已锁定汇率的 CNY。
 - **会计包（仅公司账本）**：文件名 `FlowBook-Accountant-<账本名>-<YYYY-MM>.zip`，前 4 字节仍是 ZIP 魔数。当前身份的 `authorizedWorkspaceIds` 不含该账本时直接拒绝。`workspace.type !== company` 时装配层与 `accountantPackager` 都拒绝，个人账本数据不进包。包内只有 `ledger-<period>.xlsx`（流水明细、应收应付、项目毛利、报销清单四张表，金额用 `formatMinor`）、`manifest.json`（`kind: accountant_pack`，含 `entriesCount` 与相对路径，不含金额）和该公司账本 `attachments` 引用的原文件。PDF 以存储方式放入（压缩级别 0）。路径必须是安全相对路径，且不得是 `sessions.json`、`chat-sessions-*.json`、`logs/`、`secrets.json` 或 `.env`。成功记 `backup_exported`，`kind` 为 `accountant_pack`，只带 `entries`。
+- **本机提醒**：SQLite v3 新增 local_reminders，旧账表原样保留。正式库和隔离测试库分别存事项，Android 以固定库路径和版本号查询，事件只传 ID 与代次。测试重置与 SQLite 业务一起清空提醒，重装配取消过期系统任务。手动备份按原有数据库契约携带事项，系统通知授权及排程记录由设备重新建立。
 - **旁路损坏**：读到非法 JSON 时把原文件改名为 `.bad`，返回安全默认值，并记 `sidecar_json_unreadable`（WARN，`cause=invalid_json`，带 `request_id`，不记录文件正文）。
 
 ## 10. AI 原生底座（AI Harness）
@@ -185,6 +186,7 @@ D:\FlowBook
 
 | 事件 | 级别 | 触发时机与允许字段 |
 | --- | --- | --- |
+| `reminder_saved` / `reminder_failed` | INFO / WARN | 本机提醒保存、编辑、取消、读写或排程失败（`reason_code`） |
 | `entry_saved` / `entry_voided` / `entry_rejected` | INFO / ERROR | 入账、红字冲销、规则拒绝（`entry_kind`, `reason_code`） |
 | `reconcile_done` / `settlement_done` | INFO | 余额校准、多笔核销（`count`） |
 | `account_calibrate_failed` | WARN | 余额校准失败。字段只有 `reason_code` 与 `currency`。找不到账户时 `currency` 为 `UNKNOWN`。不记金额、余额或账户名 |
@@ -272,3 +274,7 @@ D:\FlowBook
 本地余额、当日或历史缓存与离线参考估值先显示。只对有非零纳入净资产的跨币种头寸更新参考价，同时处理非 CNY 本位币报价。后台同账本/币对/日期请求合并，成功刷新时重读当下余额。UI 按账本、刷新代与隐私状态采用结果，离开资产或切账的晚到响应不更新画面。不覆盖记账锁定汇率。资产加载失败事件 `asset_read_failed` 只包含请求号与 `reason_code`。
 
 真机反馈跨币种对话以本地明确字段校验候选卡。估算经独立 FX 端口和交易日来源校验，既有 latest 查询的无日期证明缓存不作为估算依据。用户可改日期、原价、实扣和本位币金额，再确认一次写入一个复式分录。分类借方为本位币，资金贷方为结算原币，双方本位币金额相等。现有 journal_entries.source 以 kind=priced_settlement 的 JSON 保留原价、实扣/估算标识和参考日期来源，不新增表。流水详情展示原价和结算性质，统计沿用锁定本位币。失败沿用 scan_rejected，仅记 reason_code。
+
+### 真机反馈 B 批提醒
+- 明确的提醒指令在本地先于模型处理。以设备日期与时区解析，保存时锁定 UTC 触发时间，保留所选本地日期和时间。事项本身不触发任何记账、订阅或支付。
+- Android 监听启动重排。具备准时提醒授权用 exact alarm，否则用允许空闲时运行的近似调度。通知权限关闭时保留事项；勿扰及厂商限制由系统决定。不用全屏意图或唤醒锁屏界面。通知提供停止、五分钟后提醒和打开事项。

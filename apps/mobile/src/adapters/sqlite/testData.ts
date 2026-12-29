@@ -36,7 +36,7 @@ export function initializeTestData(db: SqlExecutor): void {
 function generation(db: SqlExecutor): number {
   return integer(rowObject(db.getFirstSync("SELECT generation FROM test_space_epoch WHERE slot = 1")), "generation");
 }
-function tally(db: SqlExecutor, table: "journal_entries" | "attachments" | "recurring_rules" | "test_import_batches"): number {
+function tally(db: SqlExecutor, table: "journal_entries" | "attachments" | "recurring_rules" | "local_reminders" | "test_import_batches"): number {
   return integer(rowObject(db.getFirstSync(`SELECT COUNT(*) AS total FROM ${table}`)), "total");
 }
 
@@ -45,7 +45,7 @@ export function openTestDataService(db: SqlExecutor, deps: TestDataDependencies,
   const filesRoot = joinPath(root, `files-${epoch}`);
   const active = () => generation(db) === epoch;
   const count = () => ({ entries: tally(db, "journal_entries"), attachments: tally(db, "attachments"),
-    reminders: tally(db, "recurring_rules"), batches: tally(db, "test_import_batches") });
+    reminders: tally(db, "recurring_rules") + tally(db, "local_reminders"), batches: tally(db, "test_import_batches") });
   let pending: { token: string; action: "reset"; counts: ReturnType<typeof count> } |
     { token: string; action: "undo"; id: string; entries: number } | null = null;
   function log(event: string, requestId: string, fields?: { count?: number; reason_code?: string }): void {
@@ -126,6 +126,7 @@ export function openTestDataService(db: SqlExecutor, deps: TestDataDependencies,
             DELETE FROM journal_entries;
             DELETE FROM test_import_batches;
             DELETE FROM recurring_rules;
+            DELETE FROM local_reminders;
             DELETE FROM period_locks;
             UPDATE test_space_epoch SET generation = generation + 1 WHERE slot = 1;`);
           return true;

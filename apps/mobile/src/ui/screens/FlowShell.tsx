@@ -1,3 +1,5 @@
+import type { ReminderEdit, ReminderTarget } from "../../composition/reminders";
+import { ReminderEditor } from "./ReminderEditor";
 import { useEffect, useRef, useState } from "react";
 import { BackHandler, Keyboard, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -38,6 +40,8 @@ type Route =
 type Overlay = "settings" | "import" | "banks" | "batch" | "company";
 
 interface FlowShellProps {
+  readonly reminderTarget?: ReminderTarget | null;
+  readonly onReminderOpened?: () => void;
   readonly testSpace?: TestSpaceActions;
   readonly controller: AppController;
 }
@@ -47,6 +51,7 @@ export function FlowShell(props: FlowShellProps) {
   const [tick, setTick] = useState(0);
   const [switchOpen, setSwitchOpen] = useState(false);
   const [cardId, setCardId] = useState<string | null>(null);
+  const [reminder, setReminder] = useState<ReminderEdit | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [overlays, setOverlays] = useState<readonly Overlay[]>([]);
   const [pickerMode, setPickerMode] = useState<"bank" | "valuation">("bank");
@@ -59,7 +64,7 @@ export function FlowShell(props: FlowShellProps) {
   const navRef = useRef({ drawerOpen: false, cardOpen: false, switchOpen: false, calendarOpen: false, overlayDepth: 0, stackDepth: 0, tab, exitArmedAt });
   navRef.current = {
     drawerOpen,
-    cardOpen: cardId !== null,
+    cardOpen: cardId !== null || reminder !== null,
     switchOpen,
     calendarOpen,
     overlayDepth: overlays.length,
@@ -76,6 +81,7 @@ export function FlowShell(props: FlowShellProps) {
         setDrawerOpen(false);
       } else if (effect === "close-card") {
         setCardId(null);
+        setReminder(null);
       } else if (effect === "close-switch") {
         setSwitchOpen(false);
       } else if (effect === "close-calendar") {
@@ -123,6 +129,26 @@ export function FlowShell(props: FlowShellProps) {
   const overlay = overlays[overlays.length - 1] ?? null;
   const workspace = props.controller.currentWorkspace();
   const kind = workspace?.type ?? "personal";
+  useEffect(() => {
+    if (!props.reminderTarget) return;
+    const opened = props.controller.openReminder(props.reminderTarget);
+    props.onReminderOpened?.();
+    if (!opened) return;
+    if (opened.workspaceId !== props.controller.currentWorkspace()?.id) {
+      if (!props.controller.requestSwitch(opened.workspaceId).ok || !props.controller.confirmSwitch().ok) return;
+    }
+    props.controller.setMonth(Number(opened.date.slice(0, 4)), Number(opened.date.slice(5, 7)));
+    props.controller.selectDate(opened.date);
+    setDrawerOpen(false);
+    setSwitchOpen(false);
+    setCalendarOpen(false);
+    setCardId(null);
+    setOverlays([]);
+    setStack([]);
+    setTab("ledger");
+    setReminder(opened);
+    setTick(value => value + 1);
+  }, [props.reminderTarget, props.controller]);
   const assetKey = `${tab}:${workspace?.id ?? ""}:${tick}:${props.controller.privacyHidden()}`;
   const activeAssetKey = useRef(assetKey);
   activeAssetKey.current = assetKey;
@@ -163,7 +189,11 @@ export function FlowShell(props: FlowShellProps) {
             controller={props.controller}
             onOpenSwitch={() => setSwitchOpen(true)}
             onOpenManual={() => push({ kind: "manual" })}
-            onOpenCard={(id) => setCardId(id)}
+            onOpenCard={(id) => {
+              const requested = props.controller.reminderDraft(id);
+              if (requested) setReminder(requested);
+              else setCardId(id);
+            }}
             onOpenMenu={() => setDrawerOpen(true)}
             onOpenBatch={() => open("batch")}
             onOpenImport={() => open("import")}
@@ -177,6 +207,7 @@ export function FlowShell(props: FlowShellProps) {
             onChange={bump}
             onOpenEntry={(entryId) => push({ kind: "entry", entryId })}
             onOpenExport={() => setCalendarOpen(true)}
+            onOpenReminder={setReminder}
           />
         ) : null}
         {tab === "books" && kind === "company" ? (
@@ -273,6 +304,11 @@ export function FlowShell(props: FlowShellProps) {
         </SafeAreaView>
       ) : null}
       <CalendarExportSheet controller={props.controller} visible={calendarOpen} onClose={() => setCalendarOpen(false)} />
+      {reminder && (
+        <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
+          <ReminderEditor controller={props.controller} input={reminder} onSaved={bump} onClose={() => setReminder(null)} />
+        </SafeAreaView>
+      )}
       {cardId !== null ? (
         <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
           <AiConfirmInvoiceScreen

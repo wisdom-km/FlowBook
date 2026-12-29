@@ -97,6 +97,7 @@ export async function sendAssistantMessage(input: {
   readonly hidden: boolean;
   readonly text: string;
   readonly selection: ChatSelection;
+  readonly reminder?: (workspace: Workspace, text: string) => StoredCard | null | undefined;
   readonly onDelta?: (delta: StreamDelta) => void;
 }): Promise<ChatMessageModel | ScreenFailure> {
   const { deps, workspace } = input;
@@ -121,6 +122,13 @@ export async function sendAssistantMessage(input: {
   const quick = chatQuickReply(input.text);
   if (quick !== null) {
     return show({ id: deps.entryId(), role: "assistant", text: quick, alert: null, cards: [], degraded: false, thinking: null, thoughtSeconds: 0 });
+  }
+  const reminder = input.reminder?.(workspace, input.text);
+  if (reminder !== undefined) {
+    return show({
+      id: deps.entryId(), role: "assistant", text: reminder ? "请检查提醒时间和事项，再确认保存。" : "请告诉我提醒日期、时间和事项。",
+      cards: reminder ? [reminder] : [], alert: null, degraded: false, thinking: null, thoughtSeconds: 0,
+    });
   }
   const storedGear = await thinkGearOf(deps);
   const gear = storedGear === "mid" ? "medium" : storedGear;

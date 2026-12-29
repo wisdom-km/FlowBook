@@ -1,3 +1,4 @@
+import { bindReminders } from "./reminders";
 import { bindCardConfirmation } from "./cardConfirmation";
 import { bindInvoiceSettlement } from "./invoiceSettlement";
 import { buildMonthBoard, type StreamDelta, type Workspace, type WorkspaceType } from "@flowbook/core";
@@ -98,6 +99,7 @@ export function createAppController(deps: AppControllerDeps) {
     },
     chats,
   });
+  const reminders = bindReminders(deps, current, utility.database);
   function forgetCard(workspaceId: string, cardId: string): void {
     settlements.release(cardId);
     suggestions.delete(cardId);
@@ -363,11 +365,13 @@ export function createAppController(deps: AppControllerDeps) {
         hidden,
         text,
         selection: chats,
+        reminder: reminders.makeDraft,
         onDelta,
       });
     },
     ...daily.api,
-    ...utility,
+    ...reminders.api,
+    ...utility.api,
     ...scans,
   };
 }

@@ -38,7 +38,7 @@ describe("sqlite migrations", () => {
     migrate(db);
     expect(pragma(db, "PRAGMA journal_mode", "journal_mode")).toBe("wal");
     expect(pragma(db, "PRAGMA foreign_keys", "foreign_keys")).toBe(1);
-    expect(readUserVersion(db)).toBe(2);
+    expect(readUserVersion(db)).toBe(3);
   });
 
   it("is idempotent and keeps rows when a later migration runs", () => {
@@ -51,7 +51,7 @@ describe("sqlite migrations", () => {
     );
     migrate(db);
     migrate(db);
-    expect(readUserVersion(db)).toBe(2);
+    expect(readUserVersion(db)).toBe(3);
     const row = rowObject(db.getFirstSync("SELECT name FROM workspaces WHERE id = ?", "ws-keep"));
     expect(text(row, "name")).toBe("kept");
     const index = rowObject(
@@ -72,6 +72,7 @@ describe("sqlite migrations", () => {
       "fx_rates_cache",
       "journal_entries",
       "journal_lines",
+      "local_reminders",
       "merchant_category_overrides",
       "period_locks",
       "projects",

@@ -1,3 +1,4 @@
+import { openAndroidReminders } from "../adapters/reminders/androidReminders";
 import { APP_VERSION, createAiRateLimiter, type ActorContext, type AiGatewayPort, type AiRateLimiter, type AppLogger } from "@flowbook/core";
 import { createOpenAiGateway } from "../adapters/ai/openAiGateway";
 import { createReceiptPicker } from "../adapters/media/receiptPicker";
@@ -119,6 +120,7 @@ export async function createAppGraph(space: AppSpace = "main"): Promise<AppGraph
       actor,
       now: () => new Date().toISOString(),
       requestId: nextRequestId,
+      reminderAlarms: openAndroidReminders(space),
       entryId: nextEntryId,
       ...(testPaths ? {} : { receiptPicker: createReceiptPicker(), pdfPort: createAndroidPdfAdapter() }),
       device: {

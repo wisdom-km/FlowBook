@@ -1,3 +1,4 @@
+import type { ReminderEdit } from "../../composition/reminders";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ChevronLeft, ChevronRight } from "lucide-react-native";
@@ -16,6 +17,7 @@ interface LedgerCalendarScreenProps {
   readonly onChange: () => void;
   readonly reloadKey: number;
   readonly onOpenEntry: (entryId: string) => void;
+  readonly onOpenReminder: (reminder: ReminderEdit) => void;
   readonly onOpenExport: () => void;
 }
 
@@ -31,6 +33,9 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
       </View>
     );
   }
+  const reminders = props.controller.localReminders(`${model.year}-${String(model.month).padStart(2, "0")}`);
+  const dayReminders = reminders.filter(item => item.date === model.selectedDate);
+  const reminderDates = new Set(reminders.map(item => item.date));
   const month = `${model.year}年${String(model.month).padStart(2, "0")}月`;
   const selected = model.cells.find((cell) => cell.date === model.selectedDate);
   const parts = model.selectedDate.split("-");
@@ -83,7 +88,8 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
               </Pressable>
             </View>
             <CalendarGrid
-              cells={model.cells}
+              cells={model.cells.map(cell => reminderDates.has(cell.date)
+                ? { ...cell, marked: true, tone: cell.tone ?? "info" } : cell)}
               selectedDate={model.selectedDate}
               onSelect={(date) => {
                 props.controller.selectDate(date);
@@ -104,7 +110,19 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
           </View>
           <View style={[styles.dayCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <Text style={[styles.dayTitle, { color: theme.ink }]}>{dayHeading}</Text>
-            {model.dayEmpty !== null ? <Text style={{ color: theme.inkMuted }}>{model.dayEmpty}</Text> : null}
+            <Pressable accessibilityRole="button" accessibilityLabel="新增提醒" style={styles.hit} onPress={() => {
+              const reminder = props.controller.blankReminder(model.selectedDate);
+              if (reminder) props.onOpenReminder(reminder);
+            }}>
+              <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>新增提醒</Text>
+            </Pressable>
+            {dayReminders.map(item => (
+              <Pressable key={item.id} accessibilityRole="button" onPress={() => props.onOpenReminder(item)} style={styles.hit}>
+                <Text style={{ color: theme.ink }}>{`${item.time} · ${item.title}`}</Text>
+                <Text style={{ color: theme.inkMuted }}>{({ planned: "计划提醒", attempted: "已请求系统通知", blocked: "到点时通知不可用", dismissed: "已停止" })[item.state]}</Text>
+              </Pressable>
+            ))}
+            {dayReminders.length === 0 && model.dayEmpty !== null ? <Text style={{ color: theme.inkMuted }}>{model.dayEmpty}</Text> : null}
             {model.dayItems.map((item) => (
               <Text key={`${item.title}-${item.amountLabel ?? ""}`} style={[styles.item, { color: theme.ink }]}>
                 {item.amountLabel === null ? item.title : `${item.title}  ${item.amountLabel}`}

@@ -212,6 +212,9 @@ export function restoreBackup(host: UtilityHost, bytes: Uint8Array): DoneView | 
     }
     reopen();
     refreshSession(host);
+    void host.deps.reminderAlarms?.reconcile().catch(() => {
+      host.deps.logger.warn("reminder_failed", requestId, "mobile.reminder", { reason_code: "schedule_unavailable" });
+    });
     return { ok: true, requestId, message: "已按备份恢复账本。" };
   } finally {
     device.fs.remove(pack);

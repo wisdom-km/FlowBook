@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, StatusBar, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Linking, Platform, Pressable, StatusBar, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as Font from "expo-font";
 import { createAppGraph, type AppGraph, type AppSpace } from "./src/composition/appGraph";
+import type { ReminderTarget } from "./src/composition/reminders";
 import { AppErrorBoundary } from "./src/ui/AppErrorBoundary";
 import { FlowShell } from "./src/ui/screens/FlowShell";
 import { color, typeRole } from "./src/ui/tokens/tokens";
@@ -11,12 +12,27 @@ export default function App() {
   const [space, setSpace] = useState<AppSpace>("main");
   const [revision, setRevision] = useState(0);
   const [resetNotice, setResetNotice] = useState(false);
+  const [target, setTarget] = useState<ReminderTarget | null>(null);
+  useEffect(() => {
+    const accept = (url: string | null | undefined) => {
+      const match = /^flowbook-reminder:\/\/(main|test)\/([A-Za-z0-9_-]{1,100})\/([A-Za-z0-9_-]{1,100})$/.exec(url ?? "");
+      if (!match?.[2] || !match[3]) return;
+      const next = match[1] === "test" ? "test" : "main";
+      setTarget({ space: next, workspaceId: match[2], id: match[3] });
+      setSpace(next);
+    };
+    let live = true;
+    void Linking.getInitialURL().then(url => { if (live) accept(url); }, () => undefined);
+    const listener = Linking.addEventListener("url", event => accept(event.url));
+    return () => { live = false; listener.remove(); };
+  }, []);
   return (
     <AppErrorBoundary>
       <SafeAreaProvider>
         {/* RN 0.88 的 StatusBar 已去掉 backgroundColor 与 translucent；主题里状态栏已是透明，这里只把图标改成深色。 */}
         <StatusBar barStyle="dark-content" />
         <Boot key={`${space}:${revision}`} space={space} enter={() => setSpace("test")} exit={() => { setResetNotice(false); setSpace("main"); }}
+          reminderTarget={target?.space === space ? target : null} onReminderOpened={() => setTarget(null)}
           resetNotice={resetNotice} afterReset={() => { setResetNotice(true); setRevision(value => value + 1); }} />
       </SafeAreaProvider>
     </AppErrorBoundary>
@@ -37,7 +53,7 @@ function loadOpenFonts(): Promise<void> {
   });
 }
 
-function Boot(props: { space: AppSpace; enter: () => void; exit: () => void; afterReset: (cleanupPending: boolean) => void; resetNotice: boolean }) {
+function Boot(props: { space: AppSpace; enter: () => void; exit: () => void; afterReset: (cleanupPending: boolean) => void; resetNotice: boolean; reminderTarget: ReminderTarget | null; onReminderOpened: () => void }) {
   const [graph, setGraph] = useState<AppGraph | null>(null);
   const [bootId, setBootId] = useState<string | null>(null);
   useEffect(() => {
@@ -71,7 +87,12 @@ function Boot(props: { space: AppSpace; enter: () => void; exit: () => void; aft
     if (graph === null) {
       return;
     }
-    return graph.attachErrorCapture(Platform.OS);
+    const removeErrorCapture = graph.attachErrorCapture(Platform.OS);
+    void graph.controller.syncReminders();
+    const state = AppState.addEventListener("change", value => {
+      if (value === "active") void graph.controller.syncReminders();
+    });
+    return () => { state.remove(); removeErrorCapture(); };
   }, [graph]);
   if (bootId !== null) {
     return (
@@ -102,7 +123,7 @@ function Boot(props: { space: AppSpace; enter: () => void; exit: () => void; aft
             </Text>}
           </Pressable>
         </SafeAreaView>}
-        <FlowShell controller={graph.controller} testSpace={{ mode: props.space, enter: props.enter, exit: props.exit,
+        <FlowShell controller={graph.controller} reminderTarget={props.reminderTarget} onReminderOpened={props.onReminderOpened} testSpace={{ mode: props.space, enter: props.enter, exit: props.exit,
           afterReset: props.afterReset, service: graph.testData }} />
       </View>
     </AppErrorBoundary>

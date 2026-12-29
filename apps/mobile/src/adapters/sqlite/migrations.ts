@@ -1,3 +1,4 @@
+import { SCHEMA_V3, SCHEMA_V3_DOWN } from "./schemaV3";
 import { SCHEMA_V1, SCHEMA_V2, SCHEMA_V2_DOWN } from "./schemaV1";
 import type { SqlExecutor } from "./sqlDriver";
 import { integer, rowObject } from "./sqlRows";
@@ -17,6 +18,7 @@ export const MIGRATIONS: readonly MigrationStep[] = [
     up: (db) => db.execSync(SCHEMA_V2),
     down: (db) => db.execSync(SCHEMA_V2_DOWN),
   },
+  { version: 3, name: "local-reminders", up: db => db.execSync(SCHEMA_V3), down: db => db.execSync(SCHEMA_V3_DOWN) },
 ];
 
 export function readUserVersion(db: SqlExecutor): number {

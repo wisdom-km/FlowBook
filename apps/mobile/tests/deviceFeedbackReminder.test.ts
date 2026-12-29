@@ -1,0 +1,65 @@
+import { domainError, err, type AiGatewayPort } from "@flowbook/core";
+import { expect, it } from "vitest";
+import { boot, openEnv, switchTo } from "./phase14ScanFixture";
+
+let outgoing = 0;
+const offline: AiGatewayPort = {
+  async streamChat() { outgoing++; return err(domainError("gateway_failed", "unused")); },
+  async extractVision() { return err(domainError("gateway_failed", "unused")); },
+  async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
+};
+
+it("drafts the explicit reminder locally without posting or calling an AI gateway", async () => {
+  outgoing = 0;
+  const {controller} = openEnv(offline);
+  const {personalId, companyId} = boot(controller);
+  const reply = await controller.sendMessage("提醒我明天下午三点订阅grok 100美金档位");
+  if (!("cards" in reply)) throw new Error("no assistant response");
+  const id = reply.cards[0]?.id ?? "";
+  const draft = controller.reminderDraft(id);
+  expect(draft).toMatchObject({ date: "2026-12-27", time: "15:00", title: "订阅grok 100美金档位" });
+  if (!draft) throw new Error("no reminder draft");
+  expect(controller.localReminders("2026-12")).toEqual([]);
+  expect(outgoing).toBe(0);
+  switchTo(controller, companyId);
+  expect(await controller.saveReminder(draft)).toMatchObject({ ok: false });
+  switchTo(controller, personalId);
+  expect(await controller.saveReminder(draft)).toMatchObject({ ok: true, status: "unavailable" });
+  expect(await controller.saveReminder(draft)).toMatchObject({ ok: false });
+  expect(controller.localReminders("2026-12")).toHaveLength(1);
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+});
+
+it("persists edits with a revision and cancels only the authorized current reminder", async () => {
+  let synced = 0;
+  const {controller} = openEnv(offline, { reminderAlarms: {
+    async reconcile() { synced++; return "blocked"; },
+    async exactSettings() {}, async allowNotifications() {},
+  } });
+  const {personalId, companyId} = boot(controller);
+  const saved = await controller.saveReminder({ title: "合成提醒", date: "2026-12-27", time: "15:20", workspaceId: personalId });
+  expect(saved).toMatchObject({ ok: true, status: "blocked" });
+  const initial = controller.localReminders("2026-12")[0];
+  if (!initial) throw new Error("missing saved reminder");
+  expect(await controller.saveReminder({ ...initial, time: "16:20" })).toMatchObject({ ok: true });
+  expect(await controller.cancelReminder(initial)).toMatchObject({ ok: false });
+  switchTo(controller, companyId);
+  expect(controller.localReminders("2026-12")).toEqual([]);
+  switchTo(controller, personalId);
+  const edited = controller.localReminders("2026-12")[0];
+  if (!edited) throw new Error("missing edited reminder");
+  expect(edited).toMatchObject({ time: "16:20", revision: 2 });
+  expect(await controller.cancelReminder(edited)).toMatchObject({ ok: true });
+  expect(controller.localReminders("2026-12")).toEqual([]);
+  expect(synced).toBe(3);
+});
+
+it("asks for missing reminder time locally and leaves no finance card", async () => {
+  const {controller} = openEnv(offline);
+  boot(controller);
+  outgoing = 0;
+  const reply = await controller.sendMessage("提醒我明天订阅Grok");
+  expect(reply).toMatchObject({ cards: [] });
+  expect(outgoing).toBe(0);
+  expect(controller.pendingCount()).toBe(0);
+});

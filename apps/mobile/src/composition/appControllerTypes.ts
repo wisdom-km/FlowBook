@@ -1,3 +1,4 @@
+import type { ReminderAlarmPort } from "./reminders";
 import type { ActorContext, AiDualModelConfig, AiGatewayPort, AppLogger, FxRatePort, PdfPagePort, SecretStorePort } from "@flowbook/core";
 import type { ReceiptPickerPort } from "../adapters/media/receiptPicker";
 import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
@@ -37,5 +38,6 @@ export interface AppControllerDeps {
   readonly entryId: () => string;
   readonly device?: DevicePorts;
   readonly receiptPicker?: ReceiptPickerPort;
+  readonly reminderAlarms?: ReminderAlarmPort;
   readonly pdfPort?: PdfPagePort;
 }
