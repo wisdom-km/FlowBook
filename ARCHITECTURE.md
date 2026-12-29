@@ -134,7 +134,7 @@ D:\FlowBook
 
 ### 9.2 核心表（V1 一次建齐；V2 只加索引和审计锁，不改已有行）
 
-打开连接时先执行 `PRAGMA journal_mode = WAL` 与 `PRAGMA foreign_keys = ON`。版本记在 `PRAGMA user_version`。V1 建表，V2 增加 `journal_lines(entry_id, direction)` 索引，以及 `audit_logs` 的 `BEFORE UPDATE` / `BEFORE DELETE` 触发器（追加写入，拒绝改删）。没有 `DROP TABLE`，没有空的 `onUpgrade`。`rollbackMigration` 只接受带 `down` 的步骤，按版本倒序在一个事务里执行并回写 `user_version`。V2 的 `down` 只删除上述索引和两个触发器，不删账本行。V1 没有 `down`，拒绝退回 0。
+打开连接时先执行 `PRAGMA journal_mode = WAL` 与 `PRAGMA foreign_keys = ON`。版本记在 `PRAGMA user_version`。V1 建表，V2 增加 `journal_lines(entry_id, direction)` 索引，以及 `audit_logs` 的 `BEFORE UPDATE` / `BEFORE DELETE` 触发器（追加写入，拒绝改删）。V3 加建本机提醒表，`down` 只允许在提醒表为空时删除该新增表。升级不删表，没有空的 `onUpgrade`。`rollbackMigration` 只接受带 `down` 的步骤，按版本倒序在一个事务里执行并回写 `user_version`。V2 的 `down` 只删除上述索引和两个触发器，不删账本行。V1 没有 `down`，拒绝退回 0。
 
 1. `workspaces`：`id, type('personal'|'company'), name, base_currency, theme_key, default_account_id, created_at, archived_at`
 2. `accounts`：`id, workspace_id, group_kind('liquid'|'valuation'|'receivable'|'liability'), subtype, bank_preset_code, name, card_last4, currency, include_in_net_worth, opening_balance_minor, opening_rate_e6, credit_limit_minor, billing_day, due_day, archived_at`。`card_last4` 只允许 4 位数字或空，不存完整卡号。

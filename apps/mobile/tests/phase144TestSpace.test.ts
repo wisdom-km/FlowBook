@@ -170,3 +170,16 @@ it("keeps sample generation bounded in SQLite calls for Android", () => {
     expect(calls.mock.calls.length).toBeLessThan(25);
   } finally {f.store.close();}
 });
+
+it("counts and clears local alarms in the test database without changing formal or external paths", () => {
+  const f = fixture();
+  try {
+    const before = f.hash();
+    f.db.runSync("INSERT INTO local_reminders VALUES ('test-reminder',?,'Synthetic reminder','2026-12-27','15:00',100,100,1,'planned')", f.book);
+    const preview = f.service.previewReset();
+    expect(preview.reminders).toBe(1);
+    expect(f.service.confirmReset(preview.token).ok).toBe(true);
+    expect(f.db.getAllSync("SELECT id FROM local_reminders")).toEqual([]);
+    expect(f.hash()).toEqual(before);
+  } finally { f.store.close(); }
+});

@@ -18,7 +18,15 @@ export const MIGRATIONS: readonly MigrationStep[] = [
     up: (db) => db.execSync(SCHEMA_V2),
     down: (db) => db.execSync(SCHEMA_V2_DOWN),
   },
-  { version: 3, name: "local-reminders", up: db => db.execSync(SCHEMA_V3), down: db => db.execSync(SCHEMA_V3_DOWN) },
+  {
+    version: 3,
+    name: "local-reminders",
+    up: db => db.execSync(SCHEMA_V3),
+    down: db => {
+      if (db.getFirstSync("SELECT 1 FROM local_reminders LIMIT 1")) throw new Error("提醒表仍有记录，拒绝回退。");
+      db.execSync(SCHEMA_V3_DOWN);
+    },
+  },
 ];
 
 export function readUserVersion(db: SqlExecutor): number {

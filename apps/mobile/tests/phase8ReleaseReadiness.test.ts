@@ -109,7 +109,7 @@ describe("phase 8 release readiness", () => {
     expect(joined).not.toContain("不应进日志");
   });
 
-  it("migrates v0 to v2, rolls back to v1 without dropping rows, then upgrades again", () => {
+  it("migrates through v2 to v3, rolls back empty reminder schema without dropping ledger rows", () => {
     const db = fileDb();
     expect(readUserVersion(db)).toBe(0);
     migrate(db, MIGRATIONS.filter((step) => step.version === 1));
@@ -123,11 +123,17 @@ describe("phase 8 release readiness", () => {
       `INSERT INTO audit_logs (id, workspace_id, request_id, event, reason_code, created_at)
        VALUES ('aud-keep', 'ws-keep', 'req-keep', 'entry_saved', NULL, '2026-12-25T00:00:00.000Z')`,
     );
-    migrate(db);
+    migrate(db, MIGRATIONS.filter(step => step.version <= 2));
     expect(readUserVersion(db)).toBe(2);
     expect(countNamed(db, "index", "journal_lines_entry_direction")).toBe(1);
     expect(countNamed(db, "trigger", "audit_logs_block_delete")).toBe(1);
     expect(countNamed(db, "trigger", "audit_logs_block_update")).toBe(1);
+    migrate(db);
+    expect(readUserVersion(db)).toBe(3);
+    expect(countNamed(db, "table", "local_reminders")).toBe(1);
+    rollbackMigration(db, 2);
+    expect(readUserVersion(db)).toBe(2);
+    expect(countNamed(db, "table", "local_reminders")).toBe(0);
     rollbackMigration(db, 1);
     expect(readUserVersion(db)).toBe(1);
     expect(countNamed(db, "index", "journal_lines_entry_direction")).toBe(0);
@@ -137,7 +143,7 @@ describe("phase 8 release readiness", () => {
     expect(integer(rowObject(db.getFirstSync("SELECT COUNT(*) AS n FROM audit_logs")), "n")).toBe(1);
     expect(() => rollbackMigration(db, 0)).toThrow(/没有 down/);
     migrate(db);
-    expect(readUserVersion(db)).toBe(2);
+    expect(readUserVersion(db)).toBe(3);
     expect(countNamed(db, "index", "journal_lines_entry_direction")).toBe(1);
     expect(text(rowObject(db.getFirstSync("SELECT name FROM workspaces WHERE id = ?", "ws-keep")), "name")).toBe("kept");
     expect(integer(rowObject(db.getFirstSync("SELECT COUNT(*) AS n FROM audit_logs")), "n")).toBe(1);

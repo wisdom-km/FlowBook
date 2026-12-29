@@ -51,7 +51,7 @@ it("benchmarks the actual legacy ZIP and demonstrates why it cannot carry the pr
   const f = fixture();
   try {
     expect(readUserVersion(f.db)).toBe(1);
-    migrate(f.db);
+    migrate(f.db, MIGRATIONS.filter(step => step.version <= 2));
     expect(readUserVersion(f.db)).toBe(2);
     const { bytes, members } = pack(f);
     expect(hasZipMagic(bytes)).toBe(true);
@@ -125,8 +125,46 @@ it("records that legacy migrate alone does not reject an unknown higher database
   const f = fixture();
   try {
     migrate(f.db);
-    f.db.execSync("PRAGMA user_version = 3;");
+    f.db.execSync("PRAGMA user_version = 4;");
     expect(() => migrate(f.db)).not.toThrow();
-    expect(readUserVersion(f.db)).toBe(3);
+    expect(readUserVersion(f.db)).toBe(4);
+  } finally { f.cleanup(); }
+});
+
+it("restores both legacy v2 ledgers and v3 local reminders through the real ZIP restore path", () => {
+  const f = fixture();
+  try {
+    migrate(f.db, MIGRATIONS.filter(step => step.version <= 2));
+    const restoreAt = (label: string) => {
+      const packagePath = path.join(f.dir, label + ".flowbook");
+      const dbPath = path.join(f.dir, label + ".db");
+      f.fs.writeBytes(packagePath, pack(f).bytes);
+      const destination = openNodeSqlExecutor(dbPath);
+      try { migrate(destination); } finally { destination.closeSync(); }
+      const restored = restoreFlowbook({ fs: f.fs, packagePath, dbPath, filesRoot: path.join(f.dir, label),
+        snapshotDir: path.join(f.dir, "snapshot"), now: () => new Date(now), requestId: label, logger,
+        prepareDatabase(file) {
+          const db = openNodeSqlExecutor(file);
+          try { migrate(db); } finally { db.closeSync(); }
+        } });
+      if (!restored.ok) throw new Error(restored.error.message);
+      const reopened = openNodeSqlExecutor(dbPath);
+      migrate(reopened);
+      return reopened;
+    };
+    const old = restoreAt("old");
+    try {
+      expect(readUserVersion(old)).toBe(3);
+      expect(old.getFirstSync("SELECT COUNT(*) AS n FROM local_reminders")).toEqual({ n: 0 });
+      expect(old.getFirstSync("SELECT id FROM journal_entries")).toEqual({ id: "e" });
+    } finally { old.closeSync(); }
+    migrate(f.db);
+    f.db.runSync("INSERT INTO local_reminders VALUES ('r','c','Synthetic reminder','2026-12-27','15:00',100,100,1,'planned')");
+    const modern = restoreAt("modern");
+    try {
+      expect(readUserVersion(modern)).toBe(3);
+      expect(modern.getFirstSync("SELECT id, workspace_id, state FROM local_reminders"))
+        .toEqual({ id: "r", workspace_id: "c", state: "planned" });
+    } finally { modern.closeSync(); }
   } finally { f.cleanup(); }
 });
