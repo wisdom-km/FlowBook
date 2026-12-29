@@ -96,16 +96,15 @@ describe("phase 9 ui v3 contract", () => {
     expect(source("src/ui/screens/AssetsOverviewScreen.tsx")).toContain('title="资产"');
   });
 
-  it("keeps four lucide line icons and a solid primary capsule", () => {
+  it("keeps four lucide line icons and uses the saved accent without a selection fill", () => {
     const dock = source("src/ui/components/FlowTabBar.tsx");
     expect(dock).toContain('import { Layers, ReceiptText, Sparkles, Wallet } from "lucide-react-native"');
     expect(dock).not.toContain("PiggyBank");
     expect(dock).not.toContain("Robot");
-    expect(dock).toContain("width: 52");
-    expect(dock).toContain("height: 30");
-    expect(dock).toContain("borderRadius: 10");
-    expect(dock).toContain('overflow: "hidden"');
-    expect(dock).toContain('backgroundColor: active ? chatAccent(props.kind) : "transparent"');
+    expect(dock).not.toContain("capsule");
+    expect(dock).toContain("color={active ? theme.primary : chatSurface.muted}");
+    expect(dock).toContain("strokeWidth={active ? 2.5 : 2}");
+    expect(dock).toContain('accessibilityState={{ selected: active }}');
     expect(dock).toContain("size={24}");
     expect(dock).toContain('fontWeight: active ? "700" : "400"');
     expect(dock).toContain("backgroundColor: chatSurface.white");

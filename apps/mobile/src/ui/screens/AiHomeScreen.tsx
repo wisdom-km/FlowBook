@@ -301,7 +301,6 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           <AiBubble
             key={item.id}
             role={item.role}
-            kind={kind}
             text={item.text}
             blocks={item.blocks}
             alert={item.alert}
@@ -316,7 +315,6 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         {pending ? (
           <AiBubble
             role="assistant"
-            kind={kind}
             text={liveBody}
             blocks={[]}
             alert={null}

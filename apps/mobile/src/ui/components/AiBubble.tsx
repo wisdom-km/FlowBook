@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Sparkles } from "lucide-react-native";
 import { parseReplyBlocks, type FormatBlock } from "@flowbook/core";
-import { chatAccent, chatSurface } from "../tokens/chatSurface";
+import { chatSurface } from "../tokens/chatSurface";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole, type WorkspaceKind } from "../tokens/tokens";
+import { MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole } from "../tokens/tokens";
 
 interface DraftChip {
   readonly id: string;
@@ -14,7 +14,6 @@ interface DraftChip {
 
 interface AiBubbleProps {
   readonly role: "user" | "assistant";
-  readonly kind: WorkspaceKind;
   readonly text: string;
   readonly blocks: readonly FormatBlock[];
   readonly alert: string | null;
@@ -165,7 +164,7 @@ export function AiBubble(props: AiBubbleProps) {
     </>
   );
   if (user) {
-    return <View style={[styles.userBubble, { backgroundColor: chatAccent(props.kind), borderColor: theme.border }]}>{body}</View>;
+    return <View style={[styles.userBubble, { backgroundColor: theme.primary, borderColor: theme.border }]}>{body}</View>;
   }
   const wide = blocks.some((block) => block.kind === "ul" || block.kind === "ol" || block.kind === "callout") || hasThinking || props.cards.length > 0;
   const collapsedGap = hasThinking && !openThinking && hasBody;

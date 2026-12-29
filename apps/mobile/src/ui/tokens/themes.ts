@@ -1,3 +1,5 @@
+import { chatSurface } from "./chatSurface";
+
 export interface AppTheme {
   readonly id: string;
   readonly name: string;
@@ -90,4 +92,9 @@ export function resolveAppTheme(input: {
 export function surfacesDiffer(item: AppTheme): boolean {
   const row = [item.dock, item.sidebar, item.canvas, item.card];
   return new Set(row).size === row.length;
+}
+
+
+export function workspaceShellTheme(saved: AppTheme): AppTheme {
+  return { ...saved, dock: chatSurface.white, canvas: chatSurface.canvas, card: chatSurface.white };
 }

@@ -42,7 +42,7 @@ export function FinanceHubCompanyScreen(props: FinanceHubCompanyScreenProps) {
   const hidden = props.controller.privacyHidden();
   return (
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
-      <ScreenTopBar
+      <ScreenTopBar backgroundColor={theme.card}
         title={(
           <View style={styles.head}>
             <Text style={[styles.title, { color: theme.ink }]}>账务</Text>

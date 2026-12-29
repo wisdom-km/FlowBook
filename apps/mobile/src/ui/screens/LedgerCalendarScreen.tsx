@@ -42,7 +42,7 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
   const dayHeading = `${Number(parts[1])}月${Number(parts[2])}日 · ${selected?.isToday ? "今日记录" : "当日记录"}`;
   return (
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
-      <ScreenTopBar
+      <ScreenTopBar backgroundColor={theme.card}
         title={month}
         right={mode === "calendar" ? (
           <Pressable accessibilityRole="button" accessibilityLabel="回今天" hitSlop={{ top: 6, bottom: 6 }} onPress={() => { props.controller.jumpToday(); props.onChange(); }} style={[styles.today, { backgroundColor: theme.wash }]}>

@@ -54,7 +54,7 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
   const hidden = props.controller.privacyHidden();
   return (
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
-    <ScreenTopBar
+    <ScreenTopBar backgroundColor={theme.card}
       title="资产"
       right={(
         <Pressable accessibilityRole="button" accessibilityLabel="添加账户" onPress={props.onOpenAdd} style={styles.iconHit}>

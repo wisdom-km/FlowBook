@@ -1,3 +1,4 @@
+import { workspaceShellTheme } from "../tokens/themes";
 import type { ReminderEdit, ReminderTarget } from "../../composition/reminders";
 import { ReminderEditor } from "./ReminderEditor";
 import { useEffect, useRef, useState } from "react";
@@ -182,8 +183,9 @@ export function FlowShell(props: FlowShellProps) {
     <ThemeScope theme={theme}>
     <BiometricGate controller={props.controller}>
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
-    <SafeAreaView edges={["top", "left", "right"]} style={[styles.screen, tab === "ai" ? { backgroundColor: chatSurface.white } : null]}>
-      <View style={[styles.body, { backgroundColor: theme.canvas }]}>
+    <SafeAreaView edges={["top", "left", "right"]} style={[styles.screen, { backgroundColor: chatSurface.white }]}>
+      <ThemeScope theme={workspaceShellTheme(theme)}>
+      <View style={[styles.body, { backgroundColor: chatSurface.canvas }]}>
         {tab === "ai" ? (
           <AiHomeScreen
             controller={props.controller}
@@ -238,7 +240,8 @@ export function FlowShell(props: FlowShellProps) {
           />
         ) : null}
       </View>
-      {keyboardOpen ? null : <FlowTabBar selected={tab} kind={kind} onSelect={(next) => { if (next !== tab) setAssets(null); setTab(next); }} />}
+      {keyboardOpen ? null : <FlowTabBar selected={tab} onSelect={(next) => { if (next !== tab) setAssets(null); setTab(next); }} />}
+      </ThemeScope>
       {top !== null ? (
         <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.overlay, { backgroundColor: theme.canvas }]}>
           {top.kind === "manual" ? (

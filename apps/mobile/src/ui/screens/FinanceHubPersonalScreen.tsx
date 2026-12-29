@@ -61,7 +61,7 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
   const periodLabel = <Text numberOfLines={1} style={[styles.periodTitle, { color: theme.ink }]}>{model.periodTitle}</Text>;
   return (
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
-      <ScreenTopBar title="账务" />
+      <ScreenTopBar backgroundColor={theme.card} title="账务" />
       <View style={styles.modes}>
         <SegmentedControl options={MODES} value={shownMode} onChange={choose} />
       </View>
