@@ -18,7 +18,7 @@ import { gatewayOrNull } from "./aiAvailability";
 import { createAppController, type AppController } from "./appController";
 import { createDeviceFilePort, deviceDatabasePath, deviceFilesRoot, deviceLogsDir, deviceTestPaths } from "./deviceFilePort";
 import { initializeTestData, openTestDataService, type TestDataService } from "../adapters/sqlite/testData";
-import { fenceTestDatabase, fenceTestFiles, testGateway, testSecrets } from "./testSpacePorts";
+import { fenceTestDatabase, fenceTestFiles, testGateway, testSecrets, testSettlementFx } from "./testSpacePorts";
 import { createIdGenerator } from "./idGenerator";
 
 export type AppSpace = "main" | "test";
@@ -109,7 +109,7 @@ export async function createAppGraph(space: AppSpace = "main"): Promise<AppGraph
       store,
       logger,
       gateway,
-      fx: testPaths ? null : createFxRateService({
+      fx: testPaths ? testSettlementFx : createFxRateService({
         store,
         actor,
         logger,

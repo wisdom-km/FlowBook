@@ -1,4 +1,4 @@
-import { isSafeRelativePath, domainError, err, ok, type AiGatewayPort, type SecretStorePort } from "@flowbook/core";
+import { isSafeRelativePath, domainError, err, ok, type AiGatewayPort, type FxRatePort, type SecretStorePort } from "@flowbook/core";
 import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
 import type { FileSystemPort } from "../adapters/storage/fileSystemPort";
 
@@ -53,4 +53,16 @@ export const testGateway: AiGatewayPort = {
   },
   async extractVision() { return err(domainError("vision_rejected", "测试空间只使用内置合成数据。")); },
   async testModelConnection() { return err(domainError("gateway_failed", "测试空间禁用外部模型连接。")); },
+};
+
+
+export const testSettlementFx: FxRatePort = {
+  async getRate(query) {
+    const rateE6 = query.baseCurrency === "USD" ? 7_020_000 :
+      query.baseCurrency === "HKD" ? 900_000 : query.baseCurrency === "CNY" ? 1_000_000 : null;
+    if (!query.requireDateEvidence || query.quoteCurrency !== "CNY" || rateE6 === null) {
+      return err(domainError("gateway_failed", "测试空间仅为双币估算提供合成报价。"));
+    }
+    return ok({ ...query, rateE6, source: "本机合成汇率", isFallback: false });
+  },
 };
