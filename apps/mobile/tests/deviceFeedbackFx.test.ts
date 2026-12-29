@@ -138,3 +138,25 @@ it("uses locally explicit USD and HKD fields when the model substitutes an infer
     currency: "USD", amountMinor: 3000, paymentCurrency: "HKD", settledAmountMinor: undefined,
   });
 });
+
+it.each([
+  "今天我支付的是30美金，但用众安银行港卡支付的是港币，帮我记账",
+  "今天订阅Grok 30美元，众安银行用港币扣款，帮我记录到流水",
+])("resolves colloquial completed payment without model fields: %s", async text => {
+  const {controller} = openEnv(gateway({ title: "Grok" }));
+  boot(controller);
+  addZa(controller);
+  expect(await draftFor(controller, text)).toMatchObject({ currency: "USD", paymentCurrency: "HKD", amountMinor: 3000 });
+});
+
+it.each([
+  "今天订阅Grok 30美元，众安银行用港币未扣款，先别记账",
+  "今天订阅Grok 30美元，众安银行将用港币扣款，帮我记录到流水",
+  "如果订阅Grok 30美元，众安银行用港币扣款多少钱，先别记账",
+])("does not create an editable expense from a pending or hypothetical payment: %s", async text => {
+  const {controller} = openEnv(gateway(fullCard));
+  boot(controller);
+  addZa(controller);
+  const reply = await controller.sendMessage(text);
+  expect(reply).toMatchObject({ cards: [] });
+});

@@ -14,7 +14,7 @@ import { recordChatTurn, type ChatSelection } from "./chatHistory";
 import type { AppControllerDeps } from "./appControllerTypes";
 import { cachedRatesFor, refreshRatesInBackground } from "./assetRead";
 import { calendarQuery, todayOf } from "./controllerSupport";
-import { explicitForeignPayment, foreignPaymentAccount } from "./assistantForeignPayment";
+import { describesUnsettledPayment, explicitForeignPayment, foreignPaymentAccount } from "./assistantForeignPayment";
 import { draftAccounts, draftMatchesStatement, validDraftDate } from "./assistantDraftAccounts";
 import type { InvoiceConfirmInput } from "./invoicePost";
 
@@ -203,7 +203,8 @@ export async function sendAssistantMessage(input: {
     ? [{ title: modelCard?.title ?? "跨币种支出", amountMinor: null, workspaceType: null }]
     : conflict ? [] : originalCards;
   const cards = candidates.flatMap((card) => {
-    if (card.workspaceType && card.workspaceType !== workspace.type) return [];
+    if ((card.workspaceType && card.workspaceType !== workspace.type) ||
+        (card.currency && card.currency !== workspace.baseCurrency && describesUnsettledPayment(input.text))) return [];
     const direction = card.direction ?? (payment ? "expense" : undefined);
     const txDate = card.txDate ?? payment?.txDate;
     const currency = SUPPORTED_CURRENCIES.find(code => code === (card.currency ?? payment?.currency));
@@ -249,7 +250,7 @@ export async function sendAssistantMessage(input: {
     role: "assistant",
     text: conflict && cards.length > 0 ? "模型建议与原文不一致。已按原文生成草稿，请核对原价与账户；请填写实扣或明确采用参考估算。"
       : conflict || cards.length < candidates.length ? "部分内容无法确认方向、日期、账户或币种，请核对后手动记账。"
-      : turned.value.say,
+      : local ? "已按原文生成跨币种草稿，请核对原价、账户及结算金额。" : turned.value.say,
     alert: turned.value.crossWorkspaceAlert?.message ?? null,
     cards,
     degraded: false,
