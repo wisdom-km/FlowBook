@@ -52,8 +52,9 @@ internal object ReminderAlarms {
   }
 
   @Synchronized
-  fun reconcile(context: Context, space: ReminderSpace): String {
+  fun reconcile(context: Context, space: ReminderSpace, expectedId: String? = null): String {
     val rows = ReminderDatabase.read(context, space, ReminderDatabase::alarms) ?: return "unavailable"
+    if (expectedId != null && rows.none { it.id == expectedId && it.state == "planned" }) return "unavailable"
     val registry = tracked(context, space)
     val indexed = rows.associateBy { it.id }
     val edit = registry.edit()

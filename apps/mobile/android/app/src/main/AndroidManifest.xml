@@ -23,7 +23,9 @@
     <meta-data android:name="expo.modules.updates.ENABLE_BSDIFF_PATCH_SUPPORT" android:value="true"/>
     <meta-data android:name="expo.modules.updates.EXPO_UPDATES_CHECK_ON_LAUNCH" android:value="ALWAYS"/>
     <meta-data android:name="expo.modules.updates.EXPO_UPDATES_LAUNCH_WAIT_MS" android:value="0"/>
-    <receiver android:name=".ReminderReceiver" android:exported="false">
+    <provider android:name=".ReminderProvider" android:authorities="${applicationId}.reminders"
+      android:exported="false" android:process=":reminders"/>
+    <receiver android:name=".ReminderReceiver" android:exported="false" android:process=":reminders">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED"/>
         <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>

@@ -9,7 +9,7 @@ import type { AppControllerDeps } from "./appControllerTypes";
 
 export type AlarmStatus = "exact" | "approximate" | "blocked" | "unavailable";
 export interface ReminderAlarmPort {
-  reconcile(): Promise<AlarmStatus>;
+  reconcile(expectedId?: string): Promise<AlarmStatus>;
   exactSettings(): Promise<void>;
   allowNotifications(): Promise<void>;
 }
@@ -42,9 +42,9 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     return { id, title: fields.title, amountMinor: null, workspaceType: workspace.type };
   }
 
-  async function syncReminders(): Promise<AlarmStatus> {
+  async function syncReminders(expectedId?: string): Promise<AlarmStatus> {
     try {
-      return await deps.reminderAlarms?.reconcile() ?? "unavailable";
+      return await deps.reminderAlarms?.reconcile(expectedId) ?? "unavailable";
     } catch {
       failure("schedule_unavailable", "系统通知暂不可用。");
       return "unavailable";
@@ -80,7 +80,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     }
     if (input.draftId) drafts.delete(input.draftId);
     deps.logger.info("reminder_saved", deps.requestId(), "mobile.reminder", { reason_code: input.id ? "edited" : "created" });
-    return { ok: true as const, status: await syncReminders(), id };
+    return { ok: true as const, status: await syncReminders(id), id };
   }
 
   async function cancelReminder(input: Pick<LocalReminder, "id" | "workspaceId" | "revision">) {

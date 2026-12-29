@@ -2,6 +2,7 @@ package io.github.wisdomkm.flowbook
 
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import androidx.core.net.toUri
 import com.facebook.react.bridge.Promise
@@ -13,10 +14,15 @@ class FlowReminderModule(private val context: ReactApplicationContext) : ReactCo
   override fun getName() = NAME
 
   @ReactMethod
-  fun reconcile(scope: String, promise: Promise) {
+  fun reconcile(scope: String, expectedId: String?, promise: Promise) {
     val space = ReminderSpace.parse(scope)
     if (space == null) { promise.resolve("unavailable"); return }
-    try { promise.resolve(ReminderAlarms.reconcile(context, space)) }
+    try {
+      val extras = Bundle().apply { putString("expectedId", expectedId) }
+      val uri = "content://${context.packageName}.reminders".toUri()
+      val result = context.contentResolver.call(uri, "reconcile", space.label, extras)
+      promise.resolve(result?.getString("status") ?: "unavailable")
+    }
     catch (_: Exception) { promise.reject("reminder_schedule", "系统提醒暂不可用。") }
   }
 

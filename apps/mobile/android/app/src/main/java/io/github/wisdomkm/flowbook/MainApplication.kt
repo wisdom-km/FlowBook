@@ -3,6 +3,7 @@ import com.facebook.react.common.assets.ReactFontManager
 
 import android.app.Application
 import android.content.res.Configuration
+import android.os.Build
 
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
@@ -28,8 +29,16 @@ class MainApplication : Application(), ReactApplication {
     )
   }
 
+  private fun isReminderProcess(): Boolean {
+    val process = if (Build.VERSION.SDK_INT >= 28) getProcessName() else {
+      java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000')
+    }
+    return process == "$packageName:reminders"
+  }
+
   override fun onCreate() {
     super.onCreate()
+    if (isReminderProcess()) return
     // @generated begin xml-fonts-init - expo prebuild (DO NOT MODIFY) sync-d0b87df342560b851c80d61d80b225eb049950e6
     ReactFontManager.getInstance().addCustomFont(this, "Inter", R.font.xml_inter)
     // @generated end xml-fonts-init
@@ -44,6 +53,6 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
-    ApplicationLifecycleDispatcher.onConfigurationChanged(this, newConfig)
+    if (!isReminderProcess()) ApplicationLifecycleDispatcher.onConfigurationChanged(this, newConfig)
   }
 }
