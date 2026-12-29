@@ -1,8 +1,8 @@
 import { personalCalendarKinds } from "../tokens/personalCalendarPaint";
-import { groupCalendarItems, type PersonalCalendarKind, type PersonalCalendarSelection } from "../model/personalCalendar";
+import { groupCalendarItems, personalCalendarFilterColumns, personalCalendarFilterGap, type PersonalCalendarKind, type PersonalCalendarSelection } from "../model/personalCalendar";
 import type { ReminderEdit } from "../../composition/reminders";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import type { AppController } from "../../composition/appController";
 import { CalendarGrid } from "../components/CalendarGrid";
@@ -25,6 +25,7 @@ interface LedgerCalendarScreenProps {
 
 export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
   const theme = useAppTheme();
+  const { width, fontScale } = useWindowDimensions();
   const [mode, setMode] = useState<"detail" | "calendar">("calendar");
   const personal = props.controller.currentWorkspace()?.type === "personal";
   const [personalFilter, setPersonalFilter] = useState<PersonalCalendarSelection>("all");
@@ -45,6 +46,8 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
   })), personalFilter).items : model.dayItems;
   const filters = personal ? (["all", "reminder", "subscription", "repayment", "loan", "other"] as const)
     .map(id => ({ id, label: id === "all" ? "全部" : personalCalendarKinds[id].label, selected: personalFilter === id })) : model.filters;
+  const columns = personalCalendarFilterColumns(width - 2 * calendarPadding, fontScale);
+  const filterRows = personal && columns === 3 ? [filters.slice(0, 3), filters.slice(3)] : [filters];
   const reminderDates = new Set(reminders.map(item => item.date));
   const month = `${model.year}年${String(model.month).padStart(2, "0")}月`;
   const selected = model.cells.find((cell) => cell.date === model.selectedDate);
@@ -73,18 +76,23 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
         <LedgerStreamScreen controller={props.controller} reloadKey={props.reloadKey} onOpenEntry={props.onOpenEntry} />
       ) : (
         <ScrollView contentContainerStyle={styles.content}>
-          <View style={styles.filters}>
-            {filters.map((filter) => (
-              <ChoiceChip
-                key={filter.id}
-                label={filter.label}
-                selected={filter.selected}
-                onPress={() => {
-                  if (personal) setPersonalFilter(filter.id as PersonalCalendarSelection);
-                  else props.controller.setCalendarFilter(filter.id);
-                  props.onChange();
-                }}
-              />
+          <View style={styles.filterRows}>
+            {filterRows.map(row => (
+              <View key={row[0]?.id} style={personal ? styles.personalFilters : styles.filters}>
+                {row.map((filter) => (
+                  <ChoiceChip
+                    key={filter.id}
+                    label={filter.label}
+                    selected={filter.selected}
+                    equalWidth={personal}
+                    onPress={() => {
+                      if (personal) setPersonalFilter(filter.id as PersonalCalendarSelection);
+                      else props.controller.setCalendarFilter(filter.id);
+                      props.onChange();
+                    }}
+                  />
+                ))}
+              </View>
             ))}
           </View>
           <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
@@ -156,14 +164,17 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
   );
 }
 
+const calendarPadding = 12;
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { padding: 12 },
+  content: { padding: calendarPadding },
   title: { fontSize: 20, fontWeight: typeRole.emphasis },
   today: { alignItems: "center", borderRadius: radius.pill, height: 32, justifyContent: "center", paddingHorizontal: 10 },
   todaySlot: { height: 32, width: 76 },
   segment: { alignSelf: "center", marginVertical: 8, width: 196 },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  filterRows: { gap: personalCalendarFilterGap },
+  personalFilters: { flexDirection: "row", gap: personalCalendarFilterGap },
   card: { borderRadius: radius.card, borderWidth: 1, marginTop: 12, padding: 8 },
   monthNav: { flexDirection: "row", justifyContent: "space-between" },
   nav: { alignItems: "center", flexDirection: "row", gap: 2, justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },

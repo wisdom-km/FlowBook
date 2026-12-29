@@ -1,5 +1,12 @@
 import { expect, it } from "vitest";
-import { groupCalendarItems } from "../src/ui/model/personalCalendar";
+import { groupCalendarItems, personalCalendarFilterColumns } from "../src/ui/model/personalCalendar";
+
+it("fits six equal filters at typical width and balances constrained rows", () => {
+  expect(personalCalendarFilterColumns(369, 1)).toBe(6);
+  expect(personalCalendarFilterColumns(296, 1)).toBe(6);
+  expect(personalCalendarFilterColumns(256, 1)).toBe(3);
+  expect(personalCalendarFilterColumns(369, 2)).toBe(3);
+});
 it("keeps each actual category on a shared date and filters rows and dots together", () => {
   const items = [
     { title: "Reminder", category: "reminder" }, { title: "Subscription", category: "subscription" },

@@ -6,6 +6,7 @@ interface ChoiceChipProps {
   readonly label: string;
   readonly selected: boolean;
   readonly onPress: () => void;
+  readonly equalWidth?: boolean;
 }
 
 export function ChoiceChip(props: ChoiceChipProps) {
@@ -23,7 +24,8 @@ export function ChoiceChip(props: ChoiceChipProps) {
         borderWidth: 1,
         justifyContent: "center",
         minHeight: MIN_TOUCH_TARGET,
-        paddingHorizontal: 14,
+        paddingHorizontal: props.equalWidth ? 5 : 14,
+        ...(props.equalWidth ? { flex: 1, minWidth: MIN_TOUCH_TARGET } : {}),
       }}
     >
       <Text style={{ color: on ? theme.onPrimary : theme.ink, fontWeight: typeRole.emphasis, textAlign: "center" }}>{props.label}</Text>
