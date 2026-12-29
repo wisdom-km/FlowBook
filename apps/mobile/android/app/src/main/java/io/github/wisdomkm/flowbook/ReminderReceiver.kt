@@ -9,6 +9,9 @@ import java.util.concurrent.Executors
 
 class ReminderReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
+    val action = intent.action
+    if (action != Intent.ACTION_BOOT_COMPLETED && action != AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED &&
+        action != ReminderAlarms.TRIGGER && action != ReminderAlarms.STOP && action != ReminderAlarms.SNOOZE) return
     val pending = goAsync()
     worker.execute {
       try { handle(context.applicationContext, intent) }
