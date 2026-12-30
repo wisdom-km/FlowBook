@@ -65,7 +65,13 @@ export interface ModelProbeSuccess {
 }
 
 export interface AiGatewayPort {
+  proposeAssistantTool?(request: { readonly requestId: string; readonly text: string }): AsyncIterable<AssistantToolFrame>;
   streamChat(request: StreamChatRequest): Promise<Result<StreamChatResult, DomainError>>;
   extractVision(request: VisionExtractRequest): Promise<Result<VisionExtractResult, DomainError>>;
   testModelConnection(request: ModelProbeRequest): Promise<Result<ModelProbeSuccess, DomainError>>;
 }
+
+export type AssistantToolFrame =
+  | { readonly type: "start"; readonly transport: "native" | "json"; readonly name?: string }
+  | { readonly type: "chunk"; readonly index: number; readonly text: string }
+  | { readonly type: "complete" };

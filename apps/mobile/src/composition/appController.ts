@@ -61,7 +61,12 @@ export function createAppController(deps: AppControllerDeps) {
   let bookRevision = 0;
   let pendingSwitchId: string | null = null;
   let hidden = false;
-  const assistantScope = () => JSON.stringify([currentId, bookRevision, chats.revision()]);
+  let privacyRevision = 0;
+  function setPrivacy(value: boolean): void {
+    if (hidden !== value) privacyRevision++;
+    hidden = value;
+  }
+  const assistantScope = () => JSON.stringify([currentId, bookRevision, chats.revision(), privacyRevision]);
   const assistantPilot = bindAssistantPilot(deps, assistantScope, () => hidden);
   const confirmedCards = new Set<string>();
   function workspaces(): readonly Workspace[] {
@@ -99,7 +104,7 @@ export function createAppController(deps: AppControllerDeps) {
     confirmed: confirmedCards,
     forgetCard,
     confirmCard,
-    setPrivacy: (value) => { hidden = value; },
+    setPrivacy,
     replaceThread: (workspaceId, turns) => {
       threads.set(workspaceId, storedTurns(turns, deps.entryId));
     },
@@ -229,7 +234,7 @@ export function createAppController(deps: AppControllerDeps) {
       selected.set(currentId, today);
     },
     privacyHidden(): boolean { return hidden; },
-    setPrivacyHidden(value: boolean): void { hidden = value; },
+    setPrivacyHidden: setPrivacy,
     beginProgrammaticScroll(): void {
       deps.chat.getState().beginProgrammaticScroll();
     },

@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { err, domainError, type AiGatewayPort } from "@flowbook/core";
 import { boot, openEnv, switchTo } from "./phase14ScanFixture";
+import { testGateway } from "../src/composition/testSpacePorts";
 
 const offline: AiGatewayPort = {
   async streamChat() { return err(domainError("gateway_failed", "offline fixture")); },
@@ -41,6 +42,93 @@ it("keeps the tool pilot in the personal book and leaves the legacy route availa
   const disabled = openEnv(offline, { assistantToolPilot: false }).controller;
   boot(disabled);
   await expect(disabled.sendMessage("模拟记账 8 元")).resolves.toMatchObject({ cards: [] });
+});
+
+it.each(["native", "json"] as const)("executes a fragmented %s proposal from the synthetic gateway", async transport => {
+  const { controller } = openEnv({
+    ...offline,
+    async *proposeAssistantTool(request) {
+      expect(request.text).toContain("A1");
+      expect(request.text).not.toContain("微信零钱");
+      yield { type: "start", transport, name: "account.lookup" };
+      const body = transport === "native" ? '{"reference":"A1"}' : '{"name":"account.lookup","arguments":{"reference":"A1"}}';
+      yield { type: "chunk", index: 0, text: body.slice(0, 9) };
+      yield { type: "chunk", index: 1, text: body.slice(9) };
+      yield { type: "complete" };
+    },
+  });
+  boot(controller);
+  await expect(controller.sendMessage("能帮我看看微信零钱这个账户吗")).resolves.toMatchObject({
+    text: "微信零钱 · CNY · 当前个人账本", cards: [],
+  });
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+});
+
+it("routes a non-template simulation through the synthetic adapter to the same confirmation card", async () => {
+  const { controller } = openEnv(testGateway);
+  boot(controller);
+  const reply = await controller.sendMessage("帮我演练一笔 17.50 元的记账");
+  if (!("cards" in reply)) throw new Error("simulation card missing");
+  expect(reply.cards).toHaveLength(1);
+  expect(reply.cards[0]).toMatchObject({ simulation: "pending" });
+  expect(reply.cards[0]?.amountLabel).toContain("17.50");
+  expect(controller.resolveAssistantSimulation(reply.cards[0]!.id, "confirm")).toBe("confirmed");
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+});
+
+it.each(["interrupt", "duplicate", "foreign-reference"] as const)("refuses a %s gateway proposal without writes", async variant => {
+  const { controller } = openEnv({
+    ...offline,
+    async *proposeAssistantTool() {
+      yield { type: "start", transport: "native", name: "account.lookup" };
+      yield { type: "chunk", index: 0, text: variant === "foreign-reference" ? '{"reference":"A99"}' : '{"reference":"A1"}' };
+      if (variant === "interrupt") return;
+      if (variant === "duplicate") yield { type: "chunk", index: 0, text: '{"reference":"A1"}' };
+      yield { type: "complete" };
+    },
+  });
+  boot(controller);
+  const reply = await controller.sendMessage("能帮我看看微信零钱这个账户吗");
+  expect(reply).toMatchObject({ cards: [] });
+  expect("text" in reply && reply.text).not.toContain("· CNY");
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+});
+
+it("refuses to call a tool gateway when privacy mode is on", async () => {
+  let requests = 0;
+  const { controller } = openEnv({
+    ...offline,
+    async *proposeAssistantTool() { requests++; },
+  });
+  boot(controller);
+  controller.setPrivacyHidden(true);
+  await expect(controller.sendMessage("能帮我看看微信零钱这个账户吗")).resolves.toMatchObject({ text: "隐私模式已开启，请到账户页面查看。" });
+  expect(requests).toBe(0);
+});
+
+it("drops a proposal returned after a switch away and back to the original book", async () => {
+  let arrived!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>(resolve => { arrived = resolve; });
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const { controller } = openEnv({
+    ...offline,
+    async *proposeAssistantTool() {
+      arrived();
+      await held;
+      yield { type: "start", transport: "native", name: "account.lookup" };
+      yield { type: "chunk", index: 0, text: '{"reference":"A1"}' };
+      yield { type: "complete" };
+    },
+  });
+  const { personalId, companyId } = boot(controller);
+  const pending = controller.sendMessage("能帮我看看微信零钱这个账户吗");
+  await started;
+  switchTo(controller, companyId);
+  switchTo(controller, personalId);
+  release();
+  await expect(pending).resolves.toMatchObject({ text: "当前状态已变化，请重新发起操作。", cards: [] });
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
 });
 
 it.each([

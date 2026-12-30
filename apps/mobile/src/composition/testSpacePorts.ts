@@ -47,6 +47,18 @@ export const testSecrets: SecretStorePort = {
   async deleteSecret() { throw new Error("TestSpaceOffline"); },
 };
 export const testGateway: AiGatewayPort = {
+  async *proposeAssistantTool(request) {
+    const amount = /^模拟记账金额最小单位 ([1-9]\d*)。/.exec(request.text)?.[1];
+    if (!amount && !request.text.includes("A1")) return;
+    const transport = request.text.includes("看看") ? "native" : "json";
+    const name = amount ? "ledger.simulate" : "account.lookup";
+    const args = amount ? `{"amountMinor":${amount}}` : '{"reference":"A1"}';
+    yield { type: "start", transport, name };
+    const payload = transport === "native" ? args : `{"name":"${name}","arguments":${args}}`;
+    yield { type: "chunk", index: 0, text: payload.slice(0, 9) };
+    yield { type: "chunk", index: 1, text: payload.slice(9) };
+    yield { type: "complete" };
+  },
   async streamChat(request) {
     return ok({ text: "这是本地测试回复。请从测试数据管理生成合成账单。", finishReason: "stop", truncated: false,
       model: "local_test_stub", gear: request.gear, outChars: 27, inChars: 0, reasoningChars: 0, durationMs: 0, httpStatus: 200 });

@@ -102,7 +102,7 @@ export async function sendAssistantMessage(input: {
   readonly text: string;
   readonly selection: ChatSelection;
   readonly reminder?: (workspace: Workspace, text: string) => Promise<{ card?: StoredCard | null; text?: string } | undefined>;
-  readonly tool?: () => { readonly text: string; readonly card?: StoredCard } | null;
+  readonly tool?: () => Promise<{ readonly text: string; readonly card?: StoredCard } | null>;
   readonly scopeValid?: () => boolean;
   readonly onDelta?: (delta: StreamDelta) => void;
 }): Promise<ChatMessageModel | ScreenFailure> {
@@ -141,7 +141,7 @@ export async function sendAssistantMessage(input: {
       cards: reminder ? [reminder] : [], alert: null, degraded: false, thinking: null, thoughtSeconds: 0,
     });
   }
-  const tool = input.tool?.();
+  const tool = await input.tool?.();
   if (tool) {
     return show({ id: deps.entryId(), role: "assistant", text: tool.text, cards: tool.card ? [tool.card] : [],
       alert: null, degraded: false, thinking: null, thoughtSeconds: 0 });

@@ -1,4 +1,5 @@
-import { createAssistantToolExecution, type Workspace } from "@flowbook/core";
+import { createAssistantToolExecution, type AssistantToolCall, type Workspace } from "@flowbook/core";
+import { readToolStream } from "../adapters/ai/assistantToolStream";
 import type { AppControllerDeps } from "./appControllerTypes";
 import type { StoredCard } from "./chatThread";
 
@@ -12,49 +13,89 @@ interface ScopedSimulation {
 export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string, hidden: () => boolean) {
   const cards = new Map<string, ScopedSimulation>();
 
-  function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string) {
+  async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string) {
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
     const command = text.normalize("NFKC").trim();
     const simulation = /^模拟记账\s*([0-9]+)(?:\.([0-9]{1,2}))?\s*元$/.exec(command);
-    const account = /^查询账户\s+([^\r\n]{1,80})$/.exec(command)?.[1]?.trim();
-    if (!simulation && !account) return null;
+    const exactAccount = /^查询账户\s+([^\r\n]{1,80})$/.exec(command)?.[1]?.trim();
+    const gateway = deps.gateway;
+    const routed = !simulation && !exactAccount && gateway?.proposeAssistantTool && /(?:账户|演练|模拟记账)/.test(command);
+    if (!simulation && !exactAccount && !routed) return null;
+
     const requestId = deps.requestId();
-    function done(route: "account" | "simulation", reason: string, started: number) {
+    const route = simulation || /(?:演练|模拟记账)/.test(command) ? "simulation" : "account";
+    const amounts = route === "simulation"
+      ? [...command.matchAll(/(?:^|[^\d.-])([0-9]+)(?:\.([0-9]{1,2}))?\s*元/g)] : [];
+    const amount = amounts.length === 1 ? Number(amounts[0]![1] + (amounts[0]![2] ?? "").padEnd(2, "0")) : null;
+    const started = Date.now();
+    function done(reason: string) {
       deps.logger.info("assistant_tool_pilot", requestId, "mobile.assistant", {
         route, reason_code: reason, duration_ms: Date.now() - started,
       });
     }
-    const started = Date.now();
-    if (scope() !== initialScope || !deps.actor.authorizedWorkspaceIds.includes(workspace.id)) {
-      done(account ? "account" : "simulation", "scope", started);
+    const active = () => scope() === initialScope && deps.actor.authorizedWorkspaceIds.includes(workspace.id);
+    if (!active()) {
+      done("scope");
       return { text: "账本或会话已切换，请重新发起操作。" };
     }
+    if ((routed || exactAccount) && hidden()) {
+      done("hidden");
+      return { text: "隐私模式已开启，请到账户页面查看。" };
+    }
+    if (route === "simulation" && (amount === null || !Number.isSafeInteger(amount) || amount <= 0)) {
+      done("invalid");
+      return { text: "请提供唯一且有效的模拟金额。" };
+    }
+
+    const list = () => {
+      const result = deps.store.listAccounts(deps.actor, workspace.id);
+      return result.ok ? result.value.filter(item => item.archivedAt === null) : [];
+    };
+    const accounts = route === "account"
+      ? list().filter(item => exactAccount ? item.name === exactAccount : command.includes(item.name))
+      : [];
+    if (route === "account" && accounts.length !== 1) {
+      done("account");
+      return { text: "当前账本没有唯一匹配的账户，请核对账户名称。" };
+    }
+    const references = new Map(accounts.map((item, index) => [`A${index + 1}`, item.id]));
     const context = {
       workspaceId: workspace.id, sessionId: initialScope, revision: 0, personal: true, sentAt,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     };
-    const runner = createAssistantToolExecution(context, () => scope() === initialScope ? context : { ...context, personal: false }, () => {
-      const result = deps.store.listAccounts(deps.actor, workspace.id);
-      if (!result.ok) return null;
-      const matches = result.value.filter(item => item.archivedAt === null && item.name === account);
-      return matches.length === 1 ? matches[0]! : null;
-    });
-    const id = deps.entryId();
-    if (account) {
-      if (hidden()) {
-        done("account", "hidden", started);
-        return { text: "隐私模式下请到账户页面查看。" };
+    const runner = createAssistantToolExecution(context, () => active() ? context : { ...context, personal: false },
+      (_, reference) => list().find(item => item.id === references.get(reference)) ?? null);
+    let call: AssistantToolCall | null;
+    if (simulation) {
+      call = amount === null ? null : { name: "ledger.simulate", arguments: { amountMinor: amount } };
+    } else if (exactAccount) {
+      call = { name: "account.lookup", arguments: { reference: "A1" } };
+    } else {
+      const safeText = accounts[0] ? command.split(accounts[0].name).join("A1").replace(/\d{4,}/g, "…")
+        : `模拟记账金额最小单位 ${amount}。${command.includes("演练") ? "演练" : "模拟"}`;
+      try {
+        call = gateway?.proposeAssistantTool
+          ? await readToolStream(gateway.proposeAssistantTool({ requestId, text: safeText })) : null;
+      } catch {
+        call = null;
       }
-      const receipt = runner.execute(id, { name: "account.lookup", arguments: { reference: "A1" } });
-      done("account", receipt.status, started);
-      return { text: receipt.status === "read" ? `${receipt.account.name} · ${receipt.account.currency} · 当前个人账本`
-        : "当前账本没有唯一匹配的账户，请核对账户名称。" };
+      if (!active() || hidden()) {
+        done("scope");
+        return { text: "当前状态已变化，请重新发起操作。" };
+      }
     }
-    if (!simulation) return null;
-    const amountMinor = Number(simulation[1] + (simulation[2] ?? "").padEnd(2, "0"));
-    const receipt = runner.execute(id, { name: "ledger.simulate", arguments: { amountMinor } });
-    done("simulation", receipt.status, started);
-    if (receipt.status !== "preview") return { text: "请输入有效的模拟金额。" };
+    if (!call || (route === "account") !== (call.name === "account.lookup") ||
+        (call.name === "ledger.simulate" && call.arguments.amountMinor !== amount)) {
+      done("invalid");
+      return { text: "这次没有得到有效的工具提案，请核对操作后重试。" };
+    }
+    const id = deps.entryId();
+    const receipt = runner.execute(id, call);
+    done(receipt.status === "refused" ? receipt.reason : receipt.status);
+    if (receipt.status === "read") {
+      return { text: `${receipt.account.name} · ${receipt.account.currency} · 当前个人账本` };
+    }
+    if (receipt.status !== "preview") return { text: "请核对账户或模拟金额。" };
     const state: Simulation = { status: "pending" };
     cards.set(id, { scope: initialScope, requestId, state });
     return { text: "这是模拟操作，确认后会显示演练结果。", card: {
