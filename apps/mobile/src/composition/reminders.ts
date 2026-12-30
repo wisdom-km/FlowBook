@@ -106,7 +106,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     if (!original) return false;
     if (target.targetKind === "reference") return true;
     const { targetTitle, targetDate, targetTime, targetSource } = target;
-    if (!targetTitle || !targetTitle.includes(original.title) || !targetSource.includes(targetTitle)) return false;
+    if (targetTitle !== original.title || !targetSource.includes(targetTitle)) return false;
     const date = targetSource.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g) ?? [];
     if (date.length > 1 || (targetDate && (targetDate !== original.date || date.length !== 1))) return false;
     if (date[0] && parseReminderRequest(`提醒我${date[0]} 核对日期`, new Date(sentAt), true)?.date !== original.date) return false;

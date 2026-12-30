@@ -151,10 +151,14 @@ it.each(["new", "switch", "privacy", "manual"] as const)("fences a delayed remin
 });
 
 it.each([
-  ["明早九点的体检不用通知我了，帮我撤掉", "reminder.cancel", "体检", {}],
-  ["把开会那条挪到下午三点", "reminder.reschedule", "开会", { time: "15:00", source: "下午三点" }],
-  ["后天也照样提醒我开会", "reminder.copy", "开会", { date: "2026-12-28", source: "后天" }],
-])("rejects the wrong explicit reminder subject without substituting the recent one: %s", async (text, name, title, fields) => {
+  ["明早九点的体检不用通知我了，帮我撤掉", "reminder.cancel", "体检", {}, "核对款项"],
+  ["把开会那条挪到下午三点", "reminder.reschedule", "开会", { time: "15:00", source: "下午三点" }, "核对款项"],
+  ["后天也照样提醒我开会", "reminder.copy", "开会", { date: "2026-12-28", source: "后天" }, "核对款项"],
+  ["取消信用卡还款", "reminder.cancel", "信用卡还款", {}, "还款"],
+  ["房贷还款挪到下午三点", "reminder.reschedule", "房贷还款", { time: "15:00", source: "下午三点" }, "还款"],
+  ["信用卡还款后天也提醒", "reminder.copy", "信用卡还款", { date: "2026-12-28", source: "后天" }, "还款"],
+  ["未核对款项挪到下午三点", "reminder.reschedule", "未核对款项", { time: "15:00", source: "下午三点" }, "核对款项"],
+])("rejects the wrong explicit reminder subject without substituting the recent one: %s", async (text, name, title, fields, originalTitle) => {
   const { controller } = openEnv({
     async streamChat() { return err(domainError("gateway_failed", "unused")); },
     async extractVision() { return err(domainError("gateway_failed", "unused")); },
@@ -168,7 +172,7 @@ it.each([
     },
   });
   boot(controller);
-  await controller.sendMessage("提醒我明天9点核对款项");
+  await controller.sendMessage(`提醒我明天9点${originalTitle}`);
   const reminder = controller.localReminders("2026-12")[0]!;
   await expect(controller.sendMessage(text)).resolves.toMatchObject({ text: "没有匹配到单一提醒。请核对事项、日期和时间。", cards: [] });
   expect(controller.localReminders("2026-12")).toEqual([reminder]);
@@ -226,7 +230,7 @@ it.each([
 
 it.each([
   ["后天同一时间再叫我一回，原来的留着", "reference", "同一时间", undefined],
-  ["核对款项这事后天也提醒一次", "explicit", "核对款项这事", "核对款项这事"],
+  ["核对款项这事后天也提醒一次", "explicit", "核对款项这事", "核对款项"],
 ])("validates destination date separately from the reminder target: %s", async (text, targetKind, targetSource, targetTitle) => {
   const { controller } = openEnv({
     async streamChat() { return err(domainError("gateway_failed", "unused")); },
