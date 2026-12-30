@@ -114,6 +114,41 @@ it.each([
   expect(controller.localReminders("2026-12")).toEqual([{ ...first, time, revision: 2 }]);
 });
 
+it.each([
+  ["native", "明天早上九点", "09:00", "2026-12-27", true],
+  ["json", "明天早上九点", "09:00", "2026-12-27", true],
+  ["native", "明天早上九点", "10:00", "2026-12-27", false],
+  ["json", "明天早上九点", "09:00", "2026-12-28", false],
+  ["json", "上午十点", "09:00", undefined, false],
+] as const)("validates original reference evidence through %s: %s %s %s", async (transport, targetSource, targetTime, targetDate, valid) => {
+  const { controller } = openEnv({
+    async streamChat() { return err(domainError("gateway_failed", "unused")); },
+    async extractVision() { return err(domainError("gateway_failed", "unused")); },
+    async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
+    async *proposeAssistantTool() {
+      const name = "reminder.reschedule";
+      const args = { reference: "R1", time: "10:00", source: "上午十点", targetKind: "reference", targetSource, targetTime, targetDate };
+      if (transport === "native") yield { type: "start", transport, name };
+      else yield { type: "start", transport };
+      yield { type: "chunk", index: 0, text: JSON.stringify(transport === "native" ? args : { name, arguments: args }) };
+      yield { type: "complete" };
+    },
+  });
+  boot(controller);
+  await controller.sendMessage("提醒我明天9点核对款项");
+  const original = controller.localReminders("2026-12")[0]!;
+  const reply = await controller.sendMessage("明天早上九点太早啦，换成上午十点");
+  if (!("cards" in reply)) throw new Error("missing reply");
+  expect(controller.localReminders("2026-12")).toEqual([original]);
+  if (!valid) {
+    expect(reply).toMatchObject({ cards: [], text: "没有匹配到单一提醒。请核对事项、日期和时间。" });
+    return;
+  }
+  expect(reply.cards[0]).toMatchObject({ toolKind: "reminder", simulation: "pending" });
+  await expect(controller.resolveAssistantReminder(reply.cards[0]!.id, "confirm")).resolves.toBe("confirmed");
+  expect(controller.localReminders("2026-12")).toEqual([{ ...original, time: "10:00", revision: 2 }]);
+});
+
 it.each(["new", "switch", "privacy", "manual"] as const)("fences a delayed reminder proposal after %s changes", async change => {
   let release!: () => void;
   let arrived!: () => void;

@@ -74,18 +74,18 @@ function reminderTarget(args: WireObject, base: number): ReminderProposalTarget 
   const targetKind = stringToken(args.get("targetKind"));
   const targetSource = stringToken(args.get("targetSource"));
   if (typeof targetSource !== "string" || !targetSource.trim() || targetSource.length > 2000) return null;
-  if (targetKind === "reference") return args.size === base + 2 ? { targetKind, targetSource } : null;
-  if (targetKind !== "explicit") return null;
+  if (targetKind !== "reference" && targetKind !== "explicit") return null;
   const targetTitle = stringToken(args.get("targetTitle"));
   const targetDate = stringToken(args.get("targetDate"));
   const targetTime = stringToken(args.get("targetTime"));
   const hasDate = args.has("targetDate");
   const hasTime = args.has("targetTime");
-  if (args.size !== base + 3 + Number(hasDate) + Number(hasTime) ||
-      typeof targetTitle !== "string" || !targetTitle.trim() || targetTitle.length > 120 ||
+  const hasTitle = targetKind === "explicit";
+  if (args.size !== base + 2 + Number(hasTitle) + Number(hasDate) + Number(hasTime) ||
+      (hasTitle ? typeof targetTitle !== "string" || !targetTitle.trim() || targetTitle.length > 120 : args.has("targetTitle")) ||
       (hasDate && (typeof targetDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate))) ||
       (hasTime && (typeof targetTime !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(targetTime)))) return null;
-  return { targetKind, targetSource, targetTitle,
+  return { targetKind, targetSource, ...(typeof targetTitle === "string" ? { targetTitle } : {}),
     ...(typeof targetDate === "string" ? { targetDate } : {}), ...(typeof targetTime === "string" ? { targetTime } : {}) };
 }
 

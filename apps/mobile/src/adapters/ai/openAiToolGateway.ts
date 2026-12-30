@@ -4,7 +4,9 @@ type ToolRequest = Parameters<NonNullable<AiGatewayPort["proposeAssistantTool"]>
 export type AssistantGatewayMode = "native" | "json";
 const reminderTargetProperties = {
   targetKind: { type: "string", enum: ["reference", "explicit"] }, targetSource: { type: "string" },
-  targetTitle: { type: "string" }, targetDate: { type: "string" }, targetTime: { type: "string" },
+  targetTitle: { type: "string", description: "仅 explicit 提供，逐字引用完整事项名。" },
+  targetDate: { type: "string", description: "两类均可提供，YYYY-MM-DD，须由 targetSource 支持的原日期。" },
+  targetTime: { type: "string", description: "两类均可提供，HH:mm，须由 targetSource 支持的原时刻。" },
 };
 const reminderTargetRequired = ["targetKind", "targetSource"];
 const tools = [
@@ -35,11 +37,13 @@ const instruction = [
   "用户明确更正一笔演练金额时，args.source 只引用最终金额片段，并在 args.superseded 逐字引用前一个被更正的金额片段。两笔独立金额不得当作更正。",
   '无需工具时只输出 {"kind":"answer"}、{"kind":"none"} 或 {"kind":"clarify","reason":"amount|account|intent"}，reason 取一个值。不加额外字段或 Markdown 围栏。',
   '结构化通道工具提案格式为 {"name":"account.lookup","arguments":{"reference":"A1","source":"逐字引用"}} 或 {"name":"ledger.simulate","arguments":{"amountMinor":100,"source":"逐字引用"}}。',
-  '修改近期提醒的时刻只可使用 recentReminderReference。JSON 名称 reminder.reschedule，arguments 包含 reference、24 小时制 time 及逐字时间来源 source。无法判定对象、撤回或时间冲突时澄清。',
-  '取消或撤销单条提醒的 JSON 名称为 reminder.cancel 或 reminder.undo，arguments 包含 reference 和完整逐字指令 source。只可引用 recentReminderReference。',
-  '用户要求同一事项另一日也提醒时，JSON 名称 reminder.copy，arguments 为 {"reference":"R1","date":"YYYY-MM-DD","source":"逐字日期来源"}。reference 的值取 recentReminderReference。使用 sentAt 和 timeZone 理解相对日期。',
+  '提醒提案的 reference 只取 recentReminderReference，使用 sentAt 和 timeZone 理解相对日期。以下 JSON 示例均需用实际原话替换引用片段。',
+  '改期 JSON 示例 {"name":"reminder.reschedule","arguments":{"reference":"R1","time":"10:00","source":"上午十点","targetKind":"reference","targetSource":"早上九点","targetTime":"09:00"}}。',
+  '取消 JSON 示例 {"name":"reminder.cancel","arguments":{"reference":"R1","source":"取消刚才那条","targetKind":"reference","targetSource":"刚才那条"}}。',
+  '撤销最近一次取消 JSON 示例 {"name":"reminder.undo","arguments":{"reference":"R1","source":"恢复刚取消的提醒"}}，不加 target 字段。',
+  '复制 JSON 示例 {"name":"reminder.copy","arguments":{"reference":"R1","date":"YYYY-MM-DD","source":"后天","targetKind":"explicit","targetSource":"核对款项这事","targetTitle":"核对款项"}}。',
   "复制的 source 是原话中包含目标日期的片段，可以是完整分句。targetSource 独立标注原事项，targetTitle 逐字抄写完整事项名，去掉非名称的语法成分，保留名称内的修饰语，不可为匹配近期事项而缩短名称。",
-  '改期、取消、复制还需 targetKind 和逐字 targetSource。用户给出事项或事件名时 targetKind 必须为 explicit，targetTitle 为逐字事项名，不能用近期指代替代明确事项。只在目标片段明确包含原日期或原时间时补充 targetDate 或 targetTime。纯指代、无事项名时才使用 reference。原时刻与目标时刻分开，撤回则输出 none。',
+  '改期、取消、复制还需 targetKind 和逐字 targetSource。用户给出事项或事件名时 targetKind 必须为 explicit 并提供 targetTitle，不能用近期指代替代明确事项。无事项名时才使用 reference，省略 targetTitle。两类均可补充原日期 targetDate 和原时刻 targetTime，targetSource 必须包含对应原话，且不包含新的日期或时刻。撤回则输出 none。',
 ].join("\n");
 
 interface ProviderResponse {

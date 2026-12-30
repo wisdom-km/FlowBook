@@ -104,14 +104,15 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     if (!storage || recent?.scope !== scope || !authorize(workspace.id) || !text.includes(target.targetSource)) return false;
     const original = findReminder(storage, workspace.id, recent.id);
     if (!original) return false;
-    if (target.targetKind === "reference") return true;
     const { targetTitle, targetDate, targetTime, targetSource } = target;
-    if (targetTitle !== original.title || !targetSource.includes(targetTitle)) return false;
+    const explicit = target.targetKind === "explicit";
+    if (explicit && (targetTitle !== original.title || !targetSource.includes(targetTitle))) return false;
     const date = targetSource.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g) ?? [];
     if (date.length > 1 || (targetDate && (targetDate !== original.date || date.length !== 1))) return false;
-    if (date[0] && parseReminderRequest(`提醒我${date[0]} 核对日期`, new Date(sentAt), true)?.date !== original.date) return false;
+    if ((explicit || targetDate) && date[0] && parseReminderRequest(`提醒我${date[0]} 核对日期`, new Date(sentAt), true)?.date !== original.date) return false;
     if (targetTime && targetTime !== original.time) return false;
-    if (!matchesClaimedReminderTime(targetSource, original.date, original.time, new Date(sentAt), !!targetTime)) return false;
+    if ((explicit || targetTime) && !matchesClaimedReminderTime(targetSource, original.date, original.time, new Date(sentAt), !!targetTime)) return false;
+    if (!explicit) return true;
     return countReminderTargets(storage, workspace.id, targetSource, date.length ? original.date : undefined, targetTime) === 1;
   }
 
