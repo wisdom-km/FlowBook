@@ -223,3 +223,34 @@ it.each([
   await expect(controller.sendMessage(text)).resolves.toMatchObject({ cards: [] });
   expect(controller.localReminders("2026-12").map(({date,time}) => ({date,time}))).toEqual(expected);
 });
+
+it.each([
+  ["后天同一时间再叫我一回，原来的留着", "reference", "同一时间", undefined],
+  ["核对款项这事后天也提醒一次", "explicit", "核对款项这事", "核对款项这事"],
+])("validates destination date separately from the reminder target: %s", async (text, targetKind, targetSource, targetTitle) => {
+  const { controller } = openEnv({
+    async streamChat() { return err(domainError("gateway_failed", "unused")); },
+    async extractVision() { return err(domainError("gateway_failed", "unused")); },
+    async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
+    async *proposeAssistantTool() {
+      yield { type: "start", transport: "json" };
+      yield { type: "chunk", index: 0, text: JSON.stringify({
+        name: "reminder.copy", arguments: { reference: "R1", source: text, date: "2026-12-28", targetKind, targetSource, targetTitle },
+      }) };
+      yield { type: "complete" };
+    },
+  });
+  boot(controller);
+  await controller.sendMessage("提醒我明天9点核对款项");
+  const reply = await controller.sendMessage(text);
+  if (!("cards" in reply)) throw new Error("missing reply");
+  if (targetKind === "reference") {
+    expect(controller.localReminders("2026-12")).toHaveLength(1);
+    expect(reply.cards[0]).toMatchObject({ simulation: "pending", toolKind: "reminder" });
+    await expect(controller.resolveAssistantReminder(reply.cards[0]!.id, "confirm")).resolves.toBe("confirmed");
+  } else expect(reply.cards).toEqual([]);
+  expect(controller.localReminders("2026-12")).toMatchObject([
+    { title: "核对款项", date: "2026-12-27", time: "09:00" },
+    { title: "核对款项", date: "2026-12-28", time: "09:00" },
+  ]);
+});

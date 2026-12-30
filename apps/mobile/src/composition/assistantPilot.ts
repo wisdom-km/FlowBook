@@ -97,15 +97,18 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             done("reminder_target");
             return { text: "没有匹配到单一提醒。请核对事项、日期和时间。" };
           }
-          done("reminder_proposal");
           if (decision.action === "undo") {
+            done("reminder_proposal");
             return { text: await reminder.undoCancellation(workspace, initialScope, text, decision.source) };
           }
           const title = decision.action === "cancel" ? "取消提醒" : decision.action === "copy" ? "复制提醒" : "改期提醒";
           let prepared;
           if (decision.action === "cancel") {
             const original = reminder.cancellationTarget(workspace, initialScope, text, decision.source, sentAt, decision.targetKind);
-            if (!original) return { text: "没有匹配到单一提醒。请核对事项、日期和时间。" };
+            if (!original) {
+              done("reminder_target");
+              return { text: "没有匹配到单一提醒。请核对事项、日期和时间。" };
+            }
             prepared = { ok: true as const, detail: `${original.date} ${original.time} · ${original.title}`,
               apply: () => reminder.cancelRecent(initialScope, original) };
           } else {
@@ -113,7 +116,11 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
               ? reminder.prepareReschedule(workspace, initialScope, text, decision.time, decision.source, sentAt)
               : reminder.prepareCopy(workspace, initialScope, text, decision.date, decision.source, sentAt);
           }
-          if (!prepared.ok) return { text: prepared.text };
+          if (!prepared.ok) {
+            done("reminder_evidence");
+            return { text: prepared.text };
+          }
+          done("reminder_proposal");
           if (decision.action !== "cancel" && decision.targetKind === "explicit") return { text: (await prepared.apply()).text };
           const apply = prepared.apply;
           const id = deps.entryId();

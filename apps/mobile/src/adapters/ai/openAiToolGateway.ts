@@ -38,6 +38,7 @@ const instruction = [
   '修改近期提醒的时刻只可使用 recentReminderReference。JSON 名称 reminder.reschedule，arguments 包含 reference、24 小时制 time 及逐字时间来源 source。无法判定对象、撤回或时间冲突时澄清。',
   '取消或撤销单条提醒的 JSON 名称为 reminder.cancel 或 reminder.undo，arguments 包含 reference 和完整逐字指令 source。只可引用 recentReminderReference。',
   '用户要求同一事项另一日也提醒时，JSON 名称 reminder.copy，arguments 为 {"reference":"R1","date":"YYYY-MM-DD","source":"逐字日期来源"}。reference 的值取 recentReminderReference。使用 sentAt 和 timeZone 理解相对日期。',
+  "复制的 source 是原话中包含目标日期的片段，可以是完整分句。targetSource 独立标注原事项，targetTitle 只抄写原事项名称。",
   '改期、取消、复制还需 targetKind 和逐字 targetSource。用户给出事项或事件名时 targetKind 必须为 explicit，targetTitle 为逐字事项名，不能用近期指代替代明确事项。只在目标片段明确包含原日期或原时间时补充 targetDate 或 targetTime。纯指代、无事项名时才使用 reference。原时刻与目标时刻分开，撤回则输出 none。',
 ].join("\n");
 

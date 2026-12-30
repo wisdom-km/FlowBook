@@ -106,13 +106,13 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     if (!original) return false;
     if (target.targetKind === "reference") return true;
     const { targetTitle, targetDate, targetTime, targetSource } = target;
-    if (!targetTitle || targetTitle !== original.title || !targetSource.includes(targetTitle)) return false;
+    if (!targetTitle || !targetTitle.includes(original.title) || !targetSource.includes(targetTitle)) return false;
     const date = targetSource.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g) ?? [];
     if (date.length > 1 || (targetDate && (targetDate !== original.date || date.length !== 1))) return false;
     if (date[0] && parseReminderRequest(`提醒我${date[0]} 核对日期`, new Date(sentAt), true)?.date !== original.date) return false;
     if (targetTime && targetTime !== original.time) return false;
     if (!matchesClaimedReminderTime(targetSource, original.date, original.time, new Date(sentAt), !!targetTime)) return false;
-    return countReminderTargets(storage, workspace.id, original.title, date.length ? original.date : undefined, targetTime) === 1;
+    return countReminderTargets(storage, workspace.id, targetSource, date.length ? original.date : undefined, targetTime) === 1;
   }
 
   function prepareReschedule(workspace: Workspace, scope: string, text: string, time: string, source: string, sentAt: string) {
@@ -141,10 +141,11 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     const storage = db();
     if (!storage || recent?.scope !== scope || !authorize(workspace.id) || !text.includes(source)) return { ok: false as const, text: "请明确要再次提醒的事项。" };
     const original = findReminder(storage, workspace.id, recent.id);
-    const marker = "核对日期";
-    const matches = text.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g);
-    const evidence = parseReminderRequest(`提醒我${source} ${marker}`, new Date(sentAt), true);
-    if (!original || matches?.length !== 1 || evidence?.title !== marker || evidence.date !== date || original.date === date ||
+    const dateTokens = (value: string) => value.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g);
+    const tokens = dateTokens(source);
+    const all = dateTokens(text);
+    const evidence = tokens?.length === 1 ? parseReminderRequest("提醒我" + tokens[0] + " 核对日期", new Date(sentAt), true) : null;
+    if (!original || all?.length !== 1 || evidence?.date !== date || original.date === date ||
         !matchesClaimedReminderTime(text, original.date, original.time, new Date(sentAt))) {
       return { ok: false as const, text: "请明确另一个提醒日期。" };
     }

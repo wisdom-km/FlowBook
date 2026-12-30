@@ -29,10 +29,10 @@ export function findReminder(db: SqlExecutor, workspaceId: string, id: string) {
   const row = db.getFirstSync("SELECT * FROM local_reminders WHERE workspace_id=? AND id=?", workspaceId, id);
   return row ? model(row) : null;
 }
-export function countReminderTargets(db: SqlExecutor, workspaceId: string, title: string, date?: string, time?: string): number {
+export function countReminderTargets(db: SqlExecutor, workspaceId: string, source: string, date?: string, time?: string): number {
   const row = db.getFirstSync(`SELECT COUNT(*) AS count FROM local_reminders
-    WHERE workspace_id=? AND title=? AND (? IS NULL OR local_date=?) AND (? IS NULL OR local_time=?)`,
-    workspaceId, title, date ?? null, date ?? null, time ?? null, time ?? null);
+    WHERE workspace_id=? AND instr(?,title)>0 AND (? IS NULL OR local_date=?) AND (? IS NULL OR local_time=?)`,
+    workspaceId, source, date ?? null, date ?? null, time ?? null, time ?? null);
   return integer(rowObject(row), "count");
 }
 export function saveLocalReminder(db: SqlExecutor, workspaceId: string, id: string,
