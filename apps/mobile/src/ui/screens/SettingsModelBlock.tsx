@@ -22,12 +22,14 @@ const GEARS: readonly { id: ThinkGear; label: string }[] = [
   { id: "mid", label: "中档" },
   { id: "high", label: "高档" },
 ];
+const TOOL_MODES = [{ id: "off", label: "关闭" }, { id: "native", label: "原生工具" }, { id: "json", label: "结构化 JSON" }] as const;
 
 export function SettingsModelBlock(props: SettingsModelBlockProps) {
   const theme = useAppTheme();
   const [chatUrl, setChatUrl] = useState("");
   const [chatModel, setChatModel] = useState("");
   const [chatKey, setChatKey] = useState("");
+  const [assistantToolMode, setAssistantToolMode] = useState<"off" | "native" | "json">("off");
   const [visionUrl, setVisionUrl] = useState("");
   const [visionModel, setVisionModel] = useState("");
   const [visionKey, setVisionKey] = useState("");
@@ -51,6 +53,7 @@ export function SettingsModelBlock(props: SettingsModelBlockProps) {
       if (ai.ok) {
         setChatUrl(ai.chatBaseUrl);
         setChatModel(ai.chatModel);
+        setAssistantToolMode(ai.assistantToolMode ?? "off");
         setVisionUrl(ai.visionBaseUrl);
         setVisionModel(ai.visionModel);
         setChatOn(ai.chatConfigured);
@@ -68,7 +71,7 @@ export function SettingsModelBlock(props: SettingsModelBlockProps) {
       live = false;
     };
   }, [props.controller]);
-  const draft = { chatBaseUrl: chatUrl, chatModel, chatApiKey: chatKey, visionBaseUrl: visionUrl, visionModel, visionApiKey: visionKey };
+  const draft = { chatBaseUrl: chatUrl, chatModel, chatApiKey: chatKey, assistantToolMode, visionBaseUrl: visionUrl, visionModel, visionApiKey: visionKey };
   const probe = (role: "chat" | "vision") => {
     const setBusy = role === "chat" ? setChatBusy : setVisionBusy;
     const setLine = role === "chat" ? setChatProbe : setVisionProbe;
@@ -111,6 +114,9 @@ export function SettingsModelBlock(props: SettingsModelBlockProps) {
           <View style={panel}>
             <FlowTextField label="接入地址" value={chatUrl} onChangeText={setChatUrl} multiline placeholder="https://" />
             <FlowTextField label="模型 ID" value={chatModel} onChangeText={setChatModel} placeholder="模型名" />
+            <Text style={{ color: theme.ink }}>个人助手工具通道</Text>
+            <SegmentedControl options={TOOL_MODES} value={assistantToolMode} onChange={setAssistantToolMode} itemMinHeight={MIN_TOUCH_TARGET} />
+            {assistantToolMode !== "off" && <Text style={{ color: theme.inkMuted }}>保存后，个人对话会将脱敏文本发给所配置的模型。请选择服务商已确认支持的通道。</Text>}
             <FlowTextField label="密钥" value={chatKey} onChangeText={setChatKey} secure={!showChatKey} placeholder={chatOn ? "已保存，留空则沿用" : "密钥"} />
             <Pressable accessibilityRole="button" onPress={() => setShowChatKey((value) => !value)} style={styles.hit}><Text style={{ color: theme.primary }}>{showChatKey ? "隐藏" : "显示"}</Text></Pressable>
             <View style={styles.actions}>

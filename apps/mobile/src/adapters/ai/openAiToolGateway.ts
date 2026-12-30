@@ -1,0 +1,68 @@
+import type { AiGatewayPort, AssistantToolFrame } from "@flowbook/core";
+
+type ToolRequest = Parameters<NonNullable<AiGatewayPort["proposeAssistantTool"]>>[0];
+export type AssistantGatewayMode = "native" | "json";
+const tools = [
+  { type: "function", function: { name: "account_lookup", description: "读取当前个人账本中已有临时引用的单个账户。",
+    parameters: { type: "object", properties: { reference: { type: "string" } }, required: ["reference"], additionalProperties: false } } },
+  { type: "function", function: { name: "ledger_simulate", description: "预览明确请求的记账演练。不会生成真实流水。",
+    parameters: { type: "object", properties: { amountMinor: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } },
+      required: ["amountMinor"], additionalProperties: false } } },
+];
+const instruction = [
+  "你是流记的个人助手。逐句理解用户完整话语，包括否定、撤回、修正和指代。不得根据词语出现就调用工具。",
+  "工具仅有 account_lookup(reference) 和 ledger_simulate(amountMinor)。只选真实意图，拒绝猜测引用、金额或捏造本机执行结果。",
+  "account_lookup 仅可用本次 accountReferences 中的值。ledger_simulate 只用于明确请求的演练，人民币最小单位，须为正整数。",
+  '无需工具时输出 {"kind":"answer|clarify|none","text":"..."}，kind 取一个值。不写 Markdown 围栏。',
+  '结构化通道调用工具时输出 {"name":"account.lookup","arguments":{"reference":"A1"}} 或 {"name":"ledger.simulate","arguments":{"amountMinor":100}}。',
+].join("\n");
+
+interface ProviderResponse {
+  readonly choices?: readonly {
+    readonly finish_reason?: unknown;
+    readonly message?: { readonly content?: unknown; readonly tool_calls?: readonly unknown[] };
+  }[];
+}
+const providerNames = new Map([["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"]]);
+
+function nativeAction(value: unknown): { readonly name: string; readonly args: string } | null {
+  if (typeof value !== "object" || value === null || !("type" in value) || value.type !== "function" ||
+      !("function" in value) || typeof value.function !== "object" || value.function === null) return null;
+  const fn = value.function;
+  if (!("name" in fn) || typeof fn.name !== "string" || !("arguments" in fn) || typeof fn.arguments !== "string") return null;
+  const name = providerNames.get(fn.name);
+  return name ? { name, args: fn.arguments } : null;
+}
+
+export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
+  post: (body: unknown) => Promise<Response>, allowed: (requestId: string) => boolean) {
+  return async function* proposeAssistantTool(request: ToolRequest): AsyncGenerator<AssistantToolFrame> {
+    if (!allowed(request.requestId)) return;
+    const response = await post({
+      model, stream: false, max_tokens: 1024,
+      messages: [{ role: "system", content: instruction }, { role: "user", content: JSON.stringify({
+        utterance: request.text, accountReferences: request.accountReferences,
+        recentAccountReference: request.recentAccountReference, sentAt: request.sentAt, timeZone: request.timeZone,
+      }) }],
+      ...(mode === "native" ? { tools, tool_choice: "auto" } : {}),
+    });
+    if (!response.ok) return;
+    const parsed = await response.json() as ProviderResponse | null;
+    if (!Array.isArray(parsed?.choices) || parsed.choices.length !== 1) return;
+    const choice = parsed.choices[0];
+    if (!choice?.message) return;
+    const calls = choice.message.tool_calls;
+    if (mode === "native" && choice.finish_reason === "tool_calls" && Array.isArray(calls) && calls.length === 1) {
+      const call = nativeAction(calls[0]);
+      if (!call) return;
+      yield { type: "start", transport: "native", name: call.name };
+      yield { type: "chunk", index: 0, text: call.args };
+    } else if (choice.finish_reason === "stop" && calls === undefined && typeof choice.message.content === "string") {
+      yield { type: "start", transport: "json" };
+      yield { type: "chunk", index: 0, text: choice.message.content };
+    } else {
+      return;
+    }
+    yield { type: "complete" };
+  };
+}

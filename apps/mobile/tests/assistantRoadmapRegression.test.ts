@@ -9,12 +9,18 @@ const offline: AiGatewayPort = {
   async testModelConnection() { return err(domainError("gateway_failed", "offline fixture")); },
 };
 
-it("keeps negated queries and reminders local and omits trailing personal details from tool requests", async () => {
+it("preserves withdrawal and surrounding words, hides identifiers, and keeps explicit reminders local", async () => {
   const requests: string[] = [];
   const { controller } = openEnv({
     ...offline,
     async *proposeAssistantTool(request) {
       requests.push(request.text);
+      if (/不要|别查|算了|不查/.test(request.text)) {
+        yield { type: "start", transport: "json" };
+        yield { type: "chunk", index: 0, text: '{"kind":"none","text":"理解为撤回。"}' };
+        yield { type: "complete" };
+        return;
+      }
       yield { type: "start", transport: "native", name: "account.lookup" };
       yield { type: "chunk", index: 0, text: '{"reference":"A1"}' };
       yield { type: "complete" };
@@ -28,27 +34,37 @@ it("keeps negated queries and reminders local and omits trailing personal detail
   await controller.sendMessage("帮我看看微信零钱账户，算了");
   await controller.sendMessage("帮我看看微信零钱账户，还是不查了");
   await controller.sendMessage("帮我看看微信零钱账户，我的意思是算了");
-  expect(requests).toEqual([]);
+  expect(requests).toEqual([
+    "不要查询A1账户", "帮我看看A1账户，别查了", "帮我看看A1账户，算了",
+    "帮我看看A1账户，还是不查了", "帮我看看A1账户，我的意思是算了",
+  ]);
+  requests.length = 0;
   await controller.sendMessage("明天早上九点提醒我检查微信零钱账户");
   expect(controller.localReminders("2026-12")).toHaveLength(1);
   expect(requests).toEqual([]);
   await expect(controller.sendMessage("帮我看看微信零钱账户，我的邮箱是alice@example.invalid"))
     .resolves.toMatchObject({ text: "微信零钱 · CNY · 当前个人账本" });
-  expect(requests).toEqual(["看看账户 A1"]);
+  expect(requests).toEqual(["帮我看看A1账户，我的邮箱是【隐私1】"]);
 });
 
-it.each(["看看我这个月花了多少钱", "查一下上周的支出"])("leaves ordinary spending questions to the chat route: %s", async text => {
+it.each(["看看我这个月花了多少钱", "查一下上周的支出"])("lets the semantic model reply to spending questions without a second request: %s", async text => {
   let toolRequests = 0;
   let chatRequests = 0;
   const { controller } = openEnv({
     ...offline,
-    async *proposeAssistantTool() { toolRequests++; },
+    async *proposeAssistantTool(request) {
+      toolRequests++;
+      expect(request.text).toBe(text);
+      yield { type: "start", transport: "json" };
+      yield { type: "chunk", index: 0, text: '{"kind":"answer","text":"请查看账务中的对应日期。"}' };
+      yield { type: "complete" };
+    },
     async streamChat() { chatRequests++; return err(domainError("gateway_failed", "fixture")); },
   });
   boot(controller);
-  await controller.sendMessage(text);
-  expect(toolRequests).toBe(0);
-  expect(chatRequests).toBe(1);
+  await expect(controller.sendMessage(text)).resolves.toMatchObject({ text: "模型答复 · 请查看账务中的对应日期。" });
+  expect(toolRequests).toBe(1);
+  expect(chatRequests).toBe(0);
 });
 
 it("only confirms a simulated write once through its bound card and invalidates on switch", async () => {

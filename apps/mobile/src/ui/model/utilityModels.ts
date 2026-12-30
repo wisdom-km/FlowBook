@@ -104,6 +104,7 @@ export interface AiPublicView {
   readonly visionConfigured: boolean;
   readonly chatBaseUrl: string;
   readonly chatModel: string;
+  readonly assistantToolMode?: "off" | "native" | "json";
   readonly visionBaseUrl: string;
   readonly visionModel: string;
 }
@@ -112,6 +113,7 @@ export interface AiSaveInput {
   readonly chatBaseUrl: string;
   readonly chatModel: string;
   readonly chatApiKey: string;
+  readonly assistantToolMode?: "off" | "native" | "json";
   readonly visionBaseUrl: string;
   readonly visionModel: string;
   readonly visionApiKey: string;

@@ -48,11 +48,19 @@ export const testSecrets: SecretStorePort = {
 };
 export const testGateway: AiGatewayPort = {
   async *proposeAssistantTool(request) {
-    const amount = /^模拟记账金额最小单位 ([1-9]\d*)。/.exec(request.text)?.[1];
-    if (!amount && !request.text.includes("A1")) return;
+    const value = /([0-9]+)(?:\.([0-9]{1,2}))?\s*元/.exec(request.text);
+    const amount = value && /演练/.test(request.text) ? Number(value[1] + (value[2] ?? "").padEnd(2, "0")) : null;
+    const reference = request.accountReferences?.find(ref => request.text.includes(ref)) ?? request.recentAccountReference;
+    if (/算了|不查|不要|别查/.test(request.text) || (!amount && !reference)) {
+      yield { type: "start", transport: "json" };
+      yield { type: "chunk", index: 0, text: JSON.stringify({ kind: /算了|不查|不要|别查/.test(request.text) ? "none" : "answer",
+        text: "这是本机测试替身的合成回复。" }) };
+      yield { type: "complete" };
+      return;
+    }
     const transport = request.text.includes("看看") ? "native" : "json";
     const name = amount ? "ledger.simulate" : "account.lookup";
-    const args = amount ? `{"amountMinor":${amount}}` : '{"reference":"A1"}';
+    const args = JSON.stringify(amount ? { amountMinor: amount } : { reference });
     yield { type: "start", transport, name };
     const payload = transport === "native" ? args : `{"name":"${name}","arguments":${args}}`;
     yield { type: "chunk", index: 0, text: payload.slice(0, 9) };

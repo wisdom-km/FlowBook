@@ -49,10 +49,11 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     return { id, title: fields.title, amountMinor: null, workspaceType: workspace.type, suggestedTime: fields.suggestedTime, needsFutureTime: fields.needsFutureTime };
   }
 
-  async function handleMessage(workspace: Workspace, text: string) {
+  async function handleMessage(workspace: Workspace, text: string, semanticAvailable = false) {
     if (workspace.type !== "personal") return { card: makeDraft(workspace, text) };
     if (!isReminderRequest(text.normalize("NFKC").replace(/[\u200b-\u200d\u2060\ufeff]/g, "").replace(/\s+/g, " "))) return undefined;
     const fields = parseReminderRequest(text, new Date(deps.now()), true);
+    if (semanticAvailable && (!fields || /[，,；;。！？!?\r\n]/.test(fields.title))) return undefined;
     if (!fields || !fields.time || reminderTime(fields)! <= new Date(deps.now()).valueOf()) {
       failure("reminder_draft_invalid", "请核对提醒日期、时间和事项。");
       return { text: "请核对提醒日期、时间和事项，填写明确的未来时间。" };

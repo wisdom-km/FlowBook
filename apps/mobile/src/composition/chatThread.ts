@@ -115,6 +115,7 @@ export async function sendAssistantMessage(input: {
   await recordChatTurn(deps, input.selection, workspace.id, "user", input.text, { valid: input.scopeValid });
   deps.chat.getState().setDraft(workspace.id, "");
   const show = async (turn: StoredTurn): Promise<ChatMessageModel> => {
+    if (input.scopeValid && !input.scopeValid()) return presentTurn(turn, input.hidden, workspace.baseCurrency);
     thread.push(turn);
     input.threads.set(workspace.id, thread);
     if (!turn.degraded) {
@@ -126,7 +127,8 @@ export async function sendAssistantMessage(input: {
     }
     return presentTurn(turn, input.hidden, workspace.baseCurrency);
   };
-  const quick = chatQuickReply(input.text);
+  const semanticAvailable = workspace.type === "personal" && deps.assistantToolPilot !== false && !!deps.gateway?.proposeAssistantTool;
+  const quick = semanticAvailable ? null : chatQuickReply(input.text);
   if (quick !== null) {
     return show({ id: deps.entryId(), role: "assistant", text: quick, alert: null, cards: [], degraded: false, thinking: null, thoughtSeconds: 0 });
   }

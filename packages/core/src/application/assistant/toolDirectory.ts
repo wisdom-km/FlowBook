@@ -11,6 +11,10 @@ export type AssistantToolReply =
   | { readonly transport: "native"; readonly finished: boolean; readonly calls: readonly unknown[] }
   | { readonly transport: "json"; readonly finished: boolean; readonly text: string };
 
+export type AssistantDecision =
+  | { readonly kind: "tool"; readonly call: AssistantToolCall }
+  | { readonly kind: "answer" | "clarify" | "none"; readonly text: string };
+
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? value as Record<string, unknown> : null;
@@ -102,4 +106,16 @@ export function readAssistantToolReply(reply: AssistantToolReply): AssistantTool
   } catch {
     return null;
   }
+}
+
+export function readAssistantDecision(reply: AssistantToolReply): AssistantDecision | null {
+  const call = readAssistantToolReply(reply);
+  if (call) return { kind: "tool", call };
+  if (reply.transport !== "json" || !reply.finished || typeof reply.text !== "string") return null;
+  const fields = readWireObject(reply.text);
+  if (fields?.size !== 2) return null;
+  const kind = stringToken(fields.get("kind"));
+  const text = stringToken(fields.get("text"));
+  return (kind === "answer" || kind === "clarify" || kind === "none") &&
+    typeof text === "string" && text.trim().length > 0 && text.length <= 1000 ? { kind, text } : null;
 }

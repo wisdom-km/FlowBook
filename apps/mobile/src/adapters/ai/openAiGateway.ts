@@ -24,6 +24,7 @@ import {
 import { refuseIfRateLimited } from "./aiRateGate";
 import { probeModelConnection } from "./modelProbe";
 import { createSseAccumulator, type SseSnapshot } from "./sseStream";
+import { bindOpenAiToolGateway } from "./openAiToolGateway";
 
 const MODULE = "mobile.ai";
 
@@ -196,7 +197,12 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
     logger[level](event, requestId, MODULE, aiFields(fields));
   }
 
+  const mode = options.chat.assistantToolMode;
   return {
+    ...(mode === "native" || mode === "json" ? {
+      proposeAssistantTool: bindOpenAiToolGateway(mode, options.chat.model, body => post(options.chat, body),
+        requestId => refuseIfRateLimited(gate, options.logger, "chat", requestId) === null),
+    } : {}),
     async testModelConnection(request: ModelProbeRequest) {
       return probeModelConnection({ request, logger: options.logger, fetchFn, now });
     },

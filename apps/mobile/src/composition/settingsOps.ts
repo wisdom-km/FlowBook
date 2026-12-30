@@ -62,6 +62,7 @@ export async function readDualModel(host: UtilityHost): Promise<AiPublicView | S
     visionConfigured: config.vision.apiKey.trim().length > 0,
     chatBaseUrl: config.chat.baseUrl,
     chatModel: config.chat.model,
+    assistantToolMode: config.chat.assistantToolMode ?? "off",
     visionBaseUrl: config.vision.baseUrl,
     visionModel: config.vision.model,
   };
@@ -84,7 +85,8 @@ export async function saveDualModel(host: UtilityHost, input: AiSaveInput): Prom
   }
   const prior = loaded.value;
   const config = {
-    chat: { baseUrl: input.chatBaseUrl.trim(), model: input.chatModel.trim(), apiKey: keptKey(input.chatApiKey, prior?.chat.apiKey) },
+    chat: { baseUrl: input.chatBaseUrl.trim(), model: input.chatModel.trim(), apiKey: keptKey(input.chatApiKey, prior?.chat.apiKey),
+      assistantToolMode: input.assistantToolMode ?? prior?.chat.assistantToolMode },
     vision: { baseUrl: input.visionBaseUrl.trim(), model: input.visionModel.trim(), apiKey: keptKey(input.visionApiKey, prior?.vision.apiKey) },
   };
   if (config.chat.baseUrl.length === 0 || config.chat.model.length === 0 || config.vision.baseUrl.length === 0 || config.vision.model.length === 0) {

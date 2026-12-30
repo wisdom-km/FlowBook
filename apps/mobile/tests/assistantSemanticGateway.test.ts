@@ -1,0 +1,70 @@
+import { expect, it } from "vitest";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createOpenAiGateway } from "../src/adapters/ai/openAiGateway";
+import { boot, openEnv } from "./phase14ScanFixture";
+
+const logger = { info() {}, warn() {}, error() {} };
+const endpoint = { model: "synthetic", baseUrl: "https://provider.invalid/v1", apiKey: "fixture-key" };
+
+it.each(["native", "json"] as const)("runs the semantic controller through the %s provider HTTP adapter without any network", async mode => {
+  const evidence: { call: unknown; directory: unknown; reply: unknown }[] = [];
+  const gateway = createOpenAiGateway({
+    logger,
+    chat: { ...endpoint, assistantToolMode: mode },
+    vision: endpoint,
+    fetchFn: async (url, init) => {
+      expect(url).toBe("https://provider.invalid/v1/chat/completions");
+      const body = JSON.parse(init.body);
+      expect(body.stream).toBe(false);
+      expect(body.messages).toHaveLength(2);
+      expect(body.tools?.map((tool: {function: {name: string}}) => tool.function.name)).toEqual(
+        mode === "native" ? ["account_lookup", "ledger_simulate"] : undefined);
+      expect(body.tool_choice).toBe(mode === "native" ? "auto" : undefined);
+      const request = JSON.parse(body.messages[1].content);
+      expect(body.messages[0].content).toContain("修正");
+      expect(request).not.toHaveProperty("intent");
+      expect(init.body).not.toContain("微信零钱");
+      expect(init.body).not.toContain("alice@example.invalid");
+      const noOp = request.utterance.includes("算了");
+      const answer = request.utterance === "天气不错";
+      const read = !noOp && !answer;
+      const choice = read && mode === "native"
+        ? { finish_reason: "tool_calls", message: { tool_calls: [
+            { type: "function", function: { name: "account_lookup", arguments: '{"reference":"A1"}' } },
+          ] } }
+        : { finish_reason: "stop", message: { content: JSON.stringify(read
+          ? { name: "account.lookup", arguments: { reference: "A1" } }
+          : answer ? { kind: "answer", text: "祝你今天顺利。" } : { kind: "none", text: "用户撤回。" }) } };
+      evidence.push({ call: request, directory: body.tools ?? body.messages[0].content, reply: choice });
+      return new Response(JSON.stringify({ choices: [choice] }));
+    },
+  });
+  const { controller } = openEnv(gateway);
+  boot(controller);
+  await expect(controller.sendMessage("微信零钱是什么币种？我叫小明，邮箱是alice@example.invalid"))
+    .resolves.toMatchObject({ text: "微信零钱 · CNY · 当前个人账本", cards: [] });
+  await expect(controller.sendMessage("微信零钱是什么币种？算了，明天再说。"))
+    .resolves.toMatchObject({ text: "这次没有执行操作。", cards: [] });
+  await expect(controller.sendMessage("天气不错")).resolves.toMatchObject({ text: "模型答复 · 祝你今天顺利。" });
+  expect(evidence.map(row => row.call)).toEqual([
+    expect.objectContaining({ utterance: "A1是什么币种？我叫【隐私2】，邮箱是【隐私1】", accountReferences: ["A1"] }),
+    expect.objectContaining({ utterance: "A1是什么币种？算了，明天再说。", accountReferences: ["A1"] }),
+    expect.objectContaining({ utterance: "天气不错", recentAccountReference: "A1" }),
+  ]);
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+  const evidencePath = process.env.FLOWBOOK_ASSISTANT_BASELINE_DIR;
+  if (evidencePath) {
+    mkdirSync(evidencePath, { recursive: true });
+    writeFileSync(join(evidencePath, mode + ".json"), JSON.stringify({
+      scope: "synthetic HTTP response through createOpenAiGateway and controller.sendMessage",
+      exchanges: evidence, outcomes: ["read", "none", "answer"], journalWrites: 0,
+    }, null, 2));
+  }
+});
+
+it("leaves the actual tool gateway disabled unless the chat endpoint opts in", () => {
+  const gateway = createOpenAiGateway({ logger, chat: endpoint, vision: endpoint,
+    fetchFn: async () => { throw new Error("unexpected network"); } });
+  expect(gateway.proposeAssistantTool).toBeUndefined();
+});
