@@ -16,13 +16,14 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string) {
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
     const command = text.normalize("NFKC").trim();
-    const clause = command.split(/[,，;；。\r\n]/, 1)[0]!.trim();
+    const [first = "", ...tail] = command.split(/[,，;；。\r\n]/);
+    const clause = first.trim();
     const politeness = /^(?:(?:请|能|可以|能否|可否|麻烦)\s*)?(?:帮我\s*)?/;
     const action = clause.replace(politeness, "");
-    const inquiry = /^(看看|看一下|查询|查一下|核对|检查)\s*(.*)$/.exec(action);
+    const inquiry = /^(看看|看一下|查询|查一下|核对|检查)\s*(.*(?:账户|账号|卡)(?:吗)?\??)$/.exec(action);
     const rehearsal = /^(?:演练|模拟记账)\s*(?:一笔\s*)?[0-9]+(?:\.[0-9]{1,2})?\s*元(?:的记账)?$/.test(action);
     const simulation = /^模拟记账\s*([0-9]+)(?:\.([0-9]{1,2}))?\s*元$/.exec(command);
-    const exactAccount = /^查询账户\s+([^\r\n]{1,80})$/.exec(command)?.[1]?.trim();
+    const exactAccount = /^查询账户\s+([^\r\n]{1,80})$/.exec(clause)?.[1]?.trim();
     const gateway = deps.gateway;
     const routed = !simulation && !exactAccount && gateway?.proposeAssistantTool && (inquiry || rehearsal);
     if ((simulation || exactAccount || routed || /(?:账户|演练|模拟记账)/.test(command)) &&
@@ -30,6 +31,12 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       return { text: "已跳过本次工具操作。" };
     }
     if (!simulation && !exactAccount && !routed) return null;
+    // Extra clauses may change the action. Only allow a trailing self-description
+    // or courtesy phrase, and never add either to the tool request.
+    if (tail.some(part => /(?:算了|取消|撤回|不查|不用|再说|等等)/.test(part) ||
+        !/^(?:$|谢谢[!！]?|我的[^问?？]{1,20}是[^问?？]+)$/.test(part.trim()))) {
+      return { text: "已跳过本次工具操作。" };
+    }
 
     const requestId = deps.requestId();
     const route = simulation || rehearsal ? "simulation" : "account";

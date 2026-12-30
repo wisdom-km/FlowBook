@@ -25,6 +25,9 @@ it("keeps negated queries and reminders local and omits trailing personal detail
   expect(denied).toMatchObject({ cards: [] });
   expect("text" in denied && denied.text).not.toContain("· CNY");
   await controller.sendMessage("帮我看看微信零钱账户，别查了");
+  await controller.sendMessage("帮我看看微信零钱账户，算了");
+  await controller.sendMessage("帮我看看微信零钱账户，还是不查了");
+  await controller.sendMessage("帮我看看微信零钱账户，我的意思是算了");
   expect(requests).toEqual([]);
   await controller.sendMessage("明天早上九点提醒我检查微信零钱账户");
   expect(controller.localReminders("2026-12")).toHaveLength(1);
@@ -32,6 +35,20 @@ it("keeps negated queries and reminders local and omits trailing personal detail
   await expect(controller.sendMessage("帮我看看微信零钱账户，我的邮箱是alice@example.invalid"))
     .resolves.toMatchObject({ text: "微信零钱 · CNY · 当前个人账本" });
   expect(requests).toEqual(["看看账户 A1"]);
+});
+
+it.each(["看看我这个月花了多少钱", "查一下上周的支出"])("leaves ordinary spending questions to the chat route: %s", async text => {
+  let toolRequests = 0;
+  let chatRequests = 0;
+  const { controller } = openEnv({
+    ...offline,
+    async *proposeAssistantTool() { toolRequests++; },
+    async streamChat() { chatRequests++; return err(domainError("gateway_failed", "fixture")); },
+  });
+  boot(controller);
+  await controller.sendMessage(text);
+  expect(toolRequests).toBe(0);
+  expect(chatRequests).toBe(1);
 });
 
 it("only confirms a simulated write once through its bound card and invalidates on switch", async () => {
