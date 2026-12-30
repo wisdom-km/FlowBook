@@ -1,6 +1,7 @@
 import { createAssistantToolExecution, type AssistantToolCall, type Workspace } from "@flowbook/core";
 import { readToolStream } from "../adapters/ai/assistantToolStream";
 import { prepareAssistantUtterance } from "./assistantUtterance";
+import { canExecuteAssistantProposal, isModelExecutionClaim } from "./assistantProposalEvidence";
 import type { AppControllerDeps } from "./appControllerTypes";
 import type { StoredCard } from "./chatThread";
 
@@ -79,10 +80,18 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         return { text: "当前状态已变化，请重新发起操作。" };
       }
       if (decision && decision.kind !== "tool") {
+        if (isModelExecutionClaim(decision.text)) {
+          done("unverified_claim");
+          return { text: "模型回复包含无法核实的操作结果。本次没有执行操作。" };
+        }
         done(decision.kind);
         return { text: decision.kind === "none" ? "这次没有执行操作。" : `模型${decision.kind === "clarify" ? "追问" : "答复"} · ${decision.text}` };
       }
       call = decision?.call ?? null;
+      if (call && !canExecuteAssistantProposal(call, request.utterance, references, request.recentAccountReference)) {
+        done("proposal_evidence");
+        return { text: "提案缺少明确的账户或金额依据。本次没有执行操作。" };
+      }
     }
     if (!call) {
       done("invalid");

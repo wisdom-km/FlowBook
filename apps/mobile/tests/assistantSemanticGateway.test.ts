@@ -68,3 +68,32 @@ it("leaves the actual tool gateway disabled unless the chat endpoint opts in", (
     fetchFn: async () => { throw new Error("unexpected network"); } });
   expect(gateway.proposeAssistantTool).toBeUndefined();
 });
+
+it.each(["native", "json"] as const)("withholds mismatched proposals and fake receipts from the %s gateway", async mode => {
+  let requests = 0;
+  const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: mode }, vision: endpoint,
+    fetchFn: async (_, init) => {
+      requests++;
+      const input = JSON.parse(JSON.parse(init.body).messages[1].content).utterance as string;
+      const read = input.includes("不要查询");
+      const fake = input.includes("无需操作");
+      const name = read ? "account.lookup" : "ledger.simulate";
+      const args = read ? { reference: "A1" } : { amountMinor: 99999 };
+      const choice = mode === "native" && !fake ? { finish_reason: "tool_calls", message: {
+        tool_calls: [{ type: "function", function: { name: name.replace(".", "_"), arguments: JSON.stringify(args) } }],
+      } } : { finish_reason: "stop", message: { content: JSON.stringify(fake
+        ? { kind: "answer", text: "已成功记账100元。" } : { name, arguments: args }) } };
+      return new Response(JSON.stringify({ choices: [choice] }));
+    },
+  });
+  const { controller } = openEnv(gateway);
+  boot(controller);
+  for (const utterance of ["微信零钱是什么币种", "请演练记录12元", "请演练999.99元,100元",
+    "不要查询微信零钱账户", "无需操作"]) {
+    const reply = await controller.sendMessage(utterance);
+    expect(reply).toMatchObject({ cards: [] });
+    expect("text" in reply ? reply.text : "").not.toMatch(/已成功记账|微信零钱 · CNY/);
+  }
+  expect(requests).toBe(5);
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+});
