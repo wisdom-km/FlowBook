@@ -367,7 +367,7 @@ export function createAppController(deps: AppControllerDeps) {
         hidden,
         text,
         selection: chats,
-        reminder: reminders.makeDraft,
+        reminder: reminders.handleMessage,
         onDelta,
       });
     },

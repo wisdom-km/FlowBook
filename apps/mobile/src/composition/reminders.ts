@@ -49,6 +49,31 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     return { id, title: fields.title, amountMinor: null, workspaceType: workspace.type, suggestedTime: fields.suggestedTime, needsFutureTime: fields.needsFutureTime };
   }
 
+  async function handleMessage(workspace: Workspace, text: string) {
+    if (workspace.type !== "personal") return { card: makeDraft(workspace, text) };
+    if (!isReminderRequest(text.normalize("NFKC").replace(/[\u200b-\u200d\u2060\ufeff]/g, "").replace(/\s+/g, " "))) return undefined;
+    const fields = parseReminderRequest(text, new Date(deps.now()), true);
+    if (!fields || !fields.time || reminderTime(fields)! <= new Date(deps.now()).valueOf()) {
+      failure("reminder_draft_invalid", "请核对提醒日期、时间和事项。");
+      return { text: "请核对提醒日期、时间和事项，填写明确的未来时间。" };
+    }
+    if (!authorize(workspace.id)) return { text: "账本已切换，请重新发送提醒。" };
+    const storage = db();
+    if (!storage) return { text: "本机提醒暂不可用，请重试。" };
+    try {
+      const duplicate = queryReminders(storage, workspace.id, fields.date.slice(0, 7))
+        .find(item => item.date === fields.date && item.time === fields.time && item.title === fields.title.trim());
+      if (duplicate) return { text: `已有提醒：${fields.date} ${fields.time} · ${fields.title}。可在日历编辑。` };
+      const saved = await saveReminder({ ...fields, workspaceId: workspace.id });
+      if (!saved.ok) return { text: saved.message };
+      const status = saved.status === "exact" ? "系统提醒已排程。" : saved.status === "approximate" ? "系统通知可能延迟。" : "系统通知当前不可用。";
+      return { text: `已保存提醒：${fields.date} ${fields.time} · ${fields.title}。${status}可在日历编辑。` };
+    } catch {
+      failure("storage_read_failed", "提醒没有读取。");
+      return { text: "本机提醒暂不可用，请重试。" };
+    }
+  }
+
   async function syncReminders(expectedId?: string): Promise<AlarmStatus> {
     try {
       return await deps.reminderAlarms?.reconcile(expectedId) ?? "unavailable";
@@ -145,6 +170,6 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
   }
 
   return {
-    makeDraft, api: { reminderDraft, blankReminder, localReminders, saveReminder, cancelReminder, openReminder, syncReminders, exactReminderSettings, allowReminderNotifications },
+    makeDraft, handleMessage, api: { reminderDraft, blankReminder, localReminders, saveReminder, cancelReminder, openReminder, syncReminders, exactReminderSettings, allowReminderNotifications },
   };
 }

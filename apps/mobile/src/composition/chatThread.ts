@@ -99,7 +99,7 @@ export async function sendAssistantMessage(input: {
   readonly hidden: boolean;
   readonly text: string;
   readonly selection: ChatSelection;
-  readonly reminder?: (workspace: Workspace, text: string) => StoredCard | null | undefined;
+  readonly reminder?: (workspace: Workspace, text: string) => Promise<{ card?: StoredCard | null; text?: string } | undefined>;
   readonly onDelta?: (delta: StreamDelta) => void;
 }): Promise<ChatMessageModel | ScreenFailure> {
   const { deps, workspace } = input;
@@ -125,8 +125,12 @@ export async function sendAssistantMessage(input: {
   if (quick !== null) {
     return show({ id: deps.entryId(), role: "assistant", text: quick, alert: null, cards: [], degraded: false, thinking: null, thoughtSeconds: 0 });
   }
-  const reminder = input.reminder?.(workspace, input.text);
-  if (reminder !== undefined) {
+  const handledReminder = await input.reminder?.(workspace, input.text);
+  const reminder = handledReminder?.card;
+  if (handledReminder?.text) {
+    return show({ id: deps.entryId(), role: "assistant", text: handledReminder.text, cards: [], alert: null, degraded: false, thinking: null, thoughtSeconds: 0 });
+  }
+  if (handledReminder !== undefined && reminder !== undefined) {
     return show({
       id: deps.entryId(), role: "assistant", text: reminder?.needsFutureTime ? "当天的建议时间已过，请选择未来时间后保存。" : reminder?.suggestedTime ? "建议时间 09:00，可修改。请核对日期和事项后保存。" : reminder ? "请检查提醒时间和事项，再确认保存。" : workspace.type === "personal" ? "请核对提醒日期、时间和事项。已过的日期需要重新指定。" : "请告诉我提醒日期、时间和事项。",
       cards: reminder ? [reminder] : [], alert: null, degraded: false, thinking: null, thoughtSeconds: 0,

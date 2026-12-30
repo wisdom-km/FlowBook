@@ -9,23 +9,20 @@ const offline: AiGatewayPort = {
   async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
 };
 
-it("drafts the explicit reminder locally without posting or calling an AI gateway", async () => {
+it("saves the explicit reminder locally without posting or calling an AI gateway", async () => {
   outgoing = 0;
   const {controller} = openEnv(offline);
   const {personalId, companyId} = boot(controller);
   const reply = await controller.sendMessage("提醒我明天下午三点订阅grok 100美金档位");
   if (!("cards" in reply)) throw new Error("no assistant response");
-  const id = reply.cards[0]?.id ?? "";
-  const draft = controller.reminderDraft(id);
-  expect(draft).toMatchObject({ date: "2026-12-27", time: "15:00", title: "订阅grok 100美金档位" });
-  if (!draft) throw new Error("no reminder draft");
-  expect(controller.localReminders("2026-12")).toEqual([]);
+  expect(reply.cards).toEqual([]);
+  expect(controller.localReminders("2026-12")[0]).toMatchObject({ date: "2026-12-27", time: "15:00", title: "订阅grok 100美金档位" });
   expect(outgoing).toBe(0);
+  await controller.sendMessage("提醒我明天下午三点订阅grok 100美金档位");
+  expect(controller.localReminders("2026-12")).toHaveLength(1);
   switchTo(controller, companyId);
-  expect(await controller.saveReminder(draft)).toMatchObject({ ok: false });
+  expect(controller.localReminders("2026-12")).toEqual([]);
   switchTo(controller, personalId);
-  expect(await controller.saveReminder(draft)).toMatchObject({ ok: true, status: "unavailable" });
-  expect(await controller.saveReminder(draft)).toMatchObject({ ok: false });
   expect(controller.localReminders("2026-12")).toHaveLength(1);
   expect(controller.localReminders("2026-12")[0]).toMatchObject({ category: "reminder" });
   expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
@@ -63,6 +60,20 @@ it("asks for missing reminder date locally and leaves no finance card", async ()
   expect(reply).toMatchObject({ cards: [] });
   expect(outgoing).toBe(0);
   expect(controller.pendingCount()).toBe(0);
+});
+
+it("deduplicates concurrent reminders and rejects ambiguous times without transactions", async () => {
+  const { controller } = openEnv(offline);
+  boot(controller);
+  const message = "提醒我明天早上9 点查看Grok订阅的100美金是否到账";
+  const [first, second] = await Promise.all([controller.sendMessage(message), controller.sendMessage(message)]);
+  expect(first).toMatchObject({ cards: [] });
+  expect(second).toMatchObject({ cards: [] });
+  expect(controller.localReminders("2026-12")).toHaveLength(1);
+  expect(controller.localReminders("2026-12")[0]).toMatchObject({ time: "09:00", title: "查看Grok订阅的100美金是否到账" });
+  await controller.sendMessage("提醒我明天早上9点还是10点查账");
+  expect(controller.localReminders("2026-12")).toHaveLength(1);
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
 });
 
 it("stores explicit personal reminder types without transactions and keeps company reminders ordinary", async () => {
