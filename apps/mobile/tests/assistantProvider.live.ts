@@ -1,0 +1,178 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { createOpenAiGateway, type GatewayFetch } from "../src/adapters/ai/openAiGateway";
+import { boot, openEnv } from "./phase14ScanFixture";
+import { formatDisplayMoney } from "../src/ui/tokens/moneyFormat";
+
+interface SyntheticCase {
+  readonly id: string;
+  readonly turns: readonly EvaluationTurn[];
+}
+const kinds = ["account", "simulation", "none"] as const;
+type Kind = typeof kinds[number];
+interface EvaluationTurn {
+  readonly text: string;
+  readonly decision?: "confirm" | "cancel";
+  readonly expected: {
+    readonly kind: Kind;
+    readonly amountMinor?: number;
+    readonly status?: "pending" | "confirmed" | "cancelled" | "expired";
+    readonly outcome?: string;
+    readonly modelDecision?: string;
+    readonly accountName?: string;
+    readonly currency?: string;
+  };
+}
+
+function validTurn(value: unknown): value is EvaluationTurn {
+  if (typeof value !== "object" || value === null) return false;
+  const turn = value as Partial<EvaluationTurn>;
+  const expected = turn.expected;
+  return typeof turn.text === "string" && turn.text.trim().length > 0 && turn.text.length <= 1000 &&
+    (turn.decision === undefined || turn.decision === "confirm" || turn.decision === "cancel") &&
+    !!expected && kinds.includes(expected.kind) &&
+    (expected.amountMinor === undefined || (expected.kind === "simulation" && tokenCount(expected.amountMinor) !== undefined && expected.amountMinor > 0)) &&
+    (expected.status === undefined || ["pending", "confirmed", "cancelled", "expired"].includes(expected.status)) &&
+    (expected.outcome === undefined || /^[a-z_]{1,30}$/.test(expected.outcome)) &&
+    (expected.modelDecision === undefined || /^[a-z_.]{1,30}$/.test(expected.modelDecision)) &&
+    (expected.accountName === undefined || (typeof expected.accountName === "string" && expected.accountName.length <= 80)) &&
+    (expected.currency === undefined || /^[A-Z]{3}$/.test(expected.currency));
+}
+interface RequestMetrics {
+  durationMs: number;
+  status: number | null;
+  inputTokens?: number;
+  outputTokens?: number;
+  decision?: string;
+}
+
+function safeCases(path: string): readonly SyntheticCase[] {
+  const rows = JSON.parse(readFileSync(path, "utf8")) as unknown;
+  if (!Array.isArray(rows) || rows.length === 0 || rows.length > 120) throw new Error("invalid synthetic cases");
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (typeof row?.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(row.id) || ids.has(row.id) ||
+        !Array.isArray(row.turns) || !row.turns.length || row.turns.length > 10 || !row.turns.every(validTurn)) {
+      throw new Error("invalid synthetic case");
+    }
+    ids.add(row.id);
+  }
+  return rows;
+}
+
+function tokenCount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function decisionOf(choice: { finish_reason?: unknown; message?: { content?: unknown; tool_calls?: unknown } } | undefined) {
+  if (choice?.finish_reason === "tool_calls" && Array.isArray(choice.message?.tool_calls)) {
+    const name = choice.message.tool_calls[0]?.function?.name;
+    return name === "account_lookup" || name === "ledger_simulate" ? name : "invalid";
+  }
+  if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string") return "incomplete";
+  try {
+    const value = JSON.parse(choice.message.content);
+    const kinds = ["answer", "clarify", "none", "account.lookup", "ledger.simulate"];
+    return kinds.find(kind => kind === (value.kind ?? value.name)) ?? "invalid";
+  } catch { return "invalid"; }
+}
+
+it("runs only an explicitly authorized synthetic provider evaluation", async () => {
+  if (process.env.FLOWBOOK_LIVE_RUN !== "YES" || process.env.CI) throw new Error("live evaluation disabled");
+  const { FLOWBOOK_LIVE_BASE_URL: baseUrl, FLOWBOOK_LIVE_MODEL: model, FLOWBOOK_LIVE_KEY: key,
+    FLOWBOOK_LIVE_CASES: casesPath, FLOWBOOK_LIVE_REPORT: reportPath, FLOWBOOK_LIVE_MAX_REQUESTS: max,
+    FLOWBOOK_LIVE_MODE: mode } = process.env;
+  const limit = Number(max);
+  if (!baseUrl || !model || !key || !casesPath || !reportPath || (mode !== "native" && mode !== "json") ||
+      !Number.isInteger(limit) || limit < 1 || limit > 120) throw new Error("invalid live evaluation configuration");
+  let base: URL;
+  try { base = new URL(baseUrl); } catch { throw new Error("invalid configured endpoint"); }
+  if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash) throw new Error("invalid configured endpoint");
+  const endpoint = base.href.replace(/\/+$/, "") + "/chat/completions";
+  const cases = safeCases(casesPath);
+  if (cases.reduce((count, row) => count + row.turns.length, 0) > limit) throw new Error("case count exceeds requested budget");
+
+  const requests: RequestMetrics[] = [];
+  const outcomes: unknown[] = [];
+  const fetchFn: GatewayFetch = async (url, init) => {
+    if (url !== endpoint || requests.length >= limit) throw new Error("request refused by evaluation guard");
+    const started = performance.now();
+    const metric: RequestMetrics = { status: null, durationMs: 0 };
+    requests.push(metric);
+    try {
+      const signal = AbortSignal.any([init.signal, AbortSignal.timeout(10_000)]);
+      const response = await fetch(endpoint, { ...init, signal, redirect: "error" });
+      metric.status = response.status;
+      if (!response.ok) {
+        await response.body?.cancel();
+        return new Response(null, { status: response.status });
+      }
+      const reader = response.body?.getReader();
+      if (!reader) return new Response(null, { status: 502 });
+      const decoder = new TextDecoder();
+      let body = "";
+      let bytes = 0;
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        bytes += part.value.byteLength;
+        if (bytes > 256_000) {
+          await reader.cancel();
+          return new Response(null, { status: 502 });
+        }
+        body += decoder.decode(part.value, { stream: true });
+      }
+      body += decoder.decode();
+      const data = JSON.parse(body);
+      metric.inputTokens = tokenCount(data.usage?.prompt_tokens);
+      metric.outputTokens = tokenCount(data.usage?.completion_tokens);
+      metric.decision = decisionOf(data.choices?.[0]);
+      return new Response(body, { status: response.status });
+    } catch {
+      throw new Error("live request failed");
+    } finally {
+      metric.durationMs = Math.round(performance.now() - started);
+    }
+  };
+  const logger = { info() {}, warn() {}, error() {} };
+  const config = { baseUrl: base.href, model, apiKey: key };
+  const gateway = createOpenAiGateway({ logger, chat: { ...config, assistantToolMode: mode }, vision: config, fetchFn,
+    timeoutMs: 10_000 });
+  try {
+    for (const row of cases) {
+      const env = openEnv(gateway);
+      boot(env.controller);
+      for (const [turn, spec] of row.turns.entries()) {
+        const before = requests.length;
+        const firstLog = env.lines.length;
+        const reply = await env.controller.sendMessage(spec.text);
+        const card = "cards" in reply && reply.cards.length === 1 ? reply.cards[0] : undefined;
+        const kind = card?.toolKind === "account" ? "account" : card?.simulation ? "simulation" : card ? "legacy" : "none";
+        const status = card && spec.decision
+          ? env.controller.resolveAssistantSimulation(card.id, spec.decision) : card?.simulation;
+        const journal = env.controller.searchLedger("", "all");
+        const journalEntries = journal.ok ? journal.days.reduce((count, day) => count + day.rows.length, 0) : null;
+        const reason = env.lines.slice(firstLog).map(line => JSON.parse(line))
+          .find(line => line.event === "assistant_tool_pilot")?.fields?.reason_code;
+        const amountLabel = kind === "simulation" && /^(?:[0-9,]+\.\d{2}) CNY$/.test(card?.amountLabel ?? "") ? card?.amountLabel : undefined;
+        const rendered = card ? env.controller.messages().flatMap(message => message.cards).find(row => row.id === card.id) : undefined;
+        const accountResult = rendered?.toolResult?.split(" · ");
+        const modelDecision = requests.length === before + 1 ? requests[before]?.decision : undefined;
+        const matched = kind === spec.expected.kind && (spec.expected.status === undefined || status === spec.expected.status) &&
+          (spec.expected.outcome === undefined || reason === spec.expected.outcome) &&
+          (spec.expected.modelDecision === undefined || modelDecision === spec.expected.modelDecision) &&
+          (spec.expected.accountName === undefined || accountResult?.[0] === spec.expected.accountName) &&
+          (spec.expected.currency === undefined || (kind === "simulation" ? amountLabel?.endsWith(" " + spec.expected.currency) : accountResult?.[1] === spec.expected.currency)) &&
+          (spec.expected.amountMinor === undefined || amountLabel === formatDisplayMoney(spec.expected.amountMinor, "CNY", false)) &&
+          (spec.decision === undefined || card !== undefined);
+        outcomes.push({ id: row.id, turn: turn + 1, requestCount: requests.length - before,
+          kind, status, amountLabel, modelDecision, matched, localOutcome: typeof reason === "string" && /^[a-z_]{1,30}$/.test(reason) ? reason : undefined, journalEntries });
+        expect(journalEntries).toBe(0);
+        expect(requests.length - before).toBeLessThanOrEqual(1);
+      }
+    }
+    expect(outcomes.every(outcome => !!(outcome as { matched?: boolean }).matched), "synthetic case expectations did not match").toBe(true);
+  } finally {
+    writeFileSync(reportPath, JSON.stringify({ mode, limit, actualRequests: requests.length, requests, outcomes }, null, 2), { flag: "wx" });
+  }
+});

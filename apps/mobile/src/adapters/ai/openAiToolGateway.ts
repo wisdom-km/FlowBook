@@ -4,17 +4,20 @@ type ToolRequest = Parameters<NonNullable<AiGatewayPort["proposeAssistantTool"]>
 export type AssistantGatewayMode = "native" | "json";
 const tools = [
   { type: "function", function: { name: "account_lookup", description: "读取当前个人账本中已有临时引用的单个账户。",
-    parameters: { type: "object", properties: { reference: { type: "string" } }, required: ["reference"], additionalProperties: false } } },
+    parameters: { type: "object", properties: { reference: { type: "string" }, source: { type: "string" } },
+      required: ["reference", "source"], additionalProperties: false } } },
   { type: "function", function: { name: "ledger_simulate", description: "预览明确请求的记账演练。不会生成真实流水。",
-    parameters: { type: "object", properties: { amountMinor: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } },
-      required: ["amountMinor"], additionalProperties: false } } },
+    parameters: { type: "object", properties: { amountMinor: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+      source: { type: "string" }, superseded: { type: "string" } }, required: ["amountMinor", "source"], additionalProperties: false } } },
 ];
 const instruction = [
   "你是流记的个人助手。逐句理解用户完整话语，包括否定、撤回、修正和指代。不得根据词语出现就调用工具。",
   "工具仅有 account_lookup(reference) 和 ledger_simulate(amountMinor)。只选真实意图，拒绝猜测引用、金额或捏造本机执行结果。",
   "account_lookup 仅可用本次 accountReferences 中的值。ledger_simulate 只用于明确请求的演练，人民币最小单位，须为正整数。",
-  '无需工具时输出 {"kind":"answer|clarify|none","text":"..."}，kind 取一个值。不写 Markdown 围栏。',
-  '结构化通道调用工具时输出 {"name":"account.lookup","arguments":{"reference":"A1"}} 或 {"name":"ledger.simulate","arguments":{"amountMinor":100}}。',
+  "提案的 source 必须逐字引用 utterance 中能支持最终动作、引用或金额的片段。不得改写。撤回输出 none，冲突或证据不足输出 clarify。",
+  "用户明确更正一笔演练金额时，args.source 只引用最终金额片段，并在 args.superseded 逐字引用前一个被更正的金额片段。两笔独立金额不得当作更正。",
+  '无需工具时输出 {"kind":"answer|clarify|none"}，kind 取一个值。不写 Markdown 围栏。',
+  '结构化通道工具提案格式为 {"name":"account.lookup","arguments":{"reference":"A1","source":"逐字引用"}} 或 {"name":"ledger.simulate","arguments":{"amountMinor":100,"source":"逐字引用"}}。',
 ].join("\n");
 
 interface ProviderResponse {

@@ -22,7 +22,7 @@ it("preserves withdrawal and surrounding words, hides identifiers, and keeps exp
         return;
       }
       yield { type: "start", transport: "native", name: "account.lookup" };
-      yield { type: "chunk", index: 0, text: '{"reference":"A1"}' };
+      yield { type: "chunk", index: 0, text: '{"reference":"A1","source":"A1"}' };
       yield { type: "complete" };
     },
   });
@@ -43,7 +43,7 @@ it("preserves withdrawal and surrounding words, hides identifiers, and keeps exp
   expect(controller.localReminders("2026-12")).toHaveLength(1);
   expect(requests).toEqual([]);
   await expect(controller.sendMessage("帮我看看微信零钱账户，我的邮箱是alice@example.invalid"))
-    .resolves.toMatchObject({ text: "微信零钱 · CNY · 当前个人账本" });
+    .resolves.toMatchObject({ text: "请确认是否读取本机账户。" });
   expect(requests).toEqual(["帮我看看A1账户，我的邮箱是【隐私1】"]);
 });
 
@@ -62,7 +62,7 @@ it.each(["看看我这个月花了多少钱", "查一下上周的支出"])("lets
     async streamChat() { chatRequests++; return err(domainError("gateway_failed", "fixture")); },
   });
   boot(controller);
-  await expect(controller.sendMessage(text)).resolves.toMatchObject({ text: "模型答复 · 请查看账务中的对应日期。" });
+  await expect(controller.sendMessage(text)).resolves.toMatchObject({ text: "这次没有执行操作。" });
   expect(toolRequests).toBe(1);
   expect(chatRequests).toBe(0);
 });
@@ -109,7 +109,7 @@ it.each(["native", "json"] as const)("executes a fragmented %s proposal from the
       expect(request.text).toContain("A1");
       expect(request.text).not.toContain("微信零钱");
       yield { type: "start", transport, name: "account.lookup" };
-      const body = transport === "native" ? '{"reference":"A1"}' : '{"name":"account.lookup","arguments":{"reference":"A1"}}';
+      const body = transport === "native" ? '{"reference":"A1","source":"A1"}' : '{"name":"account.lookup","arguments":{"reference":"A1","source":"A1"}}';
       yield { type: "chunk", index: 0, text: body.slice(0, 9) };
       yield { type: "chunk", index: 1, text: body.slice(9) };
       yield { type: "complete" };
@@ -117,7 +117,7 @@ it.each(["native", "json"] as const)("executes a fragmented %s proposal from the
   });
   boot(controller);
   await expect(controller.sendMessage("能帮我看看微信零钱这个账户吗")).resolves.toMatchObject({
-    text: "微信零钱 · CNY · 当前个人账本", cards: [],
+    text: "请确认是否读取本机账户。", cards: [expect.objectContaining({ toolKind: "account", simulation: "pending" })],
   });
   expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
 });
@@ -139,9 +139,9 @@ it.each(["interrupt", "duplicate", "foreign-reference"] as const)("refuses a %s 
     ...offline,
     async *proposeAssistantTool() {
       yield { type: "start", transport: "native", name: "account.lookup" };
-      yield { type: "chunk", index: 0, text: variant === "foreign-reference" ? '{"reference":"A99"}' : '{"reference":"A1"}' };
+      yield { type: "chunk", index: 0, text: variant === "foreign-reference" ? '{"reference":"A99","source":"A1"}' : '{"reference":"A1","source":"A1"}' };
       if (variant === "interrupt") return;
-      if (variant === "duplicate") yield { type: "chunk", index: 0, text: '{"reference":"A1"}' };
+      if (variant === "duplicate") yield { type: "chunk", index: 0, text: '{"reference":"A1","source":"A1"}' };
       yield { type: "complete" };
     },
   });
@@ -175,7 +175,7 @@ it("drops a proposal returned after a switch away and back to the original book"
       arrived();
       await held;
       yield { type: "start", transport: "native", name: "account.lookup" };
-      yield { type: "chunk", index: 0, text: '{"reference":"A1"}' };
+      yield { type: "chunk", index: 0, text: '{"reference":"A1","source":"A1"}' };
       yield { type: "complete" };
     },
   });

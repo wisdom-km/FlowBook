@@ -60,7 +60,7 @@ export const testGateway: AiGatewayPort = {
     }
     const transport = request.text.includes("看看") ? "native" : "json";
     const name = amount ? "ledger.simulate" : "account.lookup";
-    const args = JSON.stringify(amount ? { amountMinor: amount } : { reference });
+    const args = JSON.stringify(amount ? { amountMinor: amount, source: request.text } : { reference, source: request.text });
     yield { type: "start", transport, name };
     const payload = transport === "native" ? args : `{"name":"${name}","arguments":${args}}`;
     yield { type: "chunk", index: 0, text: payload.slice(0, 9) };

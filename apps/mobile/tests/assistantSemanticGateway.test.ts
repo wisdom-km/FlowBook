@@ -31,10 +31,10 @@ it.each(["native", "json"] as const)("runs the semantic controller through the %
       const read = !noOp && !answer;
       const choice = read && mode === "native"
         ? { finish_reason: "tool_calls", message: { tool_calls: [
-            { type: "function", function: { name: "account_lookup", arguments: '{"reference":"A1"}' } },
+            { type: "function", function: { name: "account_lookup", arguments: JSON.stringify({ reference: "A1", source: request.utterance }) } },
           ] } }
         : { finish_reason: "stop", message: { content: JSON.stringify(read
-          ? { name: "account.lookup", arguments: { reference: "A1" } }
+          ? { name: "account.lookup", arguments: { reference: "A1", source: request.utterance } }
           : answer ? { kind: "answer", text: "祝你今天顺利。" } : { kind: "none", text: "用户撤回。" }) } };
       evidence.push({ call: request, directory: body.tools ?? body.messages[0].content, reply: choice });
       return new Response(JSON.stringify({ choices: [choice] }));
@@ -42,11 +42,16 @@ it.each(["native", "json"] as const)("runs the semantic controller through the %
   });
   const { controller } = openEnv(gateway);
   boot(controller);
-  await expect(controller.sendMessage("微信零钱是什么币种？我叫小明，邮箱是alice@example.invalid"))
-    .resolves.toMatchObject({ text: "微信零钱 · CNY · 当前个人账本", cards: [] });
+  const pending = await controller.sendMessage("微信零钱是什么币种？我叫小明，邮箱是alice@example.invalid");
+  if (!("cards" in pending)) throw new Error("missing account confirmation");
+  expect(pending.cards[0]).toMatchObject({ simulation: "pending", toolKind: "account" });
+  expect(JSON.stringify(pending)).not.toContain("· CNY");
+  expect(controller.resolveAssistantSimulation(pending.cards[0]!.id, "confirm")).toBe("confirmed");
+  expect(controller.messages().flatMap(turn => turn.cards).find(card => card.id === pending.cards[0]?.id)?.toolResult)
+    .toBe("微信零钱 · CNY · 当前个人账本");
   await expect(controller.sendMessage("微信零钱是什么币种？算了，明天再说。"))
     .resolves.toMatchObject({ text: "这次没有执行操作。", cards: [] });
-  await expect(controller.sendMessage("天气不错")).resolves.toMatchObject({ text: "模型答复 · 祝你今天顺利。" });
+  await expect(controller.sendMessage("天气不错")).resolves.toMatchObject({ text: "这次没有执行操作。" });
   expect(evidence.map(row => row.call)).toEqual([
     expect.objectContaining({ utterance: "A1是什么币种？我叫【隐私2】，邮箱是【隐私1】", accountReferences: ["A1"] }),
     expect.objectContaining({ utterance: "A1是什么币种？算了，明天再说。", accountReferences: ["A1"] }),
@@ -78,7 +83,7 @@ it.each(["native", "json"] as const)("withholds mismatched proposals and fake re
       const read = input.includes("不要查询");
       const fake = input.includes("无需操作");
       const name = read ? "account.lookup" : "ledger.simulate";
-      const args = read ? { reference: "A1" } : { amountMinor: 99999 };
+      const args = read ? { reference: "A1", source: input } : { amountMinor: 99999, source: input };
       const choice = mode === "native" && !fake ? { finish_reason: "tool_calls", message: {
         tool_calls: [{ type: "function", function: { name: name.replace(".", "_"), arguments: JSON.stringify(args) } }],
       } } : { finish_reason: "stop", message: { content: JSON.stringify(fake
@@ -91,7 +96,13 @@ it.each(["native", "json"] as const)("withholds mismatched proposals and fake re
   for (const utterance of ["微信零钱是什么币种", "请演练记录12元", "请演练999.99元,100元",
     "不要查询微信零钱账户", "无需操作"]) {
     const reply = await controller.sendMessage(utterance);
-    expect(reply).toMatchObject({ cards: [] });
+    if (utterance.startsWith("不要查询")) {
+      if (!("cards" in reply)) throw new Error("missing pending read");
+      expect(reply.cards[0]).toMatchObject({ simulation: "pending", toolKind: "account" });
+      expect(controller.resolveAssistantSimulation(reply.cards[0]!.id, "cancel")).toBe("cancelled");
+    } else {
+      expect(reply).toMatchObject({ cards: [] });
+    }
     expect("text" in reply ? reply.text : "").not.toMatch(/已成功记账|微信零钱 · CNY/);
   }
   expect(requests).toBe(5);

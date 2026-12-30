@@ -31,3 +31,32 @@ pnpm --dir apps/mobile exec vitest run tests/assistantRoadmapBaseline.test.ts
 阶段 1 合成网关提供分片原生工具提案和分片结构化 JSON，两条协议共用控制器的账户引用、作用域检查、结果和模拟卡。隐私模式、重复分片、断流、伪造引用和迟到响应均有回归覆盖。
 
 语义入口采用完整脱敏话语，保留否定、撤回及多分句。仅严格完整的本机指令可走快捷操作。网关其余请求不预选动作，模型可以给出追问、普通回答、无需操作或工具提案。实际网关的原生与 JSON 模式均以注入的合成 HTTP 响应验收。个人设置提供显式开关，真实供应商泛化待授权验证。
+
+### 显式真实模型评测
+
+由独立复审会话在本机从安全配置注入进程变量 `FLOWBOOK_LIVE_KEY`、`FLOWBOOK_LIVE_BASE_URL` 和 `FLOWBOOK_LIVE_MODEL`。另外设置 `FLOWBOOK_LIVE_RUN=YES`、`FLOWBOOK_LIVE_MODE=native|json`、`FLOWBOOK_LIVE_CASES` 为合成样本 JSON 路径、`FLOWBOOK_LIVE_REPORT` 为尚不存在的报告路径，以及 `FLOWBOOK_LIVE_MAX_REQUESTS` 为 1 至 120。配置默认关闭，CI 拒绝执行。请求只发送给配置的 HTTPS 端点，禁止重定向与重试，逐请求限时 10 秒。
+
+```powershell
+pnpm --dir apps/mobile exec vitest run --config vitest.assistant-live.config.mts
+```
+
+输入文件是 JSON 数组。每个案例使用新的合成账本，案例内按顺序保留对话与临时引用。示例：
+
+```json
+[
+  {
+    "id": "sim-01",
+    "turns": [
+      {
+        "text": "演示花了十二块五的效果，别真记",
+        "decision": "confirm",
+        "expected": {"kind": "simulation", "amountMinor": 1250, "currency": "CNY", "status": "confirmed"}
+      }
+    ]
+  }
+]
+```
+
+`expected.kind` 必填，可用 `simulation`、`account` 或 `none`，其余断言可选。`decision` 为 `confirm` 或 `cancel`，调用产品控制器对应按钮处理。核对模型分类用 `expected.modelDecision`，核对本轮本地原因码用 `expected.outcome`。已确认账户可传 `expected.accountName` 和 `expected.currency`，账户名称仅在内存比较。报告含实际请求次数、模型决策、提供商报告的 Token、延时、模拟金额、动作状态和断言结果，不写原始话语、账户名称、模型原文、认证头或错误体。Token 缺失则费用无法从本报告核算。
+
+模型提出的账户读取暂需用户确认。解除须取得真实模型在撤回、误提案和歧义变体上的独立复审，并评估直接读取的权限边界。明确本机查询继续直接返回。语义通道的非工具回复只显示本机类别。复合问题的比较部分和可核验普通财务问答留待阶段 3。

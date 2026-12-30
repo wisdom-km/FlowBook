@@ -1,7 +1,7 @@
 import { createAssistantToolExecution, type AssistantToolCall, type Workspace } from "@flowbook/core";
 import { readToolStream } from "../adapters/ai/assistantToolStream";
 import { prepareAssistantUtterance } from "./assistantUtterance";
-import { canExecuteAssistantProposal, isModelExecutionClaim } from "./assistantProposalEvidence";
+import { hasAssistantProposalEvidence } from "./assistantProposalEvidence";
 import type { AppControllerDeps } from "./appControllerTypes";
 import type { StoredCard } from "./chatThread";
 
@@ -10,6 +10,7 @@ interface ScopedSimulation {
   readonly scope: string;
   readonly requestId: string;
   readonly state: Simulation;
+  readonly read?: () => string | null;
 }
 
 export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string, hidden: () => boolean) {
@@ -50,6 +51,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     };
     let call: AssistantToolCall | null;
+    let proposed = false;
     let references: ReadonlyMap<string, string> = new Map();
     if (simulation) {
       call = { name: "ledger.simulate", arguments: { amountMinor: Number(simulation[1] + (simulation[2] ?? "").padEnd(2, "0")) } };
@@ -80,15 +82,14 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         return { text: "当前状态已变化，请重新发起操作。" };
       }
       if (decision && decision.kind !== "tool") {
-        if (isModelExecutionClaim(decision.text)) {
-          done("unverified_claim");
-          return { text: "模型回复包含无法核实的操作结果。本次没有执行操作。" };
-        }
         done(decision.kind);
-        return { text: decision.kind === "none" ? "这次没有执行操作。" : `模型${decision.kind === "clarify" ? "追问" : "答复"} · ${decision.text}` };
+        return { text: decision.kind === "clarify" ? "请补充要办理的事项、账户或金额。" : "这次没有执行操作。" };
       }
       call = decision?.call ?? null;
-      if (call && !canExecuteAssistantProposal(call, request.utterance, references, request.recentAccountReference)) {
+      proposed = true;
+      if (decision?.kind === "tool" &&
+          !hasAssistantProposalEvidence(decision.call, request.utterance, decision.source, references,
+            request.recentAccountReference, decision.superseded)) {
         done("proposal_evidence");
         return { text: "提案缺少明确的账户或金额依据。本次没有执行操作。" };
       }
@@ -100,6 +101,21 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     const runner = createAssistantToolExecution(context, () => active() ? context : { ...context, personal: false },
       (_, reference) => list().find(item => item.id === references.get(reference)) ?? null);
     const id = deps.entryId();
+    if (proposed && call.name === "account.lookup") {
+      const target = call;
+      const state: Simulation = { status: "pending", kind: "account" };
+      cards.set(id, { scope: initialScope, requestId, state, read: () => {
+        if (hidden() || deps.gateway !== gateway) return null;
+        const result = runner.execute(id, target);
+        if (result.status !== "read") return null;
+        recent = { scope: initialScope, accountId: references.get(target.arguments.reference)! };
+        return `${result.account.name} · ${result.account.currency} · 当前个人账本`;
+      } });
+      done("pending");
+      return { text: "请确认是否读取本机账户。", card: {
+        id, title: "查看账户", amountMinor: null, workspaceType: "personal", simulation: state,
+      } satisfies StoredCard };
+    }
     const receipt = runner.execute(id, call);
     done(receipt.status === "refused" ? receipt.reason : receipt.status);
     if (receipt.status === "read" && call.name === "account.lookup") {
@@ -118,7 +134,14 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     const card = cards.get(id);
     if (!card) return "expired";
     if (card.state.status !== "pending") return card.state.status;
-    card.state.status = card.scope !== scope() ? "expired" : decision === "confirm" ? "confirmed" : "cancelled";
+    if (card.scope !== scope()) card.state.status = "expired";
+    else if (decision === "cancel") card.state.status = "cancelled";
+    else if (!card.read) card.state.status = "confirmed";
+    else {
+      const result = card.read();
+      if (result) card.state.result = result;
+      card.state.status = result ? "confirmed" : "expired";
+    }
     deps.logger.info("assistant_tool_pilot", card.requestId, "mobile.assistant", {
       route: "simulation", reason_code: card.state.status,
     });

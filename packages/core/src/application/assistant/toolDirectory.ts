@@ -12,8 +12,8 @@ export type AssistantToolReply =
   | { readonly transport: "json"; readonly finished: boolean; readonly text: string };
 
 export type AssistantDecision =
-  | { readonly kind: "tool"; readonly call: AssistantToolCall }
-  | { readonly kind: "answer" | "clarify" | "none"; readonly text: string };
+  | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
+  | { readonly kind: "answer" | "clarify" | "none" };
 
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -109,13 +109,32 @@ export function readAssistantToolReply(reply: AssistantToolReply): AssistantTool
 }
 
 export function readAssistantDecision(reply: AssistantToolReply): AssistantDecision | null {
-  const call = readAssistantToolReply(reply);
-  if (call) return { kind: "tool", call };
-  if (reply.transport !== "json" || !reply.finished || typeof reply.text !== "string") return null;
-  const fields = readWireObject(reply.text);
-  if (fields?.size !== 2) return null;
-  const kind = stringToken(fields.get("kind"));
-  const text = stringToken(fields.get("text"));
-  return (kind === "answer" || kind === "clarify" || kind === "none") &&
-    typeof text === "string" && text.trim().length > 0 && text.length <= 1000 ? { kind, text } : null;
+  if (!reply.finished) return null;
+  let name: unknown;
+  let args: WireObject | null = null;
+  if (reply.transport === "native") {
+    const call = reply.calls.length === 1 ? record(reply.calls[0]) : null;
+    if (!call || Object.keys(call).length !== 2 || typeof call.arguments !== "string") return null;
+    name = call.name;
+    args = readWireObject(call.arguments);
+  } else {
+    const fields = readWireObject(reply.text, true);
+    const kind = stringToken(fields?.get("kind"));
+    if ((kind === "answer" || kind === "clarify" || kind === "none") &&
+        (fields?.size === 1 || (fields?.size === 2 && typeof stringToken(fields.get("text")) === "string"))) return { kind };
+    const raw = fields?.get("arguments");
+    if (fields?.size !== 2 || !raw || typeof raw === "string") return null;
+    name = stringToken(fields.get("name"));
+    args = raw;
+  }
+  const source = stringToken(args?.get("source"));
+  const superseded = stringToken(args?.get("superseded"));
+  if (!args || typeof source !== "string" || !source.trim() || source.length > 2000) return null;
+  if (args.has("superseded") && (name !== "ledger.simulate" || typeof superseded !== "string" ||
+      !superseded.trim() || superseded.length > 2000)) return null;
+  const payload = new Map(args);
+  payload.delete("source");
+  payload.delete("superseded");
+  const call = fromWire(name, payload);
+  return call ? { kind: "tool", call, source, ...(typeof superseded === "string" ? { superseded } : {}) } : null;
 }

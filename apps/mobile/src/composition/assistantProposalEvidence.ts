@@ -1,31 +1,23 @@
 import type { AssistantToolCall } from "@flowbook/core";
+import { readMoneyMentions } from "./assistantMoneyEvidence";
 
-export function canExecuteAssistantProposal(
-  call: AssistantToolCall,
-  utterance: string,
-  references: ReadonlyMap<string, string>,
-  recentReference?: string,
-): boolean {
-  const text = utterance.normalize("NFKC").replace(/[\u200B-\u200D\u2060\uFEFF]/g, "");
-  if (/(?:算了|取消|撤回|无需|不用|不要|不必|不想|不查|先不|别)/.test(text)) return false;
+export function hasAssistantProposalEvidence(call: AssistantToolCall, utterance: string, source: string,
+  references: ReadonlyMap<string, string>, recentReference?: string, superseded?: string): boolean {
+  if (!utterance.includes(source)) return false;
   if (call.name === "account.lookup") {
     const ref = call.arguments.reference;
-    if (!references.has(ref)) return false;
-    return new RegExp(`\\b${ref}\\b`).test(text)
-      || (ref === recentReference && /(?:它|这张|那张|这笔|那个|刚才的|上一个)/.test(text));
+    return references.has(ref) && (new RegExp(`\\b${ref}\\b`).test(source) || ref === recentReference);
   }
-  if (!/(?:演练|模拟)/.test(text)) return false;
-  const amounts = [...text.matchAll(/(?<![\d.+-])([+-]?[0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?)\s*(?:人民币\s*)?元/g)];
-  if (amounts.length !== 1) return false;
-  const spelling = /^((?:[0-9]+|[1-9]\d{0,2}(?:,\d{3})+))(?:\.([0-9]{1,2}))?$/.exec(amounts[0]![1]!);
-  if (!spelling) return false;
-  const minor = Number(spelling[1]!.replace(/,/g, "") + (spelling[2] ?? "").padEnd(2, "0"));
-  return Number.isSafeInteger(minor) && minor === call.arguments.amountMinor;
-}
-
-export function isModelExecutionClaim(value: string): boolean {
-  const text = value.normalize("NFKC").replace(/[\s\u200B-\u200D\u2060\uFEFF]/g, "");
-  const operation = "(?:记账|入账|流水|扣款|付款|还款|转账|提醒|录入|保存|撤销|新增|创建|删除|修改)";
-  const completed = "(?:已经|已|成功|完成|办妥|搞定)";
-  return new RegExp(`${completed}[^，。！？；]{0,12}${operation}|${operation}[^，。！？；]{0,8}${completed}|(?:我|本次)为你(?:完成|记录|处理|保存)`).test(text);
+  const mentions = readMoneyMentions(utterance);
+  const final = readMoneyMentions(source);
+  if (final.length !== 1 || final[0]?.minor !== call.arguments.amountMinor) return false;
+  if (!superseded) return mentions.length === 1 && mentions[0]?.minor === final[0].minor;
+  if (mentions.length !== 2 || !utterance.includes(superseded)) return false;
+  const prior = readMoneyMentions(superseded);
+  // The original and final evidence must cover two distinct mentions in order.
+  const earlier = mentions[0]!;
+  const later = mentions[1]!;
+  return prior.length === 1 && prior[0]?.minor !== null && prior[0]?.text === earlier.text &&
+    final[0].text === later.text && later.minor === final[0].minor && earlier.minor !== later.minor &&
+    utterance.indexOf(superseded) + superseded.length <= utterance.lastIndexOf(source);
 }
