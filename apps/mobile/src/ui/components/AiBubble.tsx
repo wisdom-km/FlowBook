@@ -158,13 +158,13 @@ export function AiBubble(props: AiBubbleProps) {
                   <Text style={{ color: theme.ink }}>取消</Text>
                 </Pressable>
                 <Pressable accessibilityRole="button" onPress={() => props.onSimulation?.(card.id, "confirm", card.toolKind)} style={styles.simulationButton}>
-                  <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{card.toolKind === "reminder" ? "确认取消提醒" : card.toolKind === "account" ? "确认查看" : "确认模拟"}</Text>
+                  <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{card.toolKind === "reminder" ? "确认" : card.toolKind === "account" ? "确认查看" : "确认模拟"}</Text>
                 </Pressable>
               </View>
             ) : (
               <Text accessibilityLiveRegion="polite" style={{ color: theme.inkMuted }}>
                 {card.toolKind === "reminder" ?
-                  { confirmed: card.toolResult ?? "已取消提醒。", cancelled: "已保留提醒。", expired: "取消请求已失效。" }[card.simulation] : card.toolKind === "account"
+                  { confirmed: card.toolResult ?? "提醒已更新。", cancelled: "已保留原提醒。", expired: "提醒请求已失效。" }[card.simulation] : card.toolKind === "account"
                   ? { confirmed: card.toolResult ?? "账户结果已隐藏。", cancelled: "已取消读取。", expired: "查看请求已失效。" }[card.simulation]
                   : { confirmed: "已确认模拟，流水保持原样。", cancelled: "已取消模拟。", expired: "模拟已失效，请重新发起。" }[card.simulation]}
               </Text>
