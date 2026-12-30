@@ -12,6 +12,11 @@ const tools = [
   { type: "function", function: { name: "reminder_reschedule", description: "用户明确修改近期提醒时刻时提出改期。",
     parameters: { type: "object", properties: { reference: { type: "string" }, time: { type: "string" }, source: { type: "string" } },
       required: ["reference", "time", "source"], additionalProperties: false } } },
+  ...(["cancel", "undo"] as const).map(action => ({
+    type: "function", function: { name: "reminder_" + action, description: action === "cancel" ? "取消当前会话明确选中的提醒。" : "撤销本会话的上次提醒取消。",
+      parameters: { type: "object", properties: { reference: { type: "string" }, source: { type: "string" } },
+        required: ["reference", "source"], additionalProperties: false } },
+  })),
 ];
 const instruction = [
   "你是流记的个人助手。逐句理解用户完整话语，包括否定、撤回、修正和指代。不得根据词语出现就调用工具。",
@@ -22,6 +27,7 @@ const instruction = [
   '无需工具时只输出 {"kind":"answer"}、{"kind":"none"} 或 {"kind":"clarify","reason":"amount|account|intent"}，reason 取一个值。不加额外字段或 Markdown 围栏。',
   '结构化通道工具提案格式为 {"name":"account.lookup","arguments":{"reference":"A1","source":"逐字引用"}} 或 {"name":"ledger.simulate","arguments":{"amountMinor":100,"source":"逐字引用"}}。',
   '修改近期提醒的时刻只可使用 recentReminderReference。JSON 名称 reminder.reschedule，arguments 包含 reference、24 小时制 time 及逐字时间来源 source。无法判定对象、撤回或时间冲突时澄清。',
+  '取消或撤销单条提醒的 JSON 名称为 reminder.cancel 或 reminder.undo，arguments 包含 reference 和完整逐字指令 source。只可引用 recentReminderReference。',
 ].join("\n");
 
 interface ProviderResponse {
@@ -30,7 +36,8 @@ interface ProviderResponse {
     readonly message?: { readonly content?: unknown; readonly tool_calls?: readonly unknown[] };
   }[];
 }
-const providerNames = new Map([["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_reschedule", "reminder.reschedule"]]);
+const providerNames = new Map([["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_reschedule", "reminder.reschedule"],
+  ["reminder_cancel", "reminder.cancel"], ["reminder_undo", "reminder.undo"]]);
 
 function nativeAction(value: unknown): { readonly name: string; readonly args: string } | null {
   if (typeof value !== "object" || value === null || !("type" in value) || value.type !== "function" ||

@@ -13,7 +13,8 @@ export type AssistantToolReply =
 
 export type AssistantDecision =
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
-  | { readonly kind: "reminder"; readonly reference: "R1"; readonly time: string; readonly source: string }
+  | { readonly kind: "reminder"; readonly action: "reschedule"; readonly reference: "R1"; readonly time: string; readonly source: string }
+  | { readonly kind: "reminder"; readonly action: "cancel" | "undo"; readonly reference: "R1"; readonly source: string }
   | { readonly kind: "answer" | "none" }
   | { readonly kind: "clarify"; readonly reason?: "amount" | "account" | "intent" };
 
@@ -139,7 +140,11 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
     const ref = stringToken(args.get("reference"));
     const time = stringToken(args.get("time"));
     return args.size === 3 && ref === "R1" && typeof time === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
-      ? { kind: "reminder", reference: ref, time, source } : null;
+      ? { kind: "reminder", action: "reschedule", reference: ref, time, source } : null;
+  }
+  if (name === "reminder.cancel" || name === "reminder.undo") {
+    return args.size === 2 && stringToken(args.get("reference")) === "R1"
+      ? { kind: "reminder", action: name === "reminder.cancel" ? "cancel" : "undo", reference: "R1", source } : null;
   }
   if (args.has("superseded") && (name !== "ledger.simulate" || typeof superseded !== "string" ||
       !superseded.trim() || superseded.length > 2000)) return null;

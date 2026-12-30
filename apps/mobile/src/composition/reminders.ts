@@ -7,6 +7,7 @@ import {
   deleteLocalReminder, findReminder, queryReminders, saveLocalReminder, type LocalReminder,
 } from "../adapters/sqlite/localReminders";
 import type { AppControllerDeps } from "./appControllerTypes";
+import { hasRescheduleTimeEvidence } from "./reminderTimeEvidence";
 
 export type AlarmStatus = "exact" | "approximate" | "blocked" | "unavailable";
 export interface ReminderAlarmPort {
@@ -32,6 +33,8 @@ export interface ReminderTarget {
 export function bindReminders(deps: AppControllerDeps, current: () => Workspace | null, db: () => SqlExecutor | null) {
   const drafts = new Map<string, ReminderEdit>();
   let recent: { scope: string; id: string } | undefined;
+  let cancelled: { scope: string; reminder: LocalReminder } | undefined;
+  let mutationRevision = 0;
   function failure(reason: string, message: string) {
     const requestId = deps.requestId();
     deps.logger.warn("reminder_failed", requestId, "mobile.reminder", { reason_code: reason });
@@ -72,6 +75,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
       const saved = await saveReminder({ ...fields, workspaceId: workspace.id });
       if (!saved.ok) return { text: saved.message };
       if (scope) recent = { scope, id: saved.id };
+      cancelled = undefined;
       const status = saved.status === "exact" ? "系统提醒已排程。" : saved.status === "approximate" ? "系统通知可能延迟。" : "系统通知当前不可用。";
       return { text: `已保存提醒：${fields.date} ${fields.time} · ${fields.title}。${status}可在日历编辑。` };
     } catch {
@@ -80,25 +84,78 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     }
   }
 
-  function recentReference(scope: string): "R1" | undefined {
-    return recent?.scope === scope ? "R1" : undefined;
+  function freezeReference(workspace: Workspace, scope: string) {
+    const revision = mutationRevision;
+    const id = recent?.scope === scope ? recent.id : undefined;
+    const storage = db();
+    const selected = id && storage ? findReminder(storage, workspace.id, id) : null;
+    return {
+      reference: id ? "R1" as const : undefined,
+      valid: () => {
+        if (!id || recent?.scope !== scope || recent.id !== id || mutationRevision !== revision || !authorize(workspace.id)) return false;
+        const current = storage ? findReminder(storage, workspace.id, id) : null;
+        return (current?.revision ?? null) === (selected?.revision ?? null);
+      },
+    };
   }
 
   async function reschedule(workspace: Workspace, scope: string, text: string, time: string, source: string) {
-    if (recent?.scope !== scope || !authorize(workspace.id) || text.normalize("NFKC").trim() !==
-        `改到${source.normalize("NFKC").trim()}`) return "请明确要修改的提醒和新时间。";
+    if (recent?.scope !== scope || !authorize(workspace.id)) return "请明确要修改的提醒和新时间。";
     const storage = db();
     const original = storage ? findReminder(storage, workspace.id, recent.id) : null;
     if (!original) return "找不到最近的提醒，请从日历打开。";
-    const evidenceTitle = "核对时刻";
-    const fields = parseReminderRequest(`提醒我${original.date} ${source} ${evidenceTitle}`, new Date(deps.now()), true);
-    if (fields?.title !== evidenceTitle || fields.time !== time) return "请明确新时间。";
+    if (!hasRescheduleTimeEvidence(text, source, original.date, original.time, time, new Date(deps.now()))) return "请明确新时间。";
     if (original.time === time) return `提醒时间已是 ${original.date} ${time}。`;
     const saved = await saveReminder({ ...original, time });
     if (!saved.ok) return saved.message;
+    cancelled = undefined;
     const notification = saved.status === "exact" ? "系统提醒已重新排程。" :
       saved.status === "approximate" ? "系统通知可能延迟。" : "系统通知当前不可用。";
     return `已改期：${original.date} ${time} · ${original.title}。${notification}`;
+  }
+
+  async function cancelRecent(workspace: Workspace, scope: string, text: string, source: string) {
+    const storage = db();
+    const command = text.normalize("NFKC").trim();
+    if (!storage || recent?.scope !== scope || !authorize(workspace.id) ||
+        source.normalize("NFKC").trim() !== command || !["取消明天的", "取消刚才的提醒"].includes(command)) {
+      return "请明确要取消的提醒。";
+    }
+    const original = findReminder(storage, workspace.id, recent.id);
+    const tomorrow = new Date(deps.now());
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    if (!original || (command === "取消明天的" && original.date !== localDay(tomorrow))) return "没有匹配到近期提醒。";
+    if (queryReminders(storage, workspace.id, original.date.slice(0, 7)).filter(item => item.date === original.date).length > 1 &&
+        command === "取消明天的") return "当天有多条提醒，请到日历选择一条。";
+    const result = await cancelReminder(original);
+    if (!result.ok) return result.message;
+    cancelled = { scope, reminder: original };
+    return `已取消提醒：${original.date} ${original.time} · ${original.title}。`;
+  }
+
+  async function undoCancellation(workspace: Workspace, scope: string, text: string, source: string) {
+    const pending = cancelled;
+    const storage = db();
+    const command = text.normalize("NFKC").trim();
+    if (!pending || pending.scope !== scope || pending.reminder.workspaceId !== workspace.id || !authorize(workspace.id) ||
+        !storage || !["撤销", "撤销取消提醒"].includes(command) || source.normalize("NFKC").trim() !== command) {
+      return "没有可撤销的提醒取消。";
+    }
+    const item = pending.reminder;
+    const at = reminderTime(item);
+    if (at === null || at <= new Date(deps.now()).valueOf()) return "原提醒时间已过，请在日历新增提醒。";
+    try {
+      saveLocalReminder(storage, workspace.id, item.id, item, at, undefined, item.revision + 1);
+    } catch {
+      return failure("reminder_conflict", "原提醒状态已经变化，请查看日历。").message;
+    }
+    cancelled = undefined;
+    recent = { scope, id: item.id };
+    mutationRevision++;
+    const status = await syncReminders(item.id);
+    const notification = status === "exact" ? "系统提醒已重新排程。" :
+      status === "approximate" ? "系统通知可能延迟。" : "系统通知当前不可用。";
+    return `已恢复提醒：${item.date} ${item.time} · ${item.title}。${notification}`;
   }
 
   async function syncReminders(expectedId?: string): Promise<AlarmStatus> {
@@ -138,6 +195,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     try {
       const saved = saveLocalReminder(storage, input.workspaceId, id, { ...input, title: input.title.trim() }, at, input.revision);
       if (!saved) return failure("reminder_conflict", "提醒已变化，请重新打开。");
+      mutationRevision++;
     } catch {
       return failure("storage_write_failed", "提醒没有保存，请重试。");
     }
@@ -151,6 +209,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     if (!storage || !authorize(input.workspaceId)) return failure("workspace_or_expired", "这条提醒不属于当前账本。");
     try {
       if (!deleteLocalReminder(storage, input.workspaceId, input.id, input.revision)) return failure("reminder_conflict", "提醒已变化，请重新打开。");
+      mutationRevision++;
     } catch {
       return failure("storage_write_failed", "提醒没有取消，请重试。");
     }
@@ -197,6 +256,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
   }
 
   return {
-    makeDraft, handleMessage, recentReference, reschedule, api: { reminderDraft, blankReminder, localReminders, saveReminder, cancelReminder, openReminder, syncReminders, exactReminderSettings, allowReminderNotifications },
+    makeDraft, handleMessage, freezeReference, reschedule, cancelRecent, undoCancellation,
+    api: { reminderDraft, blankReminder, localReminders, saveReminder, cancelReminder, openReminder, syncReminders, exactReminderSettings, allowReminderNotifications },
   };
 }

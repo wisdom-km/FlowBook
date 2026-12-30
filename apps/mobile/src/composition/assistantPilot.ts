@@ -19,7 +19,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   let recent: { readonly scope: string; readonly accountId: string } | undefined;
 
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
-    reminder: Pick<ReturnType<typeof bindReminders>, "recentReference" | "reschedule">) {
+    reminder: Pick<ReturnType<typeof bindReminders>, "freezeReference" | "reschedule" | "cancelRecent" | "undoCancellation">) {
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
     const simulation = /^模拟记账\s*([0-9]+)(?:\.([0-9]{1,2}))?\s*元$/.exec(text.normalize("NFKC").trim());
     const shortcut = /^查询账户\s+([^\r\n,，。;；！？!?]{1,80})$/.exec(text.trim())?.[1]?.trim();
@@ -71,22 +71,35 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       }
       references = request.references;
       let decision;
+      const frozenReminder = reminder.freezeReference(workspace, initialScope);
       try {
         decision = await readToolStream(gateway.proposeAssistantTool({
           requestId, text: request.utterance, accountReferences: [...references.keys()],
           recentAccountReference: request.recentAccountReference, sentAt, timeZone: context.timeZone,
-          recentReminderReference: reminder.recentReference(initialScope),
+          recentReminderReference: frozenReminder.reference,
         }));
       } catch {
         decision = null;
       }
-      if (decision?.kind === "reminder") {
-        done("reminder_proposal");
-        return { text: await reminder.reschedule(workspace, initialScope, text, decision.time, decision.source) };
-      }
       if (!active() || hidden() || deps.gateway !== gateway) {
         done("scope");
         return { text: "当前状态已变化，请重新发起操作。" };
+      }
+      if (decision?.kind === "reminder") {
+        try {
+          if (!frozenReminder.valid()) {
+            done("reminder_stale");
+            return { text: "提醒已变化，请重新发起操作。" };
+          }
+          done("reminder_proposal");
+          const result = decision.action === "reschedule" ? await reminder.reschedule(workspace, initialScope, text, decision.time, decision.source) :
+            decision.action === "cancel" ? await reminder.cancelRecent(workspace, initialScope, text, decision.source) :
+            await reminder.undoCancellation(workspace, initialScope, text, decision.source);
+          return { text: result };
+        } catch {
+          done("reminder_storage");
+          return { text: "无法核对提醒状态，请在日历查看。" };
+        }
       }
       if (decision && decision.kind !== "tool") {
         done(decision.kind);

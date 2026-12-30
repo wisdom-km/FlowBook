@@ -64,6 +64,7 @@ interface RequestMetrics {
   decision?: string;
   validatedDecision?: string;
   proposedAmountMinor?: number;
+  proposedReminderTime?: string;
 }
 
 function safeCases(path: string): readonly SyntheticCase[] {
@@ -87,12 +88,13 @@ function tokenCount(value: unknown): number | undefined {
 function decisionOf(choice: { finish_reason?: unknown; message?: { content?: unknown; tool_calls?: unknown } } | undefined) {
   if (choice?.finish_reason === "tool_calls" && Array.isArray(choice.message?.tool_calls)) {
     const name = choice.message.tool_calls[0]?.function?.name;
-    return name === "account_lookup" || name === "ledger_simulate" || name === "reminder_reschedule" ? name : "invalid";
+    return ["account_lookup", "ledger_simulate", "reminder_reschedule", "reminder_cancel", "reminder_undo"].includes(name)
+      ? name : "invalid";
   }
   if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string") return "incomplete";
   try {
     const value = JSON.parse(choice.message.content);
-    const kinds = ["answer", "clarify", "none", "account.lookup", "ledger.simulate", "reminder.reschedule"];
+    const kinds = ["answer", "clarify", "none", "account.lookup", "ledger.simulate", "reminder.reschedule", "reminder.cancel", "reminder.undo"];
     return kinds.find(kind => kind === (value.kind ?? value.name)) ?? "invalid";
   } catch { return "invalid"; }
 }
@@ -101,7 +103,8 @@ function validatedDecisionOf(choice: { finish_reason?: unknown; message?: { cont
   const calls = choice?.message?.tool_calls;
   const fn = Array.isArray(calls) && calls.length === 1 && calls[0]?.type === "function" ? calls[0].function : null;
   const name = fn?.name === "ledger_simulate" ? "ledger.simulate" : fn?.name === "account_lookup" ? "account.lookup" :
-    fn?.name === "reminder_reschedule" ? "reminder.reschedule" : null;
+    fn?.name === "reminder_reschedule" ? "reminder.reschedule" : fn?.name === "reminder_cancel" ? "reminder.cancel" :
+      fn?.name === "reminder_undo" ? "reminder.undo" : null;
   const args = fn?.arguments as unknown;
   const content = choice?.message?.content;
   return name && typeof args === "string" && choice?.finish_reason === "tool_calls"
@@ -164,9 +167,10 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
       metric.decision = decisionOf(data.choices?.[0]);
       const validated = validatedDecisionOf(data.choices?.[0]);
       metric.validatedDecision = validated?.kind === "tool" ? validated.call.name :
-        validated?.kind === "reminder" ? "reminder.reschedule" : validated?.kind ?? "invalid";
+        validated?.kind === "reminder" ? `reminder.${validated.action}` : validated?.kind ?? "invalid";
       metric.proposedAmountMinor = validated?.kind === "tool" && validated.call.name === "ledger.simulate"
         ? validated.call.arguments.amountMinor : undefined;
+      metric.proposedReminderTime = validated?.kind === "reminder" && validated.action === "reschedule" ? validated.time : undefined;
       return new Response(body, { status: response.status });
     } catch {
       throw new Error("live request failed");

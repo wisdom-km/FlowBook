@@ -41,12 +41,12 @@ export function isReminderRequest(text: string): boolean {
 }
 
 function parseTimedReminder(text: string, now: Date): ReminderFields | null {
-  const match = /^(?:请\s*)?(?:提醒我|帮我设置(?:一个)?提醒)[，：:\s]*(今天|明天|后天|\d{4}-\d{2}-\d{2})\s*(上午|早上|中午|下午|晚上)?\s*(\d{1,2}|[零一二两三四五六七八九十]{1,3})\s*(?:(?:点|时)(半|\d{1,2}分?)?|[:：](\d{2}))[，、：:\s]*(.+)$/u.exec(text.trim());
+  const match = /^(?:请\s*)?(?:提醒我|帮我设置(?:一个)?提醒)[，：:\s]*(今天|明天|后天|\d{4}-\d{2}-\d{2})\s*(上午|早上|中午|下午|晚上|傍晚)?\s*(\d{1,2}|[零一二两三四五六七八九十]{1,3})\s*(?:(?:点|时)(半|\d{1,2}分?)?|[:：](\d{2}))[，、：:\s]*(.+)$/u.exec(text.trim());
   if (!match) return null;
   const [, day, period, hourText, afterPoint, colonMinute, title] = match;
   let hour = hourOf(hourText ?? "");
   if (hour < 0 || hour > (period ? 12 : 23) || (period && hour === 0)) return null;
-  if (period === "下午" || period === "晚上" || (period === "中午" && hour < 11)) hour = hour % 12 + 12;
+  if (period === "下午" || period === "晚上" || period === "傍晚" || (period === "中午" && hour < 11)) hour = hour % 12 + 12;
   if ((period === "上午" || period === "早上") && hour === 12) return null;
   const minute = afterPoint === "半" ? 30 : Number(afterPoint?.replace(/分$/, "") ?? colonMinute ?? "0");
   if (minute > 59) return null;
@@ -76,7 +76,7 @@ export function parseReminderRequest(text: string, now: Date, allowSuggestedTime
   // date must be clarified explicitly rather than rolled into another period.
   if (date < localDay(now)) return null;
   const title = remainder?.trim() ?? "";
-  if (/^(?:上午|早上|中午|下午|晚上|(?:\d+|[零一二两三四五六七八九十]+)\s*(?:点|时|[:：]))/.test(title)) {
+  if (/^(?:上午|早上|中午|下午|晚上|傍晚|(?:\d+|[零一二两三四五六七八九十]+)\s*(?:点|时|[:：]))/.test(title)) {
     return parseTimedReminder(`提醒我${date} ${title}`, now);
   }
   const fields = { title, date, time: "09:00", suggestedTime: true as const };
