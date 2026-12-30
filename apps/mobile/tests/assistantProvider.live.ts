@@ -45,6 +45,7 @@ interface RequestMetrics {
   inputTokens?: number;
   outputTokens?: number;
   decision?: string;
+  validatedDecision?: string;
   proposedAmountMinor?: number;
 }
 
@@ -79,16 +80,17 @@ function decisionOf(choice: { finish_reason?: unknown; message?: { content?: unk
   } catch { return "invalid"; }
 }
 
-function proposedAmountOf(choice: { finish_reason?: unknown; message?: { content?: unknown; tool_calls?: unknown } } | undefined) {
+function validatedDecisionOf(choice: { finish_reason?: unknown; message?: { content?: unknown; tool_calls?: unknown } } | undefined) {
   const calls = choice?.message?.tool_calls;
-  const args = Array.isArray(calls) && calls.length === 1 && calls[0]?.function?.name === "ledger_simulate"
-    ? calls[0].function.arguments as unknown : null;
+  const fn = Array.isArray(calls) && calls.length === 1 && calls[0]?.type === "function" ? calls[0].function : null;
+  const name = fn?.name === "ledger_simulate" ? "ledger.simulate" : fn?.name === "account_lookup" ? "account.lookup" : null;
+  const args = fn?.arguments as unknown;
   const content = choice?.message?.content;
-  const decision = typeof args === "string" && choice?.finish_reason === "tool_calls"
-    ? readAssistantDecision({ transport: "native", finished: true, calls: [{ name: "ledger.simulate", arguments: args }] })
-    : typeof content === "string" && choice?.finish_reason === "stop"
+  return name && typeof args === "string" && choice?.finish_reason === "tool_calls"
+    ? readAssistantDecision({ transport: "native", finished: true, calls: [{ name, arguments: args }] })
+    : typeof content === "string" && choice?.finish_reason === "stop" &&
+      (calls == null || (Array.isArray(calls) && calls.length === 0))
       ? readAssistantDecision({ transport: "json", finished: true, text: content }) : null;
-  return decision?.kind === "tool" && decision.call.name === "ledger.simulate" ? decision.call.arguments.amountMinor : undefined;
 }
 
 it("runs only an explicitly authorized synthetic provider evaluation", async () => {
@@ -142,7 +144,10 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
       metric.inputTokens = tokenCount(data.usage?.prompt_tokens);
       metric.outputTokens = tokenCount(data.usage?.completion_tokens);
       metric.decision = decisionOf(data.choices?.[0]);
-      metric.proposedAmountMinor = proposedAmountOf(data.choices?.[0]);
+      const validated = validatedDecisionOf(data.choices?.[0]);
+      metric.validatedDecision = validated?.kind === "tool" ? validated.call.name : validated?.kind ?? "invalid";
+      metric.proposedAmountMinor = validated?.kind === "tool" && validated.call.name === "ledger.simulate"
+        ? validated.call.arguments.amountMinor : undefined;
       return new Response(body, { status: response.status });
     } catch {
       throw new Error("live request failed");
@@ -182,7 +187,8 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
           (spec.expected.amountMinor === undefined || amountLabel === formatDisplayMoney(spec.expected.amountMinor, "CNY", false)) &&
           (spec.decision === undefined || card !== undefined);
         outcomes.push({ id: row.id, turn: turn + 1, requestCount: requests.length - before,
-          kind, status, amountLabel, modelDecision, matched, localOutcome: typeof reason === "string" && /^[a-z_]{1,30}$/.test(reason) ? reason : undefined, journalEntries });
+          kind, status, amountLabel, modelDecision, validatedDecision: requests.length === before + 1 ? requests[before]?.validatedDecision : undefined,
+          matched, localOutcome: typeof reason === "string" && /^[a-z_]{1,30}$/.test(reason) ? reason : undefined, journalEntries });
         expect(journalEntries).toBe(0);
         expect(requests.length - before).toBeLessThanOrEqual(1);
       }

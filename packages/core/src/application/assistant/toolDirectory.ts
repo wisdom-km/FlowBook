@@ -13,7 +13,8 @@ export type AssistantToolReply =
 
 export type AssistantDecision =
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
-  | { readonly kind: "answer" | "clarify" | "none" };
+  | { readonly kind: "answer" | "none" }
+  | { readonly kind: "clarify"; readonly reason?: "amount" | "account" | "intent" };
 
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -120,6 +121,9 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
   } else {
     const fields = readWireObject(reply.text, true);
     const kind = stringToken(fields?.get("kind"));
+    const reason = stringToken(fields?.get("reason"));
+    const hasReason = reason === "amount" || reason === "account" || reason === "intent";
+    if (kind === "clarify" && hasReason && fields?.size === 2) return { kind, reason };
     if ((kind === "answer" || kind === "clarify" || kind === "none") &&
         (fields?.size === 1 || (fields?.size === 2 && typeof stringToken(fields.get("text")) === "string"))) return { kind };
     const raw = fields?.get("arguments");

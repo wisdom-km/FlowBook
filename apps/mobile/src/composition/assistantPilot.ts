@@ -83,7 +83,9 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       }
       if (decision && decision.kind !== "tool") {
         done(decision.kind);
-        return { text: decision.kind === "clarify" ? "请补充要办理的事项、账户或金额。" : "这次没有执行操作。" };
+        return { text: decision.kind !== "clarify" ? "这次没有执行操作。" :
+          decision.reason === "amount" ? "请明确一笔金额和币种，例如 12.50 元。" :
+          decision.reason === "account" ? "请明确要查看的账户。" : "请补充要办理的事项、账户或金额。" };
       }
       call = decision?.call ?? null;
       proposed = true;
@@ -91,7 +93,8 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           !hasAssistantProposalEvidence(decision.call, request.utterance, decision.source, references,
             request.recentAccountReference, decision.superseded)) {
         done("proposal_evidence");
-        return { text: "提案缺少明确的账户或金额依据。本次没有执行操作。" };
+        return { text: decision.call.name === "ledger.simulate" ? "请明确要演练的一笔金额和币种，例如 12.50 元。" :
+          "请明确要查看的账户。本次没有读取账户。" };
       }
     }
     if (!call) {

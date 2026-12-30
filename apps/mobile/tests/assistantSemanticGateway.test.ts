@@ -74,6 +74,28 @@ it("leaves the actual tool gateway disabled unless the chat endpoint opts in", (
   expect(gateway.proposeAssistantTool).toBeUndefined();
 });
 
+it("renders a bounded amount clarification and independently asks when amount evidence fails", async () => {
+  const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: "native" }, vision: endpoint,
+    fetchFn: async (_, init) => {
+      const { utterance } = JSON.parse(JSON.parse(init.body).messages[1].content);
+      const choice = utterance.includes("五六")
+        ? { finish_reason: "stop", message: { tool_calls: [], content: '{"kind":"clarify","reason":"amount"}' } }
+        : { finish_reason: "tool_calls", message: { tool_calls: [{ type: "function", function: {
+          name: "ledger_simulate", arguments: JSON.stringify({ amountMinor: 1200000, source: "一万二元" }),
+        } }] } };
+      return new Response(JSON.stringify({ choices: [choice] }));
+    },
+  });
+  const { controller } = openEnv(gateway);
+  boot(controller);
+  await expect(controller.sendMessage("帮我预演十二块五六的支出")).resolves.toMatchObject({
+    text: "请明确一笔金额和币种，例如 12.50 元。", cards: [],
+  });
+  await expect(controller.sendMessage("帮我演示一笔一万二元的支出")).resolves.toMatchObject({
+    text: "请明确要演练的一笔金额和币种，例如 12.50 元。", cards: [],
+  });
+});
+
 it.each(["native", "json"] as const)("withholds mismatched proposals and fake receipts from the %s gateway", async mode => {
   let requests = 0;
   const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: mode }, vision: endpoint,

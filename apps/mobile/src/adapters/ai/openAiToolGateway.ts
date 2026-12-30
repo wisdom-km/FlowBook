@@ -16,7 +16,7 @@ const instruction = [
   "account_lookup 仅可用本次 accountReferences 中的值。ledger_simulate 只用于明确请求的演练，人民币最小单位，须为正整数。",
   "提案的 source 必须逐字引用 utterance 中能支持最终动作、引用或金额的片段。不得改写。撤回输出 none，冲突或证据不足输出 clarify。",
   "用户明确更正一笔演练金额时，args.source 只引用最终金额片段，并在 args.superseded 逐字引用前一个被更正的金额片段。两笔独立金额不得当作更正。",
-  '无需工具时输出 {"kind":"answer|clarify|none"}，kind 取一个值。不写 Markdown 围栏。',
+  '无需工具时只输出 {"kind":"answer"}、{"kind":"none"} 或 {"kind":"clarify","reason":"amount|account|intent"}，reason 取一个值。不加额外字段或 Markdown 围栏。',
   '结构化通道工具提案格式为 {"name":"account.lookup","arguments":{"reference":"A1","source":"逐字引用"}} 或 {"name":"ledger.simulate","arguments":{"amountMinor":100,"source":"逐字引用"}}。',
 ].join("\n");
 
@@ -60,7 +60,8 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
       if (!call) return;
       yield { type: "start", transport: "native", name: call.name };
       yield { type: "chunk", index: 0, text: call.args };
-    } else if (choice.finish_reason === "stop" && calls === undefined && typeof choice.message.content === "string") {
+    } else if (choice.finish_reason === "stop" && (calls == null || (Array.isArray(calls) && calls.length === 0)) &&
+        typeof choice.message.content === "string") {
       yield { type: "start", transport: "json" };
       yield { type: "chunk", index: 0, text: choice.message.content };
     } else {
