@@ -7,7 +7,7 @@ function wholeNumber(text: string): number | null {
   if (/^[零〇一二两三四五六七八九]+$/.test(text)) return Number([...text].map(digit).join(""));
   const units = new Map([["千", 1000], ["百", 100], ["十", 10]]);
   const parts = text.split("万");
-  if (parts.length > 2 || !parts[0]) return null;
+  if (parts.length > 2 || !parts[0] || /[万千百][一二两三四五六七八九]$/.test(text)) return null;
   const section = (value: string) => {
     if (!value) return 0;
     if (!/^(?:[一二两三四五六七八九]千)?(?:[零〇]?[一二两三四五六七八九]百)?(?:[零〇]?[一二两三四五六七八九]?十)?(?:[零〇]?[一二两三四五六七八九])?$/.test(value)) return null;
@@ -26,19 +26,31 @@ function wholeNumber(text: string): number | null {
 }
 
 export function readMoneyMentions(source: string) {
-  // Keep each amount as an independent mention. A colloquial digit after 块 is the tenths place.
-  const currency = new RegExp(
-    `(?<![\\d.+-])([+-]?(?:[0-9]+(?:,[0-9]+)*(?:\\.[0-9]+)?|[${numerals}]+))\\s*(元|块)(?:([0-9零〇一二两三四五六七八九])角(?:([0-9零〇一二两三四五六七八九])分)?|([0-9零〇一二两三四五六七八九])分|(?![0-9零〇一二两三四五六七八九]{2})([0-9零〇一二两三四五六七八九]))?`, "g",
+  // Consume the entire amount-shaped span before accepting its spelling.
+  const numeral = "0-9" + numerals;
+  const amount = new RegExp(
+    `(?<![${numeral}.点+-])([+-]?(?:[0-9]+(?:,[0-9]+)*(?:\\.[0-9]+)?|[${numerals}]+(?:点[${numerals}]+)?))\\s*(元|块)((?:\\s*[${numeral}]+(?:角|毛|分)?)+)?`, "g",
   );
-  return [...source.normalize("NFKC").matchAll(currency)].map(match => {
-    const [, spelling = "", unit, jiao, fen, onlyFen, shortJiao] = match;
-    const parts = spelling.split(".");
-    const whole = wholeNumber(parts[0]!);
-    const part = (value: string | undefined) => value === undefined ? 0 : /^\d$/.test(value) ? Number(value) : digit(value);
-    const decimal = parts[1];
-    const fractions = decimal !== undefined
-      ? /^\d{1,2}$/.test(decimal) && !(jiao || onlyFen || shortJiao) ? Number(decimal.padEnd(2, "0")) : NaN
-      : shortJiao && unit !== "块" ? NaN : part(jiao ?? shortJiao) * 10 + part(fen ?? onlyFen);
+  const fractionDigit = "[0-9零〇一二两三四五六七八九]";
+  const fractionalUnits = new RegExp(`^(${fractionDigit})(?:角|毛)(?:(${fractionDigit})分?)?$|^(${fractionDigit})分$`);
+  const singleDigit = new RegExp(`^${fractionDigit}$`);
+  const part = (value: string | undefined) => value === undefined ? 0 : /^\d$/.test(value) ? Number(value) : digit(value);
+  return [...source.normalize("NFKC").matchAll(amount)].map(match => {
+    const [, spelling = "", unit, suffix = ""] = match;
+    const [base = "", decimal] = spelling.split(/[.点]/);
+    const whole = wholeNumber(base);
+    const fraction = suffix.replace(/\s/g, "");
+    const units = fractionalUnits.exec(fraction);
+    let fractions = 0;
+    if (decimal !== undefined) {
+      const decimalDigits = [...decimal].map(part);
+      fractions = fraction || decimalDigits.length > 2 || decimalDigits.some(value => value < 0)
+        ? NaN : Number(decimalDigits.join("").padEnd(2, "0"));
+    } else if (units) {
+      fractions = part(units[1]) * 10 + part(units[2] ?? units[3]);
+    } else if (fraction) {
+      fractions = unit === "块" && singleDigit.test(fraction) ? part(fraction) * 10 : NaN;
+    }
     const minor = whole === null ? NaN : whole * 100 + fractions;
     return { text: match[0], minor: Number.isSafeInteger(minor) && minor > 0 ? minor : null, index: match.index };
   });

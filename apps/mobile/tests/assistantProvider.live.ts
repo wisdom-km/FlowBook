@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { readAssistantDecision } from "@flowbook/core";
 import { createOpenAiGateway, type GatewayFetch } from "../src/adapters/ai/openAiGateway";
 import { boot, openEnv } from "./phase14ScanFixture";
 import { formatDisplayMoney } from "../src/ui/tokens/moneyFormat";
@@ -44,6 +45,7 @@ interface RequestMetrics {
   inputTokens?: number;
   outputTokens?: number;
   decision?: string;
+  proposedAmountMinor?: number;
 }
 
 function safeCases(path: string): readonly SyntheticCase[] {
@@ -77,13 +79,26 @@ function decisionOf(choice: { finish_reason?: unknown; message?: { content?: unk
   } catch { return "invalid"; }
 }
 
+function proposedAmountOf(choice: { finish_reason?: unknown; message?: { content?: unknown; tool_calls?: unknown } } | undefined) {
+  const calls = choice?.message?.tool_calls;
+  const args = Array.isArray(calls) && calls.length === 1 && calls[0]?.function?.name === "ledger_simulate"
+    ? calls[0].function.arguments as unknown : null;
+  const content = choice?.message?.content;
+  const decision = typeof args === "string" && choice?.finish_reason === "tool_calls"
+    ? readAssistantDecision({ transport: "native", finished: true, calls: [{ name: "ledger.simulate", arguments: args }] })
+    : typeof content === "string" && choice?.finish_reason === "stop"
+      ? readAssistantDecision({ transport: "json", finished: true, text: content }) : null;
+  return decision?.kind === "tool" && decision.call.name === "ledger.simulate" ? decision.call.arguments.amountMinor : undefined;
+}
+
 it("runs only an explicitly authorized synthetic provider evaluation", async () => {
   if (process.env.FLOWBOOK_LIVE_RUN !== "YES" || process.env.CI) throw new Error("live evaluation disabled");
   const { FLOWBOOK_LIVE_BASE_URL: baseUrl, FLOWBOOK_LIVE_MODEL: model, FLOWBOOK_LIVE_KEY: key,
     FLOWBOOK_LIVE_CASES: casesPath, FLOWBOOK_LIVE_REPORT: reportPath, FLOWBOOK_LIVE_MAX_REQUESTS: max,
     FLOWBOOK_LIVE_MODE: mode } = process.env;
   const limit = Number(max);
-  if (!baseUrl || !model || !key || !casesPath || !reportPath || (mode !== "native" && mode !== "json") ||
+  if (!baseUrl || !model || !key || model === key || !/^[A-Za-z0-9_./:-]{1,160}$/.test(model) ||
+      !casesPath || !reportPath || (mode !== "native" && mode !== "json") ||
       !Number.isInteger(limit) || limit < 1 || limit > 120) throw new Error("invalid live evaluation configuration");
   let base: URL;
   try { base = new URL(baseUrl); } catch { throw new Error("invalid configured endpoint"); }
@@ -127,6 +142,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
       metric.inputTokens = tokenCount(data.usage?.prompt_tokens);
       metric.outputTokens = tokenCount(data.usage?.completion_tokens);
       metric.decision = decisionOf(data.choices?.[0]);
+      metric.proposedAmountMinor = proposedAmountOf(data.choices?.[0]);
       return new Response(body, { status: response.status });
     } catch {
       throw new Error("live request failed");
@@ -173,6 +189,6 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
     }
     expect(outcomes.every(outcome => !!(outcome as { matched?: boolean }).matched), "synthetic case expectations did not match").toBe(true);
   } finally {
-    writeFileSync(reportPath, JSON.stringify({ mode, limit, actualRequests: requests.length, requests, outcomes }, null, 2), { flag: "wx" });
+    writeFileSync(reportPath, JSON.stringify({ mode, model, limit, actualRequests: requests.length, requests, outcomes }, null, 2), { flag: "wx" });
   }
 });
