@@ -166,6 +166,8 @@ D:\FlowBook
 
 ## 10. AI 原生底座（AI Harness）
 
+- **个人工具试验**：精确的「查询账户 名称」和「模拟记账 金额 元」由本机处理。账户查询受当前账本和隐私设置约束。模拟卡片绑定当前账本和对话，只记录本次模拟的界面状态。确认与取消对同一卡片只切换一次状态。
+
 - **三层路由（Workflows before Agents）**：
   - **L0 本地快通道（0ms，不发网络）**：全句严格匹配「好 / 收到 / 谢谢 / 嗯 / 知道了」等确认词走 `ChatQuickReply`。
   - **L1 核心预计算 + AI 表达**：净资产、订阅月均、分类汇总、项目毛利、应收应付全由 `packages/core` 的 `LedgerDigest` 计算，装入动态 `<ledger_digest>` XML。
@@ -187,6 +189,7 @@ D:\FlowBook
 | 事件 | 级别 | 触发时机与允许字段 |
 | --- | --- | --- |
 | `reminder_saved` / `reminder_failed` | INFO / WARN | 本机提醒保存、编辑、取消、读写或排程失败（`reason_code`） |
+| `assistant_tool_pilot` | INFO | 个人本地工具预览或结果（`route`、`reason_code`、可选 `duration_ms`） |
 | `entry_saved` / `entry_voided` / `entry_rejected` | INFO / ERROR | 入账、红字冲销、规则拒绝（`entry_kind`, `reason_code`） |
 | `reconcile_done` / `settlement_done` | INFO | 余额校准、多笔核销（`count`） |
 | `account_calibrate_failed` | WARN | 余额校准失败。字段只有 `reason_code` 与 `currency`。找不到账户时 `currency` 为 `UNKNOWN`。不记金额、余额或账户名 |

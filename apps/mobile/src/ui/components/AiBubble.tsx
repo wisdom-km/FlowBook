@@ -3,14 +3,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Sparkles } from "lucide-react-native";
 import { parseReplyBlocks, type FormatBlock } from "@flowbook/core";
 import { chatSurface } from "../tokens/chatSurface";
+import type { ChatCardModel } from "../model/core5Models";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole } from "../tokens/tokens";
-
-interface DraftChip {
-  readonly id: string;
-  readonly title: string;
-  readonly amountLabel: string;
-}
 
 interface AiBubbleProps {
   readonly role: "user" | "assistant";
@@ -21,9 +16,10 @@ interface AiBubbleProps {
   readonly thoughtSeconds?: number;
   readonly live?: boolean;
   readonly defaultThinkingOpen?: boolean;
-  readonly cards: readonly DraftChip[];
+  readonly cards: readonly ChatCardModel[];
   readonly hiddenCount: number;
   readonly onPressCard: (id: string) => void;
+  readonly onSimulation?: (id: string, decision: "confirm" | "cancel") => void;
   readonly onLayoutExpand?: () => void;
 }
 
@@ -151,7 +147,26 @@ export function AiBubble(props: AiBubbleProps) {
         </View>
       ) : null}
       {visible.map((card) => (
-        <Pressable key={card.id} accessibilityRole="button" onPress={() => props.onPressCard(card.id)} style={[styles.card, { borderColor: theme.border }]}>
+        card.simulation ? (
+          <View key={card.id} style={[styles.card, { borderColor: theme.border }]}>
+            <Text style={[styles.cardTitle, { color: theme.ink }]}>{card.title}</Text>
+            <Text style={[styles.cardAmount, { color: theme.inkMuted }]}>{card.amountLabel}</Text>
+            {card.simulation === "pending" ? (
+              <View style={styles.simulationActions}>
+                <Pressable accessibilityRole="button" onPress={() => props.onSimulation?.(card.id, "cancel")} style={styles.simulationButton}>
+                  <Text style={{ color: theme.ink }}>取消</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={() => props.onSimulation?.(card.id, "confirm")} style={styles.simulationButton}>
+                  <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>确认模拟</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Text accessibilityLiveRegion="polite" style={{ color: theme.inkMuted }}>
+                {{ confirmed: "已确认模拟，流水保持原样。", cancelled: "已取消模拟。", expired: "模拟已失效，请重新发起。" }[card.simulation]}
+              </Text>
+            )}
+          </View>
+        ) : <Pressable key={card.id} accessibilityRole="button" onPress={() => props.onPressCard(card.id)} style={[styles.card, { borderColor: theme.border }]}>
           <Text style={[styles.cardTitle, { color: theme.ink }]}>{card.title}</Text>
           <Text style={[styles.cardAmount, { color: theme.inkMuted }]}>{card.amountLabel}</Text>
         </Pressable>
@@ -219,6 +234,8 @@ export function AiBubble(props: AiBubbleProps) {
 }
 
 const styles = StyleSheet.create({
+  simulationActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
+  simulationButton: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
   userBubble: {
     alignSelf: "flex-end",
     backgroundColor: "transparent",

@@ -8,6 +8,41 @@ const offline: AiGatewayPort = {
   async testModelConnection() { return err(domainError("gateway_failed", "offline fixture")); },
 };
 
+it("only confirms a simulated write once through its bound card and invalidates on switch", async () => {
+  const { controller } = openEnv(offline, { assistantToolPilot: true });
+  const { personalId, companyId } = boot(controller);
+  const reply = await controller.sendMessage("模拟记账 12.50 元");
+  if (!("cards" in reply)) throw new Error("simulation card missing");
+  const card = reply.cards[0]!;
+  expect(card.simulation).toBe("pending");
+  await controller.sendMessage("好");
+  expect(controller.messages().flatMap(turn => turn.cards).find(row => row.id === card.id)?.simulation).toBe("pending");
+  expect(controller.resolveAssistantSimulation(card.id, "confirm")).toBe("confirmed");
+  expect(controller.resolveAssistantSimulation(card.id, "confirm")).toBe("confirmed");
+  expect(controller.resolveAssistantSimulation(card.id, "cancel")).toBe("confirmed");
+  const stale = await controller.sendMessage("模拟记账 20 元");
+  if (!("cards" in stale)) throw new Error("simulation card missing");
+  switchTo(controller, companyId);
+  switchTo(controller, personalId);
+  expect(controller.resolveAssistantSimulation(stale.cards[0]!.id, "confirm")).toBe("expired");
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+});
+
+it("keeps the tool pilot in the personal book and leaves the legacy route available", async () => {
+  const { controller } = openEnv(offline);
+  const { companyId } = boot(controller);
+  await expect(controller.sendMessage("查询账户 微信零钱")).resolves.toMatchObject({ text: "微信零钱 · CNY · 当前个人账本", cards: [] });
+  const reply = await controller.sendMessage("模拟记账 8 元");
+  if (!("cards" in reply)) throw new Error("simulation card missing");
+  expect(controller.resolveAssistantSimulation(reply.cards[0]!.id, "cancel")).toBe("cancelled");
+  expect(controller.resolveAssistantSimulation(reply.cards[0]!.id, "confirm")).toBe("cancelled");
+  switchTo(controller, companyId);
+  await expect(controller.sendMessage("模拟记账 8 元")).resolves.toMatchObject({ cards: [] });
+  const disabled = openEnv(offline, { assistantToolPilot: false }).controller;
+  boot(disabled);
+  await expect(disabled.sendMessage("模拟记账 8 元")).resolves.toMatchObject({ cards: [] });
+});
+
 it.each([
   ["提醒我明天早上八点查看grok 4.8是否发布", "08:00", "查看grok 4.8是否发布"],
   ["听我明天早上9点查看Grok订阅的100美金是否到账", "09:00", "查看Grok订阅的100美金是否到账"],

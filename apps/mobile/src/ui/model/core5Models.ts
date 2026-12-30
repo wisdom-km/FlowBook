@@ -112,6 +112,7 @@ export interface ChatCardModel {
   readonly id: string;
   readonly title: string;
   readonly amountLabel: string;
+  readonly simulation?: "pending" | "confirmed" | "cancelled" | "expired";
 }
 
 export interface ChatMessageModel {

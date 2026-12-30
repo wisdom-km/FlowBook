@@ -1,4 +1,5 @@
 import { bindReminders } from "./reminders";
+import { bindAssistantPilot } from "./assistantPilot";
 import { bindCardConfirmation } from "./cardConfirmation";
 import { bindInvoiceSettlement } from "./invoiceSettlement";
 import { buildMonthBoard, type StreamDelta, type Workspace, type WorkspaceType } from "@flowbook/core";
@@ -57,8 +58,11 @@ export function createAppController(deps: AppControllerDeps) {
   const selected = new Map<string, string>();
   const chats = createChatSelection();
   let currentId: string | null = null;
+  let bookRevision = 0;
   let pendingSwitchId: string | null = null;
   let hidden = false;
+  const assistantScope = () => JSON.stringify([currentId, bookRevision, chats.revision()]);
+  const assistantPilot = bindAssistantPilot(deps, assistantScope, () => hidden);
   const confirmedCards = new Set<string>();
   function workspaces(): readonly Workspace[] {
     const listed = deps.store.listWorkspaces(deps.actor);
@@ -73,6 +77,7 @@ export function createAppController(deps: AppControllerDeps) {
   function boot(): void {
     const personal = workspaces().find((item) => item.type === "personal");
     currentId = personal?.id ?? workspaces()[0]?.id ?? null;
+    bookRevision++;
   }
   boot();
   const scans = bindReceiptScan({ deps, threads, suggestions, current, chats });
@@ -88,6 +93,7 @@ export function createAppController(deps: AppControllerDeps) {
     setCurrent: (id) => {
       scans.cancelReceiptScan();
       currentId = id;
+      bookRevision++;
     },
     suggestions,
     confirmed: confirmedCards,
@@ -156,6 +162,7 @@ export function createAppController(deps: AppControllerDeps) {
       }
       scans.cancelReceiptScan();
       currentId = pendingSwitchId;
+      bookRevision++;
       pendingSwitchId = null;
       return { ok: true };
     },
@@ -358,6 +365,8 @@ export function createAppController(deps: AppControllerDeps) {
       if (workspace === null) {
         return Promise.resolve(fail(deps.requestId(), "还没有账本。"));
       }
+      const scope = assistantScope();
+      const sentAt = deps.now();
       return sendAssistantMessage({
         deps,
         workspace,
@@ -368,9 +377,12 @@ export function createAppController(deps: AppControllerDeps) {
         text,
         selection: chats,
         reminder: reminders.handleMessage,
+        scopeValid: () => assistantScope() === scope,
+        tool: () => assistantPilot.handle(workspace, text, sentAt, scope),
         onDelta,
       });
     },
+    resolveAssistantSimulation: assistantPilot.resolve,
     ...daily.api,
     ...reminders.api,
     ...utility.api,

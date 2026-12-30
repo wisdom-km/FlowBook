@@ -309,6 +309,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
             cards={item.cards}
             hiddenCount={item.hiddenCount}
             onPressCard={props.onOpenCard}
+            onSimulation={(id, decision) => { props.controller.resolveAssistantSimulation(id, decision); props.onChange(); }}
             onLayoutExpand={index === messages.length - 1 ? followExpand : undefined}
           />
         ))}

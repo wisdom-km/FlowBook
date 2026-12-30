@@ -7,7 +7,7 @@ import {
   type WorkspaceType,
 } from "@flowbook/core";
 import { formatDisplayMoney } from "../ui/tokens/moneyFormat";
-import { OFFLINE_AI_MESSAGE, chatMessage, type ChatMessageModel, type ScreenFailure } from "../ui/model/core5Models";
+import { OFFLINE_AI_MESSAGE, chatMessage, type ChatCardModel, type ChatMessageModel, type ScreenFailure } from "../ui/model/core5Models";
 import type { ChatSlice } from "./appLedger";
 import { thinkGearOf } from "./appearanceOps";
 import { recordChatTurn, type ChatSelection } from "./chatHistory";
@@ -19,6 +19,7 @@ import { draftAccounts, draftMatchesStatement, validDraftDate } from "./assistan
 import type { InvoiceConfirmInput } from "./invoicePost";
 
 export interface StoredCard {
+  readonly simulation?: { status: NonNullable<ChatCardModel["simulation"]> };
   readonly suggestedTime?: true;
   readonly needsFutureTime?: true;
   readonly currency?: Workspace["baseCurrency"];
@@ -85,6 +86,7 @@ export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspa
     cards: turn.cards.map((card) => ({
       id: card.id,
       title: card.title,
+      ...(card.simulation ? { simulation: card.simulation.status } : {}),
       amountLabel: card.amountMinor === null ? "" : formatDisplayMoney(card.amountMinor, card.currency ?? currency, hidden, card.direction),
     })),
   });
@@ -100,6 +102,8 @@ export async function sendAssistantMessage(input: {
   readonly text: string;
   readonly selection: ChatSelection;
   readonly reminder?: (workspace: Workspace, text: string) => Promise<{ card?: StoredCard | null; text?: string } | undefined>;
+  readonly tool?: () => { readonly text: string; readonly card?: StoredCard } | null;
+  readonly scopeValid?: () => boolean;
   readonly onDelta?: (delta: StreamDelta) => void;
 }): Promise<ChatMessageModel | ScreenFailure> {
   const { deps, workspace } = input;
@@ -108,7 +112,7 @@ export async function sendAssistantMessage(input: {
   const thread = [...(input.threads.get(workspace.id) ?? [])];
   thread.push({ id: deps.entryId(), role: "user", text: input.text, alert: null, cards: [], degraded: false, thinking: null, thoughtSeconds: 0 });
   input.threads.set(workspace.id, thread);
-  await recordChatTurn(deps, input.selection, workspace.id, "user", input.text);
+  await recordChatTurn(deps, input.selection, workspace.id, "user", input.text, { valid: input.scopeValid });
   deps.chat.getState().setDraft(workspace.id, "");
   const show = async (turn: StoredTurn): Promise<ChatMessageModel> => {
     thread.push(turn);
@@ -117,6 +121,7 @@ export async function sendAssistantMessage(input: {
       await recordChatTurn(deps, input.selection, workspace.id, "assistant", turn.text, {
         thinking: turn.thinking ?? "",
         thoughtSeconds: turn.thoughtSeconds,
+        valid: input.scopeValid,
       });
     }
     return presentTurn(turn, input.hidden, workspace.baseCurrency);
@@ -135,6 +140,11 @@ export async function sendAssistantMessage(input: {
       id: deps.entryId(), role: "assistant", text: reminder?.needsFutureTime ? "当天的建议时间已过，请选择未来时间后保存。" : reminder?.suggestedTime ? "建议时间 09:00，可修改。请核对日期和事项后保存。" : reminder ? "请检查提醒时间和事项，再确认保存。" : workspace.type === "personal" ? "请核对提醒日期、时间和事项。已过的日期需要重新指定。" : "请告诉我提醒日期、时间和事项。",
       cards: reminder ? [reminder] : [], alert: null, degraded: false, thinking: null, thoughtSeconds: 0,
     });
+  }
+  const tool = input.tool?.();
+  if (tool) {
+    return show({ id: deps.entryId(), role: "assistant", text: tool.text, cards: tool.card ? [tool.card] : [],
+      alert: null, degraded: false, thinking: null, thoughtSeconds: 0 });
   }
   const storedGear = await thinkGearOf(deps);
   const gear = storedGear === "mid" ? "medium" : storedGear;
