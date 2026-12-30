@@ -16,34 +16,89 @@ function record(value: unknown): Record<string, unknown> | null {
     ? value as Record<string, unknown> : null;
 }
 
+type WireObject = ReadonlyMap<string, string | WireObject>;
+
+// The tool protocol needs only objects, strings and positive integer tokens.
+// Decode keys before checking duplicates, and keep number tokens until validation.
+function readWireObject(source: string, nested = false): WireObject | null {
+  const token = /[ \t\r\n]*("(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|[1-9][0-9]*|[{}:,])/y;
+  function next(): string | undefined {
+    return token.exec(source)?.[1];
+  }
+  function object(first: string | undefined, allowNested: boolean): WireObject | null {
+    if (first !== "{") return null;
+    const fields = new Map<string, string | WireObject>();
+    let key = next();
+    if (key === "}") return fields;
+    while (key?.startsWith('"')) {
+      const decoded: string = JSON.parse(key);
+      if (fields.has(decoded) || next() !== ":") return null;
+      const value = next();
+      const field = value === "{" && allowNested ? object(value, false) :
+        value && (value.startsWith('"') || /^[1-9]/.test(value)) ? value : null;
+      if (field === null) return null;
+      fields.set(decoded, field);
+      const separator = next();
+      if (separator === "}") return fields;
+      if (separator !== ",") return null;
+      key = next();
+    }
+    return null;
+  }
+  const fields = object(next(), nested);
+  return fields && /^[ \t\r\n]*$/.test(source.slice(token.lastIndex)) ? fields : null;
+}
+
+function stringToken(value: string | WireObject | undefined): unknown {
+  return typeof value === "string" && value.startsWith('"') ? JSON.parse(value) : undefined;
+}
+
+function fromWire(name: unknown, fields: WireObject | null): AssistantToolCall | null {
+  if (fields?.size !== 1) return null;
+  if (name === "account.lookup") {
+    return parseToolCall({ name, arguments: { reference: stringToken(fields.get("reference")) } });
+  }
+  if (name !== "ledger.simulate") return null;
+  const amount = fields.get("amountMinor");
+  if (typeof amount !== "string" || !/^[1-9][0-9]*$/.test(amount)) return null;
+  return parseToolCall({ name, arguments: { amountMinor: Number(amount) } });
+}
+
 export function parseToolCall(value: unknown): AssistantToolCall | null {
   const envelope = record(value);
-  if (!envelope || Object.keys(envelope).length !== 2) return null;
+  if (!envelope || Object.keys(envelope).length !== 2 || !Object.hasOwn(envelope, "name") ||
+      !Object.hasOwn(envelope, "arguments")) return null;
   const { name } = envelope;
   if (name !== "account.lookup" && name !== "ledger.simulate") return null;
   const input = envelope.arguments;
+  if (typeof input === "string") return fromWire(name, readWireObject(input));
+  const fields = record(input);
+  if (!fields || Object.keys(fields).length !== 1) return null;
   if (name === "account.lookup") {
-    const reference = typeof input === "string"
-      ? /^\s*\{\s*"reference"\s*:\s*"(A[1-9]\d{0,3})"\s*\}\s*$/.exec(input)?.[1]
-      : record(input)?.reference;
-    if (typeof input !== "string" && Object.keys(record(input) ?? {}).length !== 1) return null;
-    return typeof reference === "string" && /^A[1-9]\d{0,3}$/.test(reference)
+    const reference = fields.reference;
+    return Object.hasOwn(fields, "reference") && typeof reference === "string" && /^A[1-9]\d{0,3}$/.test(reference)
       ? { name, arguments: { reference } } : null;
   }
-  const rawAmount = typeof input === "string"
-    ? /^\s*\{\s*"amountMinor"\s*:\s*([1-9]\d*)\s*\}\s*$/.exec(input)?.[1]
-    : undefined;
-  if (typeof input !== "string" && Object.keys(record(input) ?? {}).length !== 1) return null;
-  const amountMinor = rawAmount ? Number(rawAmount) : record(input)?.amountMinor;
-  return typeof amountMinor === "number" && Number.isSafeInteger(amountMinor) && amountMinor > 0
+  const amountMinor = fields.amountMinor;
+  return Object.hasOwn(fields, "amountMinor") && typeof amountMinor === "number" &&
+    Number.isSafeInteger(amountMinor) && amountMinor > 0
     ? { name, arguments: { amountMinor } } : null;
 }
 
 export function readAssistantToolReply(reply: AssistantToolReply): AssistantToolCall | null {
-  if (!reply.finished) return null;
-  if (reply.transport === "native") return reply.calls.length === 1 ? parseToolCall(reply.calls[0]) : null;
   try {
-    return parseToolCall(JSON.parse(reply.text) as unknown);
+    if (reply?.finished !== true) return null;
+    if (reply.transport === "native") {
+      if (!Array.isArray(reply.calls) || reply.calls.length !== 1) return null;
+      const call = record(reply.calls[0]);
+      // A decoded arguments object has already lost spelling and duplicate keys.
+      return typeof call?.arguments === "string" ? parseToolCall(call) : null;
+    }
+    if (reply.transport !== "json" || typeof reply.text !== "string") return null;
+    const fields = readWireObject(reply.text, true);
+    const args = fields?.get("arguments");
+    return fields?.size === 2 && args && typeof args !== "string"
+      ? fromWire(stringToken(fields.get("name")), args) : null;
   } catch {
     return null;
   }
