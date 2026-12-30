@@ -37,7 +37,7 @@ function hourOf(value: string): number {
 
 export function isReminderRequest(text: string): boolean {
   return /^(?:请\s*)?(?:提醒我|帮我设置(?:一个)?提醒)/.test(text.trim()) ||
-    /^(?:今天|明天|后天).+提醒我/.test(text.trim()) || /^听我(?:今天|明天|后天).+查看/.test(text.trim());
+    /^(?:今天|明天|后天).*提醒我/.test(text.trim()) || /^听我(?:今天|明天|后天).+查看/.test(text.trim());
 }
 
 function parseTimedReminder(text: string, now: Date): ReminderFields | null {
@@ -61,10 +61,10 @@ function parseTimedReminder(text: string, now: Date): ReminderFields | null {
 export function parseReminderRequest(text: string, now: Date, allowSuggestedTime = false): (ReminderFields & { readonly suggestedTime?: true; readonly needsFutureTime?: true }) | null {
   if (!allowSuggestedTime) return parseTimedReminder(text, now);
   text = text.normalize("NFKC").replace(/[\u200b-\u200d\u2060\ufeff]/g, "").replace(/\s+/g, " ").trim();
-  if (/^(?:请\s*)?(?:提醒我|帮我设置(?:一个)?提醒).*(?:不要提醒|不用提醒|取消提醒)/.test(text)) return null;
-  text = text.replace(/^(今天|明天|后天)(.+?)提醒我/, "提醒我$1$2");
+  if (/(?:不要|不用|别|取消)\s*提醒/.test(text)) return null;
+  text = text.replace(/^(今天|明天|后天)\s*((?:(?:上午|早上|中午|下午|晚上)\s*)?(?:\d{1,2}|[零一二两三四五六七八九十]{1,3})\s*(?:点|时)(?:半|\d{1,2}分?)?)?\s*提醒我/, "提醒我$1$2");
   if (/^听我(?:今天|明天|后天).+查看/.test(text)) text = text.replace(/^听我/, "提醒我");
-  if (/(?:还是|或者|或是)\s*(?:上午|早上|中午|下午|晚上)?\s*(?:\d+|[零一二两三四五六七八九十]+)\s*(?:点|时|:)/.test(text)) return null;
+  if (/(?:还是|或者|或是|或)\s*(?:上午|早上|中午|下午|晚上)?\s*(?:\d+|[零一二两三四五六七八九十]+)\s*(?:点|时|:)/.test(text)) return null;
   const match = /^(?:请\s*)?(?:提醒我|帮我设置(?:一个)?提醒)[，：:\s]*(?:(今天|明天|后天)|(\d{4}-\d{2}-\d{2})|(?:(\d{4})\s*年\s*)?(?:(\d{1,2})\s*月\s*)?(\d{1,2})\s*[日号])\s*[，、：:\s]*(.+)$/u.exec(text.trim());
   if (!match || !Number.isFinite(now.valueOf())) return null;
   const [, relative, iso, year, month, day, remainder] = match;

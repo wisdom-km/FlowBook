@@ -72,6 +72,9 @@ it("deduplicates concurrent reminders and rejects ambiguous times without transa
   expect(controller.localReminders("2026-12")).toHaveLength(1);
   expect(controller.localReminders("2026-12")[0]).toMatchObject({ time: "09:00", title: "查看Grok订阅的100美金是否到账" });
   await controller.sendMessage("提醒我明天早上9点还是10点查账");
+  await controller.sendMessage("明天不要提醒我查账");
+  await controller.sendMessage("明天早上9点不要提醒我查账");
+  await controller.sendMessage("提醒我明天9点或10点查账");
   expect(controller.localReminders("2026-12")).toHaveLength(1);
   expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
 });
