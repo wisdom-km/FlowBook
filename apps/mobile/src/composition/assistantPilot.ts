@@ -12,6 +12,8 @@ interface ScopedSimulation {
   readonly requestId: string;
   readonly state: Simulation;
   readonly read?: () => string | null;
+  readonly cancelReminder?: () => Promise<{ readonly ok: boolean; readonly text: string }>;
+  busy?: boolean;
 }
 
 export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string, hidden: () => boolean) {
@@ -19,7 +21,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   let recent: { readonly scope: string; readonly accountId: string } | undefined;
 
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
-    reminder: Pick<ReturnType<typeof bindReminders>, "freezeReference" | "reschedule" | "copyRecent" | "cancelRecent" | "undoCancellation">) {
+    reminder: Pick<ReturnType<typeof bindReminders>, "freezeReference" | "targetMatches" | "reschedule" | "copyRecent" | "cancellationTarget" | "cancelRecent" | "undoCancellation">) {
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
     const simulation = /^模拟记账\s*([0-9]+)(?:\.([0-9]{1,2}))?\s*元$/.exec(text.normalize("NFKC").trim());
     const shortcut = /^查询账户\s+([^\r\n,，。;；！？!?]{1,80})$/.exec(text.trim())?.[1]?.trim();
@@ -91,10 +93,29 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             done("reminder_stale");
             return { text: "提醒已变化，请重新发起操作。" };
           }
+          if (decision.action !== "undo" && !reminder.targetMatches(workspace, initialScope, text, decision, sentAt)) {
+            done("reminder_target");
+            return { text: "没有匹配到单一提醒。请核对事项、日期和时间。" };
+          }
           done("reminder_proposal");
-          const result = decision.action === "reschedule" ? await reminder.reschedule(workspace, initialScope, text, decision.time, decision.source) :
+          if (decision.action === "cancel") {
+            const original = reminder.cancellationTarget(workspace, initialScope, text, decision.source, sentAt, decision.targetKind);
+            if (!original) return { text: "没有匹配到单一提醒。请核对事项、日期和时间。" };
+            const id = deps.entryId();
+            const state: Simulation = { status: "pending", kind: "reminder",
+              result: `${original.date} ${original.time} · ${original.title}` };
+            cards.set(id, { scope: initialScope, requestId, state, cancelReminder: async () => {
+              if (!active() || hidden() || deps.gateway !== gateway || !frozenReminder.valid()) {
+                return { ok: false, text: "提醒已变化，请重新发起操作。" };
+              }
+              return reminder.cancelRecent(initialScope, original);
+            } });
+            return { text: "请核对要取消的提醒。", card: {
+              id, title: "取消提醒", amountMinor: null, workspaceType: "personal", simulation: state,
+            } satisfies StoredCard };
+          }
+          const result = decision.action === "reschedule" ? await reminder.reschedule(workspace, initialScope, text, decision.time, decision.source, sentAt) :
             decision.action === "copy" ? await reminder.copyRecent(workspace, initialScope, text, decision.date, decision.source, sentAt) :
-            decision.action === "cancel" ? await reminder.cancelRecent(workspace, initialScope, text, decision.source, sentAt) :
             await reminder.undoCancellation(workspace, initialScope, text, decision.source);
           return { text: result };
         } catch {
@@ -157,6 +178,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   function resolve(id: string, decision: "confirm" | "cancel"): Simulation["status"] {
     const card = cards.get(id);
     if (!card) return "expired";
+    if (card.cancelReminder) return card.state.status;
     if (card.state.status !== "pending") return card.state.status;
     if (card.scope !== scope()) card.state.status = "expired";
     else if (decision === "cancel") card.state.status = "cancelled";
@@ -172,5 +194,29 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     return card.state.status;
   }
 
-  return { handle, resolve };
+  async function resolveReminder(id: string, decision: "confirm" | "cancel"): Promise<Simulation["status"]> {
+    const card = cards.get(id);
+    if (!card?.cancelReminder) return "expired";
+    if (card.busy || card.state.status !== "pending") return card.state.status;
+    if (card.scope !== scope()) card.state.status = "expired";
+    else if (decision === "cancel") card.state.status = "cancelled";
+    else {
+      card.busy = true;
+      try {
+        const result = await card.cancelReminder();
+        card.state.result = result.text;
+        card.state.status = result.ok ? "confirmed" : "expired";
+      } catch {
+        card.state.status = "expired";
+      } finally {
+        card.busy = false;
+      }
+    }
+    deps.logger.info("assistant_tool_pilot", card.requestId, "mobile.assistant", {
+      route: "reminder", reason_code: card.state.status,
+    });
+    return card.state.status;
+  }
+
+  return { handle, resolve, resolveReminder };
 }

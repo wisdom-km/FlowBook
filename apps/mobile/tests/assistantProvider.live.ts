@@ -9,7 +9,7 @@ interface SyntheticCase {
   readonly id: string;
   readonly turns: readonly EvaluationTurn[];
 }
-const kinds = ["account", "simulation", "none"] as const;
+const kinds = ["account", "simulation", "reminder", "none"] as const;
 type Kind = typeof kinds[number];
 interface EvaluationTurn {
   readonly text: string;
@@ -200,9 +200,10 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         const firstLog = env.lines.length;
         const reply = await env.controller.sendMessage(spec.text);
         const card = "cards" in reply && reply.cards.length === 1 ? reply.cards[0] : undefined;
-        const kind = card?.toolKind === "account" ? "account" : card?.simulation ? "simulation" : card ? "legacy" : "none";
+        const kind = card?.toolKind ?? (card?.simulation ? "simulation" : card ? "legacy" : "none");
         const status = card && spec.decision
-          ? env.controller.resolveAssistantSimulation(card.id, spec.decision) : card?.simulation;
+          ? card.toolKind === "reminder" ? await env.controller.resolveAssistantReminder(card.id, spec.decision)
+            : env.controller.resolveAssistantSimulation(card.id, spec.decision) : card?.simulation;
         const journal = env.controller.searchLedger("", "all");
         const journalEntries = journal.ok ? journal.days.reduce((count, day) => count + day.rows.length, 0) : null;
         const reason = env.lines.slice(firstLog).map(line => JSON.parse(line))

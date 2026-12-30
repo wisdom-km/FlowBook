@@ -14,7 +14,7 @@ export { REASON, domainError, err, ok } from "./domain/result";
 export type { DomainError, ReasonCode, Result } from "./domain/result";
 export { APP_VERSION, DB_SCHEMA_VERSION } from "./version";
 export { createAssistantToolExecution } from "./application/assistant/toolExecution";
-export { readAssistantDecision, readAssistantToolReply, type AssistantDecision, type AssistantToolCall } from "./application/assistant/toolDirectory";
+export { readAssistantDecision, readAssistantToolReply, type AssistantDecision, type AssistantToolCall, type ReminderProposalTarget } from "./application/assistant/toolDirectory";
 export { createAiRateLimiter } from "./application/assistant/aiRateLimiter";
 export type { AiRateLimiter, AiRateLimiterOptions } from "./application/assistant/aiRateLimiter";
 export { FALLBACK_CNY_PER_UNIT_E6, convertMinor, crossRateE6, inferExchangeRateE6 } from "./domain/currency";

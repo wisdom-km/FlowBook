@@ -11,11 +11,20 @@ export type AssistantToolReply =
   | { readonly transport: "native"; readonly finished: boolean; readonly calls: readonly unknown[] }
   | { readonly transport: "json"; readonly finished: boolean; readonly text: string };
 
+export interface ReminderProposalTarget {
+  readonly targetKind: "reference" | "explicit";
+  readonly targetSource: string;
+  readonly targetTitle?: string;
+  readonly targetDate?: string;
+  readonly targetTime?: string;
+}
+
 export type AssistantDecision =
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
-  | { readonly kind: "reminder"; readonly action: "reschedule"; readonly reference: "R1"; readonly time: string; readonly source: string }
-  | { readonly kind: "reminder"; readonly action: "cancel" | "undo"; readonly reference: "R1"; readonly source: string }
-  | { readonly kind: "reminder"; readonly action: "copy"; readonly reference: "R1"; readonly date: string; readonly source: string }
+  | ({ readonly kind: "reminder"; readonly action: "reschedule"; readonly reference: "R1"; readonly time: string; readonly source: string } & ReminderProposalTarget)
+  | ({ readonly kind: "reminder"; readonly action: "cancel"; readonly reference: "R1"; readonly source: string } & ReminderProposalTarget)
+  | { readonly kind: "reminder"; readonly action: "undo"; readonly reference: "R1"; readonly source: string }
+  | ({ readonly kind: "reminder"; readonly action: "copy"; readonly reference: "R1"; readonly date: string; readonly source: string } & ReminderProposalTarget)
   | { readonly kind: "answer" | "none" }
   | { readonly kind: "clarify"; readonly reason?: "amount" | "account" | "intent" };
 
@@ -59,6 +68,25 @@ function readWireObject(source: string, nested = false): WireObject | null {
 
 function stringToken(value: string | WireObject | undefined): unknown {
   return typeof value === "string" && value.startsWith('"') ? JSON.parse(value) : undefined;
+}
+
+function reminderTarget(args: WireObject, base: number): ReminderProposalTarget | null {
+  const targetKind = stringToken(args.get("targetKind"));
+  const targetSource = stringToken(args.get("targetSource"));
+  if (typeof targetSource !== "string" || !targetSource.trim() || targetSource.length > 2000) return null;
+  if (targetKind === "reference") return args.size === base + 2 ? { targetKind, targetSource } : null;
+  if (targetKind !== "explicit") return null;
+  const targetTitle = stringToken(args.get("targetTitle"));
+  const targetDate = stringToken(args.get("targetDate"));
+  const targetTime = stringToken(args.get("targetTime"));
+  const hasDate = args.has("targetDate");
+  const hasTime = args.has("targetTime");
+  if (args.size !== base + 3 + Number(hasDate) + Number(hasTime) ||
+      typeof targetTitle !== "string" || !targetTitle.trim() || targetTitle.length > 120 ||
+      (hasDate && (typeof targetDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate))) ||
+      (hasTime && (typeof targetTime !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(targetTime)))) return null;
+  return { targetKind, targetSource, targetTitle,
+    ...(typeof targetDate === "string" ? { targetDate } : {}), ...(typeof targetTime === "string" ? { targetTime } : {}) };
 }
 
 function fromWire(name: unknown, fields: WireObject | null): AssistantToolCall | null {
@@ -140,17 +168,24 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
   if (name === "reminder.reschedule") {
     const ref = stringToken(args.get("reference"));
     const time = stringToken(args.get("time"));
-    return args.size === 3 && ref === "R1" && typeof time === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
-      ? { kind: "reminder", action: "reschedule", reference: ref, time, source } : null;
+    const target = reminderTarget(args, 3);
+    return target && ref === "R1" && typeof time === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
+      ? { kind: "reminder", action: "reschedule", reference: ref, time, source, ...target } : null;
   }
-  if (name === "reminder.cancel" || name === "reminder.undo") {
+  if (name === "reminder.cancel") {
+    const target = reminderTarget(args, 2);
+    return target && stringToken(args.get("reference")) === "R1"
+      ? { kind: "reminder", action: "cancel", reference: "R1", source, ...target } : null;
+  }
+  if (name === "reminder.undo") {
     return args.size === 2 && stringToken(args.get("reference")) === "R1"
-      ? { kind: "reminder", action: name === "reminder.cancel" ? "cancel" : "undo", reference: "R1", source } : null;
+      ? { kind: "reminder", action: "undo", reference: "R1", source } : null;
   }
   if (name === "reminder.copy") {
     const date = stringToken(args.get("date"));
-    return args.size === 3 && stringToken(args.get("reference")) === "R1" && typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
-      ? { kind: "reminder", action: "copy", reference: "R1", date, source } : null;
+    const target = reminderTarget(args, 3);
+    return target && stringToken(args.get("reference")) === "R1" && typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
+      ? { kind: "reminder", action: "copy", reference: "R1", date, source, ...target } : null;
   }
   if (args.has("superseded") && (name !== "ledger.simulate" || typeof superseded !== "string" ||
       !superseded.trim() || superseded.length > 2000)) return null;

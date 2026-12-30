@@ -113,7 +113,7 @@ export interface ChatCardModel {
   readonly title: string;
   readonly amountLabel: string;
   readonly simulation?: "pending" | "confirmed" | "cancelled" | "expired";
-  readonly toolKind?: "account";
+  readonly toolKind?: "account" | "reminder";
   readonly toolResult?: string;
 }
 

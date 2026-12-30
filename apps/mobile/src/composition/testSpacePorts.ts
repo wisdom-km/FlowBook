@@ -60,7 +60,9 @@ export const testGateway: AiGatewayPort = {
       const fixture = byUtterance.get(request.text);
       if (fixture) {
         yield { type: "start", transport: "json" };
-        yield { type: "chunk", index: 0, text: JSON.stringify(fixture) };
+        yield { type: "chunk", index: 0, text: JSON.stringify({ ...fixture,
+          arguments: fixture.name === "reminder.undo" ? fixture.arguments : { ...fixture.arguments, targetKind: "reference", targetSource: request.text },
+        }) };
         yield { type: "complete" };
         return;
       }

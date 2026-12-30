@@ -19,7 +19,7 @@ it("reschedules the same personal reminder from a follow-up and fences its refer
         : request.text === "刚才那条不用再提醒了，取消吧"
           ? { name: "reminder.cancel", arguments: { reference: "R1", source: request.text } }
           : { name: "reminder.reschedule", arguments: { reference: "R1", time: "15:00", source: "下午三点" } };
-      yield { type: "chunk", index: 0, text: JSON.stringify(proposal) };
+      yield { type: "chunk", index: 0, text: JSON.stringify({ ...proposal, arguments: proposal.name === "reminder.undo" ? proposal.arguments : { ...proposal.arguments, targetKind: "reference", targetSource: request.text } }) };
       yield { type: "complete" };
     },
   };
@@ -38,7 +38,11 @@ it("reschedules the same personal reminder from a follow-up and fences its refer
   await controller.sendMessage("后天也提醒");
   const copy = controller.localReminders("2026-12").find(row => row.date === "2026-12-28")!;
   expect(copy).toMatchObject({ time: "15:00", title: old.title });
-  await controller.sendMessage("刚才那条不用再提醒了，取消吧");
+  const cancellation = await controller.sendMessage("刚才那条不用再提醒了，取消吧");
+  if (!("cards" in cancellation)) throw new Error("missing cancellation card");
+  expect(cancellation.cards[0]).toMatchObject({ toolKind: "reminder", simulation: "pending" });
+  expect(controller.localReminders("2026-12")).toHaveLength(2);
+  await expect(controller.resolveAssistantReminder(cancellation.cards[0]!.id, "confirm")).resolves.toBe("confirmed");
   expect(controller.localReminders("2026-12")).toEqual([copy]);
   await controller.sendMessage("我后悔了，把刚才取消的那条恢复一下");
   expect(controller.localReminders("2026-12")).toEqual([{ ...old, time: "15:00", revision: 3 }, copy]);
@@ -52,6 +56,31 @@ it("reschedules the same personal reminder from a follow-up and fences its refer
   expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
 });
 
+it.each(["把明天下午三点开会的提醒取消", "取消明天上午十点的提醒", "别取消刚才的提醒，照常就好"])(
+  "does not delete a reminder from a wrong model cancellation proposal: %s", async text => {
+    const { controller } = openEnv({
+      async streamChat() { return err(domainError("gateway_failed", "unused")); },
+      async extractVision() { return err(domainError("gateway_failed", "unused")); },
+      async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
+      async *proposeAssistantTool(request) {
+        yield { type: "start", transport: "json" };
+        yield { type: "chunk", index: 0, text: JSON.stringify({
+          name: "reminder.cancel", arguments: { reference: "R1", source: request.text, targetKind: "reference", targetSource: request.text },
+        }) };
+        yield { type: "complete" };
+      },
+    });
+    boot(controller);
+    await controller.sendMessage("提醒我明天9点核对款项");
+    const original = controller.localReminders("2026-12");
+    const reply = await controller.sendMessage(text);
+    if (!("cards" in reply)) throw new Error("missing reply");
+    if (!text.startsWith("别")) expect(reply.cards).toEqual([]);
+    expect(controller.localReminders("2026-12")).toEqual(original);
+    if (reply.cards[0]) await expect(controller.resolveAssistantReminder(reply.cards[0].id, "cancel")).resolves.toBe("cancelled");
+    expect(controller.localReminders("2026-12")).toEqual(original);
+  });
+
 it.each([
   ["刚才那条挪到傍晚六点半吧", "傍晚六点半", "18:30"],
   ["九点太早啦，换成上午十点", "上午十点", "10:00"],
@@ -61,10 +90,10 @@ it.each([
     async streamChat() { return err(domainError("gateway_failed", "unused")); },
     async extractVision() { return err(domainError("gateway_failed", "unused")); },
     async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
-    async *proposeAssistantTool() {
+    async *proposeAssistantTool(request) {
       yield { type: "start", transport: "json" };
       yield { type: "chunk", index: 0, text: JSON.stringify({
-        name: "reminder.reschedule", arguments: { reference: "R1", time, source },
+        name: "reminder.reschedule", arguments: { reference: "R1", time, source, targetKind: "reference", targetSource: request.text },
       }) };
       yield { type: "complete" };
     },
@@ -89,7 +118,7 @@ it.each(["new", "switch", "privacy", "manual"] as const)("fences a delayed remin
       arrived();
       await held;
       yield { type: "start", transport: "native", name: "reminder.reschedule" };
-      yield { type: "chunk", index: 0, text: '{"reference":"R1","time":"15:00","source":"下午三点"}' };
+      yield { type: "chunk", index: 0, text: '{"reference":"R1","time":"15:00","source":"下午三点","targetKind":"reference","targetSource":"改到下午三点"}' };
       yield { type: "complete" };
     },
   });
@@ -110,4 +139,28 @@ it.each(["new", "switch", "privacy", "manual"] as const)("fences a delayed remin
   const expected = change === "manual" ? "11:00" : "09:00";
   expect(controller.localReminders("2026-12").find(row => row.id === original.id)?.time).toBe(expected);
   expect(controller.localReminders("2026-12").some(row => row.time === "15:00")).toBe(false);
+});
+
+it.each([
+  ["明早九点的体检不用通知我了，帮我撤掉", "reminder.cancel", "体检", {}],
+  ["把开会那条挪到下午三点", "reminder.reschedule", "开会", { time: "15:00", source: "下午三点" }],
+  ["后天也照样提醒我开会", "reminder.copy", "开会", { date: "2026-12-28", source: "后天" }],
+])("rejects the wrong explicit reminder subject without substituting the recent one: %s", async (text, name, title, fields) => {
+  const { controller } = openEnv({
+    async streamChat() { return err(domainError("gateway_failed", "unused")); },
+    async extractVision() { return err(domainError("gateway_failed", "unused")); },
+    async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
+    async *proposeAssistantTool() {
+      yield { type: "start", transport: "json" };
+      yield { type: "chunk", index: 0, text: JSON.stringify({
+        name, arguments: { reference: "R1", source: title, targetKind: "explicit", targetSource: title, targetTitle: title, ...fields },
+      }) };
+      yield { type: "complete" };
+    },
+  });
+  boot(controller);
+  await controller.sendMessage("提醒我明天9点核对款项");
+  const reminder = controller.localReminders("2026-12")[0]!;
+  await expect(controller.sendMessage(text)).resolves.toMatchObject({ text: "没有匹配到单一提醒。请核对事项、日期和时间。", cards: [] });
+  expect(controller.localReminders("2026-12")).toEqual([reminder]);
 });

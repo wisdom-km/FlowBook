@@ -1,13 +1,13 @@
 import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
 import {
   isLocalReminderCategory, isReminderRequest, localDay, parseReminderRequest, reminderTime,
-  type LocalReminderCategory, type ReminderFields, type Workspace,
+  type LocalReminderCategory, type ReminderFields, type ReminderProposalTarget, type Workspace,
 } from "@flowbook/core";
 import {
-  deleteLocalReminder, findReminder, queryReminders, saveLocalReminder, type LocalReminder,
+  countReminderTargets, deleteLocalReminder, findReminder, queryReminders, saveLocalReminder, type LocalReminder,
 } from "../adapters/sqlite/localReminders";
 import type { AppControllerDeps } from "./appControllerTypes";
-import { hasRescheduleTimeEvidence } from "./reminderTimeEvidence";
+import { hasRescheduleTimeEvidence, matchesClaimedReminderTime } from "./reminderTimeEvidence";
 
 export type AlarmStatus = "exact" | "approximate" | "blocked" | "unavailable";
 export interface ReminderAlarmPort {
@@ -99,11 +99,31 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     };
   }
 
-  async function reschedule(workspace: Workspace, scope: string, text: string, time: string, source: string) {
+  function targetMatches(workspace: Workspace, scope: string, text: string, target: ReminderProposalTarget, sentAt: string): boolean {
+    const storage = db();
+    if (!storage || recent?.scope !== scope || !authorize(workspace.id) || !text.includes(target.targetSource)) return false;
+    const original = findReminder(storage, workspace.id, recent.id);
+    if (!original) return false;
+    if (target.targetKind === "reference") return true;
+    const { targetTitle, targetDate, targetTime, targetSource } = target;
+    if (!targetTitle || targetTitle !== original.title || !targetSource.includes(targetTitle)) return false;
+    const date = targetSource.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g) ?? [];
+    if (date.length > 1 || (targetDate && (targetDate !== original.date || date.length !== 1))) return false;
+    if (date[0] && parseReminderRequest(`提醒我${date[0]} 核对日期`, new Date(sentAt), true)?.date !== original.date) return false;
+    if (targetTime && targetTime !== original.time) return false;
+    if (!matchesClaimedReminderTime(targetSource, original.date, original.time, new Date(sentAt), !!targetTime)) return false;
+    return countReminderTargets(storage, workspace.id, original.title, date.length ? original.date : undefined, targetTime) === 1;
+  }
+
+  async function reschedule(workspace: Workspace, scope: string, text: string, time: string, source: string, sentAt: string) {
     if (recent?.scope !== scope || !authorize(workspace.id)) return "请明确要修改的提醒和新时间。";
     const storage = db();
     const original = storage ? findReminder(storage, workspace.id, recent.id) : null;
     if (!original) return "找不到最近的提醒，请从日历打开。";
+    const dates = text.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g) ?? [];
+    if (dates.length > 1 || (dates[0] && parseReminderRequest(`提醒我${dates[0]} 核对日期`, new Date(sentAt), true)?.date !== original.date)) {
+      return "请核对原提醒的日期与时刻。";
+    }
     if (!hasRescheduleTimeEvidence(text, source, original.date, original.time, time, new Date(deps.now()))) return "请明确新时间。";
     if (original.time === time) return `提醒时间已是 ${original.date} ${time}。`;
     const saved = await saveReminder({ ...original, time });
@@ -121,7 +141,8 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     const marker = "核对日期";
     const matches = text.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g);
     const evidence = parseReminderRequest(`提醒我${source} ${marker}`, new Date(sentAt), true);
-    if (!original || matches?.length !== 1 || evidence?.title !== marker || evidence.date !== date || original.date === date) {
+    if (!original || matches?.length !== 1 || evidence?.title !== marker || evidence.date !== date || original.date === date ||
+        !matchesClaimedReminderTime(text, original.date, original.time, new Date(sentAt))) {
       return "请明确另一个提醒日期。";
     }
     const duplicate = queryReminders(storage, workspace.id, date.slice(0, 7))
@@ -135,22 +156,26 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     return `已添加提醒：${date} ${original.time} · ${original.title}。${notice}`;
   }
 
-  async function cancelRecent(workspace: Workspace, scope: string, text: string, source: string, sentAt: string) {
+  function cancellationTarget(workspace: Workspace, scope: string, text: string, source: string, sentAt: string,
+    targetKind: ReminderProposalTarget["targetKind"]): LocalReminder | null {
     const storage = db();
     if (!storage || recent?.scope !== scope || !authorize(workspace.id) ||
-        !text.includes(source)) {
-      return "请明确要取消的提醒。";
-    }
+        !text.includes(source)) return null;
     const original = findReminder(storage, workspace.id, recent.id);
     const dates = text.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g) ?? [];
     const date = dates[0] ? parseReminderRequest(`提醒我${dates[0]} 核对日期`, new Date(sentAt), true)?.date : undefined;
-    if (!original || dates.length > 1 || (dates.length && date !== original.date)) return "没有匹配到近期提醒。";
+    if (!original || dates.length > 1 || (dates.length && date !== original.date) ||
+        !matchesClaimedReminderTime(text, original.date, original.time, new Date(sentAt))) return null;
     if (queryReminders(storage, workspace.id, original.date.slice(0, 7)).filter(item => item.date === original.date).length > 1 &&
-        date) return "当天有多条提醒，请到日历选择一条。";
+        date && targetKind === "reference") return null;
+    return original;
+  }
+
+  async function cancelRecent(scope: string, original: LocalReminder) {
     const result = await cancelReminder(original);
-    if (!result.ok) return result.message;
+    if (!result.ok) return { ok: false as const, text: result.message };
     cancelled = { scope, reminder: original };
-    return `已取消提醒：${original.date} ${original.time} · ${original.title}。`;
+    return { ok: true as const, text: `已取消提醒：${original.date} ${original.time} · ${original.title}。` };
   }
 
   async function undoCancellation(workspace: Workspace, scope: string, text: string, source: string) {
@@ -275,7 +300,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
   }
 
   return {
-    makeDraft, handleMessage, freezeReference, reschedule, copyRecent, cancelRecent, undoCancellation,
+    makeDraft, handleMessage, freezeReference, targetMatches, reschedule, copyRecent, cancellationTarget, cancelRecent, undoCancellation,
     api: { reminderDraft, blankReminder, localReminders, saveReminder, cancelReminder, openReminder, syncReminders, exactReminderSettings, allowReminderNotifications },
   };
 }

@@ -389,6 +389,7 @@ export function createAppController(deps: AppControllerDeps) {
       });
     },
     resolveAssistantSimulation: assistantPilot.resolve,
+    resolveAssistantReminder: assistantPilot.resolveReminder,
     ...daily.api,
     ...reminders.api,
     ...utility.api,

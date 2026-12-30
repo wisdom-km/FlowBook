@@ -6,6 +6,11 @@ function clocks(raw: string, date: string, now: Date): readonly (string | null)[
     .map(match => parseReminderRequest(`提醒我${date} ${match[0].trim()} 时刻核对`, now, true)?.time ?? null);
 }
 
+export function matchesClaimedReminderTime(text: string, date: string, time: string, now: Date, required = false): boolean {
+  const evidence = clocks(text, date, now);
+  return (!required && evidence.length === 0) || (evidence.length === 1 && evidence[0] === time);
+}
+
 export function hasRescheduleTimeEvidence(text: string, source: string, date: string, originalTime: string, time: string, now: Date): boolean {
   if (!text.includes(source)) return false;
   const quoted = clocks(source, date, now);
