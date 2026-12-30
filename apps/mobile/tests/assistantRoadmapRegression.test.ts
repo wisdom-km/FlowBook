@@ -9,6 +9,31 @@ const offline: AiGatewayPort = {
   async testModelConnection() { return err(domainError("gateway_failed", "offline fixture")); },
 };
 
+it("keeps negated queries and reminders local and omits trailing personal details from tool requests", async () => {
+  const requests: string[] = [];
+  const { controller } = openEnv({
+    ...offline,
+    async *proposeAssistantTool(request) {
+      requests.push(request.text);
+      yield { type: "start", transport: "native", name: "account.lookup" };
+      yield { type: "chunk", index: 0, text: '{"reference":"A1"}' };
+      yield { type: "complete" };
+    },
+  });
+  boot(controller);
+  const denied = await controller.sendMessage("不要查询微信零钱账户");
+  expect(denied).toMatchObject({ cards: [] });
+  expect("text" in denied && denied.text).not.toContain("· CNY");
+  await controller.sendMessage("帮我看看微信零钱账户，别查了");
+  expect(requests).toEqual([]);
+  await controller.sendMessage("明天早上九点提醒我检查微信零钱账户");
+  expect(controller.localReminders("2026-12")).toHaveLength(1);
+  expect(requests).toEqual([]);
+  await expect(controller.sendMessage("帮我看看微信零钱账户，我的邮箱是alice@example.invalid"))
+    .resolves.toMatchObject({ text: "微信零钱 · CNY · 当前个人账本" });
+  expect(requests).toEqual(["看看账户 A1"]);
+});
+
 it("only confirms a simulated write once through its bound card and invalidates on switch", async () => {
   const { controller } = openEnv(offline, { assistantToolPilot: true });
   const { personalId, companyId } = boot(controller);

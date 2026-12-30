@@ -16,16 +16,25 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string) {
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
     const command = text.normalize("NFKC").trim();
+    const clause = command.split(/[,，;；。\r\n]/, 1)[0]!.trim();
+    const politeness = /^(?:(?:请|能|可以|能否|可否|麻烦)\s*)?(?:帮我\s*)?/;
+    const action = clause.replace(politeness, "");
+    const inquiry = /^(看看|看一下|查询|查一下|核对|检查)\s*(.*)$/.exec(action);
+    const rehearsal = /^(?:演练|模拟记账)\s*(?:一笔\s*)?[0-9]+(?:\.[0-9]{1,2})?\s*元(?:的记账)?$/.test(action);
     const simulation = /^模拟记账\s*([0-9]+)(?:\.([0-9]{1,2}))?\s*元$/.exec(command);
     const exactAccount = /^查询账户\s+([^\r\n]{1,80})$/.exec(command)?.[1]?.trim();
     const gateway = deps.gateway;
-    const routed = !simulation && !exactAccount && gateway?.proposeAssistantTool && /(?:账户|演练|模拟记账)/.test(command);
+    const routed = !simulation && !exactAccount && gateway?.proposeAssistantTool && (inquiry || rehearsal);
+    if ((simulation || exactAccount || routed || /(?:账户|演练|模拟记账)/.test(command)) &&
+        /(?:不要|不必|别|不用|无需)\s*(?:帮我\s*)?(?:查询|查|看|核对|检查|模拟|演练)/.test(command)) {
+      return { text: "已跳过本次工具操作。" };
+    }
     if (!simulation && !exactAccount && !routed) return null;
 
     const requestId = deps.requestId();
-    const route = simulation || /(?:演练|模拟记账)/.test(command) ? "simulation" : "account";
+    const route = simulation || rehearsal ? "simulation" : "account";
     const amounts = route === "simulation"
-      ? [...command.matchAll(/(?:^|[^\d.-])([0-9]+)(?:\.([0-9]{1,2}))?\s*元/g)] : [];
+      ? [...clause.matchAll(/(?:^|[^\d.-])([0-9]+)(?:\.([0-9]{1,2}))?\s*元/g)] : [];
     const amount = amounts.length === 1 ? Number(amounts[0]![1] + (amounts[0]![2] ?? "").padEnd(2, "0")) : null;
     const started = Date.now();
     function done(reason: string) {
@@ -51,9 +60,12 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       const result = deps.store.listAccounts(deps.actor, workspace.id);
       return result.ok ? result.value.filter(item => item.archivedAt === null) : [];
     };
-    const accounts = route === "account"
-      ? list().filter(item => exactAccount ? item.name === exactAccount : command.includes(item.name))
-      : [];
+    const requestedAccount = inquiry?.[2]?.trim().replace(/^(?:我的|账户\s*)/, "");
+    const accounts = route === "account" ? list().filter(item => {
+      if (exactAccount) return item.name === exactAccount;
+      return requestedAccount?.startsWith(item.name) &&
+        /^\s*(?:这个|这张|的)?(?:账户|账号|卡)?(?:吗)?\??$/.test(requestedAccount.slice(item.name.length));
+    }) : [];
     if (route === "account" && accounts.length !== 1) {
       done("account");
       return { text: "当前账本没有唯一匹配的账户，请核对账户名称。" };
@@ -71,7 +83,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     } else if (exactAccount) {
       call = { name: "account.lookup", arguments: { reference: "A1" } };
     } else {
-      const safeText = accounts[0] ? command.split(accounts[0].name).join("A1").replace(/\d{4,}/g, "…")
+      const safeText = accounts[0] ? (inquiry?.[1] === "看看" ? "看看账户 A1" : "查询账户 A1")
         : `模拟记账金额最小单位 ${amount}。${command.includes("演练") ? "演练" : "模拟"}`;
       try {
         call = gateway?.proposeAssistantTool
