@@ -9,6 +9,9 @@ const tools = [
   { type: "function", function: { name: "ledger_simulate", description: "预览明确请求的记账演练。不会生成真实流水。",
     parameters: { type: "object", properties: { amountMinor: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
       source: { type: "string" }, superseded: { type: "string" } }, required: ["amountMinor", "source"], additionalProperties: false } } },
+  { type: "function", function: { name: "reminder_reschedule", description: "用户明确修改近期提醒时刻时提出改期。",
+    parameters: { type: "object", properties: { reference: { type: "string" }, time: { type: "string" }, source: { type: "string" } },
+      required: ["reference", "time", "source"], additionalProperties: false } } },
 ];
 const instruction = [
   "你是流记的个人助手。逐句理解用户完整话语，包括否定、撤回、修正和指代。不得根据词语出现就调用工具。",
@@ -18,6 +21,7 @@ const instruction = [
   "用户明确更正一笔演练金额时，args.source 只引用最终金额片段，并在 args.superseded 逐字引用前一个被更正的金额片段。两笔独立金额不得当作更正。",
   '无需工具时只输出 {"kind":"answer"}、{"kind":"none"} 或 {"kind":"clarify","reason":"amount|account|intent"}，reason 取一个值。不加额外字段或 Markdown 围栏。',
   '结构化通道工具提案格式为 {"name":"account.lookup","arguments":{"reference":"A1","source":"逐字引用"}} 或 {"name":"ledger.simulate","arguments":{"amountMinor":100,"source":"逐字引用"}}。',
+  '修改近期提醒的时刻只可使用 recentReminderReference。JSON 名称 reminder.reschedule，arguments 包含 reference、24 小时制 time 及逐字时间来源 source。无法判定对象、撤回或时间冲突时澄清。',
 ].join("\n");
 
 interface ProviderResponse {
@@ -26,7 +30,7 @@ interface ProviderResponse {
     readonly message?: { readonly content?: unknown; readonly tool_calls?: readonly unknown[] };
   }[];
 }
-const providerNames = new Map([["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"]]);
+const providerNames = new Map([["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_reschedule", "reminder.reschedule"]]);
 
 function nativeAction(value: unknown): { readonly name: string; readonly args: string } | null {
   if (typeof value !== "object" || value === null || !("type" in value) || value.type !== "function" ||
@@ -45,7 +49,8 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
       model, stream: false, max_tokens: 1024,
       messages: [{ role: "system", content: instruction }, { role: "user", content: JSON.stringify({
         utterance: request.text, accountReferences: request.accountReferences,
-        recentAccountReference: request.recentAccountReference, sentAt: request.sentAt, timeZone: request.timeZone,
+        recentAccountReference: request.recentAccountReference, recentReminderReference: request.recentReminderReference,
+        sentAt: request.sentAt, timeZone: request.timeZone,
       }) }],
       ...(mode === "native" ? { tools, tool_choice: "auto" } : {}),
     });

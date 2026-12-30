@@ -13,6 +13,7 @@ export type AssistantToolReply =
 
 export type AssistantDecision =
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
+  | { readonly kind: "reminder"; readonly reference: "R1"; readonly time: string; readonly source: string }
   | { readonly kind: "answer" | "none" }
   | { readonly kind: "clarify"; readonly reason?: "amount" | "account" | "intent" };
 
@@ -134,6 +135,12 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
   const source = stringToken(args?.get("source"));
   const superseded = stringToken(args?.get("superseded"));
   if (!args || typeof source !== "string" || !source.trim() || source.length > 2000) return null;
+  if (name === "reminder.reschedule") {
+    const ref = stringToken(args.get("reference"));
+    const time = stringToken(args.get("time"));
+    return args.size === 3 && ref === "R1" && typeof time === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
+      ? { kind: "reminder", reference: ref, time, source } : null;
+  }
   if (args.has("superseded") && (name !== "ledger.simulate" || typeof superseded !== "string" ||
       !superseded.trim() || superseded.length > 2000)) return null;
   const payload = new Map(args);

@@ -4,6 +4,7 @@ import { prepareAssistantUtterance } from "./assistantUtterance";
 import { hasAssistantProposalEvidence } from "./assistantProposalEvidence";
 import type { AppControllerDeps } from "./appControllerTypes";
 import type { StoredCard } from "./chatThread";
+import type { bindReminders } from "./reminders";
 
 type Simulation = NonNullable<StoredCard["simulation"]>;
 interface ScopedSimulation {
@@ -17,7 +18,8 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   const cards = new Map<string, ScopedSimulation>();
   let recent: { readonly scope: string; readonly accountId: string } | undefined;
 
-  async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string) {
+  async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
+    reminder: Pick<ReturnType<typeof bindReminders>, "recentReference" | "reschedule">) {
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
     const simulation = /^模拟记账\s*([0-9]+)(?:\.([0-9]{1,2}))?\s*元$/.exec(text.normalize("NFKC").trim());
     const shortcut = /^查询账户\s+([^\r\n,，。;；！？!?]{1,80})$/.exec(text.trim())?.[1]?.trim();
@@ -73,9 +75,14 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         decision = await readToolStream(gateway.proposeAssistantTool({
           requestId, text: request.utterance, accountReferences: [...references.keys()],
           recentAccountReference: request.recentAccountReference, sentAt, timeZone: context.timeZone,
+          recentReminderReference: reminder.recentReference(initialScope),
         }));
       } catch {
         decision = null;
+      }
+      if (decision?.kind === "reminder") {
+        done("reminder_proposal");
+        return { text: await reminder.reschedule(workspace, initialScope, text, decision.time, decision.source) };
       }
       if (!active() || hidden() || deps.gateway !== gateway) {
         done("scope");

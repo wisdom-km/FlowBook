@@ -22,6 +22,15 @@ interface EvaluationTurn {
     readonly modelDecision?: string;
     readonly accountName?: string;
     readonly currency?: string;
+    readonly reminder?: {
+      readonly month: string;
+      readonly count: number;
+      readonly date?: string;
+      readonly time?: string;
+      readonly sameIdAsPrevious?: boolean;
+      readonly schedules?: number;
+      readonly revision?: number;
+    };
   };
 }
 
@@ -29,6 +38,7 @@ function validTurn(value: unknown): value is EvaluationTurn {
   if (typeof value !== "object" || value === null) return false;
   const turn = value as Partial<EvaluationTurn>;
   const expected = turn.expected;
+  const reminder = expected?.reminder;
   return typeof turn.text === "string" && turn.text.trim().length > 0 && turn.text.length <= 1000 &&
     (turn.decision === undefined || turn.decision === "confirm" || turn.decision === "cancel") &&
     !!expected && kinds.includes(expected.kind) &&
@@ -37,7 +47,14 @@ function validTurn(value: unknown): value is EvaluationTurn {
     (expected.outcome === undefined || /^[a-z_]{1,30}$/.test(expected.outcome)) &&
     (expected.modelDecision === undefined || /^[a-z_.]{1,30}$/.test(expected.modelDecision)) &&
     (expected.accountName === undefined || (typeof expected.accountName === "string" && expected.accountName.length <= 80)) &&
-    (expected.currency === undefined || /^[A-Z]{3}$/.test(expected.currency));
+    (expected.currency === undefined || /^[A-Z]{3}$/.test(expected.currency)) &&
+    (reminder === undefined || (!!reminder && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(reminder.month) &&
+      Number.isSafeInteger(reminder.count) && reminder.count >= 0 &&
+      (reminder.date === undefined || /^\d{4}-\d{2}-\d{2}$/.test(reminder.date)) &&
+      (reminder.time === undefined || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(reminder.time)) &&
+      (reminder.sameIdAsPrevious === undefined || typeof reminder.sameIdAsPrevious === "boolean") &&
+      (reminder.schedules === undefined || tokenCount(reminder.schedules) !== undefined) &&
+      (reminder.revision === undefined || tokenCount(reminder.revision) !== undefined)));
 }
 interface RequestMetrics {
   durationMs: number;
@@ -70,12 +87,12 @@ function tokenCount(value: unknown): number | undefined {
 function decisionOf(choice: { finish_reason?: unknown; message?: { content?: unknown; tool_calls?: unknown } } | undefined) {
   if (choice?.finish_reason === "tool_calls" && Array.isArray(choice.message?.tool_calls)) {
     const name = choice.message.tool_calls[0]?.function?.name;
-    return name === "account_lookup" || name === "ledger_simulate" ? name : "invalid";
+    return name === "account_lookup" || name === "ledger_simulate" || name === "reminder_reschedule" ? name : "invalid";
   }
   if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string") return "incomplete";
   try {
     const value = JSON.parse(choice.message.content);
-    const kinds = ["answer", "clarify", "none", "account.lookup", "ledger.simulate"];
+    const kinds = ["answer", "clarify", "none", "account.lookup", "ledger.simulate", "reminder.reschedule"];
     return kinds.find(kind => kind === (value.kind ?? value.name)) ?? "invalid";
   } catch { return "invalid"; }
 }
@@ -83,7 +100,8 @@ function decisionOf(choice: { finish_reason?: unknown; message?: { content?: unk
 function validatedDecisionOf(choice: { finish_reason?: unknown; message?: { content?: unknown; tool_calls?: unknown } } | undefined) {
   const calls = choice?.message?.tool_calls;
   const fn = Array.isArray(calls) && calls.length === 1 && calls[0]?.type === "function" ? calls[0].function : null;
-  const name = fn?.name === "ledger_simulate" ? "ledger.simulate" : fn?.name === "account_lookup" ? "account.lookup" : null;
+  const name = fn?.name === "ledger_simulate" ? "ledger.simulate" : fn?.name === "account_lookup" ? "account.lookup" :
+    fn?.name === "reminder_reschedule" ? "reminder.reschedule" : null;
   const args = fn?.arguments as unknown;
   const content = choice?.message?.content;
   return name && typeof args === "string" && choice?.finish_reason === "tool_calls"
@@ -145,7 +163,8 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
       metric.outputTokens = tokenCount(data.usage?.completion_tokens);
       metric.decision = decisionOf(data.choices?.[0]);
       const validated = validatedDecisionOf(data.choices?.[0]);
-      metric.validatedDecision = validated?.kind === "tool" ? validated.call.name : validated?.kind ?? "invalid";
+      metric.validatedDecision = validated?.kind === "tool" ? validated.call.name :
+        validated?.kind === "reminder" ? "reminder.reschedule" : validated?.kind ?? "invalid";
       metric.proposedAmountMinor = validated?.kind === "tool" && validated.call.name === "ledger.simulate"
         ? validated.call.arguments.amountMinor : undefined;
       return new Response(body, { status: response.status });
@@ -161,10 +180,17 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
     timeoutMs: 10_000 });
   try {
     for (const row of cases) {
-      const env = openEnv(gateway);
+      let schedules = 0;
+      let previousReminderId: string | undefined;
+      const env = openEnv(gateway, { reminderAlarms: {
+        async reconcile() { schedules++; return "exact"; },
+        async exactSettings() {},
+        async allowNotifications() {},
+      } });
       boot(env.controller);
       for (const [turn, spec] of row.turns.entries()) {
         const before = requests.length;
+        const schedulesBefore = schedules;
         const firstLog = env.lines.length;
         const reply = await env.controller.sendMessage(spec.text);
         const card = "cards" in reply && reply.cards.length === 1 ? reply.cards[0] : undefined;
@@ -179,7 +205,19 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         const rendered = card ? env.controller.messages().flatMap(message => message.cards).find(row => row.id === card.id) : undefined;
         const accountResult = rendered?.toolResult?.split(" · ");
         const modelDecision = requests.length === before + 1 ? requests[before]?.decision : undefined;
-        const matched = kind === spec.expected.kind && (spec.expected.status === undefined || status === spec.expected.status) &&
+        const expectedReminder = spec.expected.reminder;
+        const reminders = expectedReminder ? env.controller.localReminders(expectedReminder.month) : [];
+        const selected = reminders.length === 1 ? reminders[0] : undefined;
+        const sameId = !!selected && selected.id === previousReminderId;
+        if (expectedReminder) previousReminderId = selected?.id;
+        const scheduleCalls = schedules - schedulesBefore;
+        const reminderMatched = !expectedReminder || (reminders.length === expectedReminder.count &&
+          (expectedReminder.date === undefined || selected?.date === expectedReminder.date) &&
+          (expectedReminder.time === undefined || selected?.time === expectedReminder.time) &&
+          (expectedReminder.revision === undefined || selected?.revision === expectedReminder.revision) &&
+          (expectedReminder.sameIdAsPrevious === undefined || sameId === expectedReminder.sameIdAsPrevious) &&
+          (expectedReminder.schedules === undefined || scheduleCalls === expectedReminder.schedules));
+        const matched = reminderMatched && kind === spec.expected.kind && (spec.expected.status === undefined || status === spec.expected.status) &&
           (spec.expected.outcome === undefined || reason === spec.expected.outcome) &&
           (spec.expected.modelDecision === undefined || modelDecision === spec.expected.modelDecision) &&
           (spec.expected.accountName === undefined || accountResult?.[0] === spec.expected.accountName) &&
@@ -188,6 +226,8 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
           (spec.decision === undefined || card !== undefined);
         outcomes.push({ id: row.id, turn: turn + 1, requestCount: requests.length - before,
           kind, status, amountLabel, modelDecision, validatedDecision: requests.length === before + 1 ? requests[before]?.validatedDecision : undefined,
+          ...(expectedReminder ? { reminder: { count: reminders.length, date: selected?.date, time: selected?.time,
+            sameId, revision: selected?.revision, scheduleCalls, scheduler: "synthetic" } } : {}),
           matched, localOutcome: typeof reason === "string" && /^[a-z_]{1,30}$/.test(reason) ? reason : undefined, journalEntries });
         expect(journalEntries).toBe(0);
         expect(requests.length - before).toBeLessThanOrEqual(1);

@@ -60,3 +60,9 @@ pnpm --dir apps/mobile exec vitest run --config vitest.assistant-live.config.mts
 `expected.kind` 必填，可用 `simulation`、`account` 或 `none`，其余断言可选。`decision` 为 `confirm` 或 `cancel`，调用产品控制器对应按钮处理。核对模型分类用 `expected.modelDecision`，核对本轮本地原因码用 `expected.outcome`。已确认账户可传 `expected.accountName` 和 `expected.currency`，账户名称仅在内存比较。报告含实际请求次数、模型决策、提供商报告的 Token、延时、模拟金额、动作状态和断言结果，不写原始话语、账户名称、模型原文、认证头或错误体。Token 缺失则费用无法从本报告核算。
 
 模型提出的账户读取暂需用户确认。解除须取得真实模型在撤回、误提案和歧义变体上的独立复审，并评估直接读取的权限边界。明确本机查询继续直接返回。语义通道的非工具回复只显示本机类别。复合问题的比较部分和可核验普通财务问答留待阶段 3。
+
+## 阶段 2　首个改期回归
+
+已复现同一会话的「改到下午三点」此前未修改本机事项。新增受限改期提案，使用会话内最近事项的临时引用，保留原 ID，校验时间证据和修订号，提交后调用本机排程端口。确认格式目前只支持完整的单项改期口令，其余表达须继续完善。切账后引用失效。
+
+真实评测用例每轮可附 `expected.reminder`，设置 `month`、`count`，任选 `date`、`time`、`revision`、`sameIdAsPrevious` 与 `schedules`。报告中的排程次数来自合成排程端口，系统实际通知仍需隔离 Android 复核。取消、撤销、多日期和多候选尚待实现。

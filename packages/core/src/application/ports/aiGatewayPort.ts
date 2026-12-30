@@ -70,6 +70,7 @@ export interface AiGatewayPort {
     readonly text: string;
     readonly accountReferences?: readonly string[];
     readonly recentAccountReference?: string;
+    readonly recentReminderReference?: string;
     readonly sentAt?: string;
     readonly timeZone?: string;
   }): AsyncIterable<AssistantToolFrame>;

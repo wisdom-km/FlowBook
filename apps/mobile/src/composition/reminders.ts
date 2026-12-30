@@ -31,6 +31,7 @@ export interface ReminderTarget {
 
 export function bindReminders(deps: AppControllerDeps, current: () => Workspace | null, db: () => SqlExecutor | null) {
   const drafts = new Map<string, ReminderEdit>();
+  let recent: { scope: string; id: string } | undefined;
   function failure(reason: string, message: string) {
     const requestId = deps.requestId();
     deps.logger.warn("reminder_failed", requestId, "mobile.reminder", { reason_code: reason });
@@ -49,7 +50,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     return { id, title: fields.title, amountMinor: null, workspaceType: workspace.type, suggestedTime: fields.suggestedTime, needsFutureTime: fields.needsFutureTime };
   }
 
-  async function handleMessage(workspace: Workspace, text: string, semanticAvailable = false) {
+  async function handleMessage(workspace: Workspace, text: string, semanticAvailable = false, scope?: string) {
     if (workspace.type !== "personal") return { card: makeDraft(workspace, text) };
     if (!isReminderRequest(text.normalize("NFKC").replace(/[\u200b-\u200d\u2060\ufeff]/g, "").replace(/\s+/g, " "))) return undefined;
     const fields = parseReminderRequest(text, new Date(deps.now()), true);
@@ -64,15 +65,40 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     try {
       const duplicate = queryReminders(storage, workspace.id, fields.date.slice(0, 7))
         .find(item => item.date === fields.date && item.time === fields.time && item.title === fields.title.trim());
-      if (duplicate) return { text: `已有提醒：${fields.date} ${fields.time} · ${fields.title}。可在日历编辑。` };
+      if (duplicate) {
+        if (scope) recent = { scope, id: duplicate.id };
+        return { text: `已有提醒：${fields.date} ${fields.time} · ${fields.title}。可在日历编辑。` };
+      }
       const saved = await saveReminder({ ...fields, workspaceId: workspace.id });
       if (!saved.ok) return { text: saved.message };
+      if (scope) recent = { scope, id: saved.id };
       const status = saved.status === "exact" ? "系统提醒已排程。" : saved.status === "approximate" ? "系统通知可能延迟。" : "系统通知当前不可用。";
       return { text: `已保存提醒：${fields.date} ${fields.time} · ${fields.title}。${status}可在日历编辑。` };
     } catch {
       failure("storage_read_failed", "提醒没有读取。");
       return { text: "本机提醒暂不可用，请重试。" };
     }
+  }
+
+  function recentReference(scope: string): "R1" | undefined {
+    return recent?.scope === scope ? "R1" : undefined;
+  }
+
+  async function reschedule(workspace: Workspace, scope: string, text: string, time: string, source: string) {
+    if (recent?.scope !== scope || !authorize(workspace.id) || text.normalize("NFKC").trim() !==
+        `改到${source.normalize("NFKC").trim()}`) return "请明确要修改的提醒和新时间。";
+    const storage = db();
+    const original = storage ? findReminder(storage, workspace.id, recent.id) : null;
+    if (!original) return "找不到最近的提醒，请从日历打开。";
+    const evidenceTitle = "核对时刻";
+    const fields = parseReminderRequest(`提醒我${original.date} ${source} ${evidenceTitle}`, new Date(deps.now()), true);
+    if (fields?.title !== evidenceTitle || fields.time !== time) return "请明确新时间。";
+    if (original.time === time) return `提醒时间已是 ${original.date} ${time}。`;
+    const saved = await saveReminder({ ...original, time });
+    if (!saved.ok) return saved.message;
+    const notification = saved.status === "exact" ? "系统提醒已重新排程。" :
+      saved.status === "approximate" ? "系统通知可能延迟。" : "系统通知当前不可用。";
+    return `已改期：${original.date} ${time} · ${original.title}。${notification}`;
   }
 
   async function syncReminders(expectedId?: string): Promise<AlarmStatus> {
@@ -171,6 +197,6 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
   }
 
   return {
-    makeDraft, handleMessage, api: { reminderDraft, blankReminder, localReminders, saveReminder, cancelReminder, openReminder, syncReminders, exactReminderSettings, allowReminderNotifications },
+    makeDraft, handleMessage, recentReference, reschedule, api: { reminderDraft, blankReminder, localReminders, saveReminder, cancelReminder, openReminder, syncReminders, exactReminderSettings, allowReminderNotifications },
   };
 }

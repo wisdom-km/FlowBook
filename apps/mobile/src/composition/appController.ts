@@ -382,9 +382,9 @@ export function createAppController(deps: AppControllerDeps) {
         text,
         selection: chats,
         reminder: (book, message) => reminders.handleMessage(book, message,
-          deps.assistantToolPilot !== false && !!deps.gateway?.proposeAssistantTool),
+          deps.assistantToolPilot !== false && !!deps.gateway?.proposeAssistantTool, scope),
         scopeValid: () => assistantScope() === scope,
-        tool: () => assistantPilot.handle(workspace, text, sentAt, scope),
+        tool: () => assistantPilot.handle(workspace, text, sentAt, scope, reminders),
         onDelta,
       });
     },
