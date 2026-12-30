@@ -17,6 +17,9 @@ const tools = [
       parameters: { type: "object", properties: { reference: { type: "string" }, source: { type: "string" } },
         required: ["reference", "source"], additionalProperties: false } },
   })),
+  { type: "function", function: { name: "reminder_copy", description: "在用户明确指定的另一日期创建近期提醒的副本，保持原事项及时刻。",
+    parameters: { type: "object", properties: { reference: { type: "string" }, date: { type: "string" }, source: { type: "string" } },
+      required: ["reference", "date", "source"], additionalProperties: false } } },
 ];
 const instruction = [
   "你是流记的个人助手。逐句理解用户完整话语，包括否定、撤回、修正和指代。不得根据词语出现就调用工具。",
@@ -28,6 +31,7 @@ const instruction = [
   '结构化通道工具提案格式为 {"name":"account.lookup","arguments":{"reference":"A1","source":"逐字引用"}} 或 {"name":"ledger.simulate","arguments":{"amountMinor":100,"source":"逐字引用"}}。',
   '修改近期提醒的时刻只可使用 recentReminderReference。JSON 名称 reminder.reschedule，arguments 包含 reference、24 小时制 time 及逐字时间来源 source。无法判定对象、撤回或时间冲突时澄清。',
   '取消或撤销单条提醒的 JSON 名称为 reminder.cancel 或 reminder.undo，arguments 包含 reference 和完整逐字指令 source。只可引用 recentReminderReference。',
+  '用户要求同一事项另一日也提醒时，JSON 名称 reminder.copy，arguments 包含 recentReminderReference、ISO date 和逐字日期来源 source。使用 sentAt 和 timeZone 理解相对日期。',
 ].join("\n");
 
 interface ProviderResponse {
@@ -37,7 +41,7 @@ interface ProviderResponse {
   }[];
 }
 const providerNames = new Map([["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_reschedule", "reminder.reschedule"],
-  ["reminder_cancel", "reminder.cancel"], ["reminder_undo", "reminder.undo"]]);
+  ["reminder_cancel", "reminder.cancel"], ["reminder_undo", "reminder.undo"], ["reminder_copy", "reminder.copy"]]);
 
 function nativeAction(value: unknown): { readonly name: string; readonly args: string } | null {
   if (typeof value !== "object" || value === null || !("type" in value) || value.type !== "function" ||

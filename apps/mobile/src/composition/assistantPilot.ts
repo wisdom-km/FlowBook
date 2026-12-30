@@ -19,7 +19,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   let recent: { readonly scope: string; readonly accountId: string } | undefined;
 
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
-    reminder: Pick<ReturnType<typeof bindReminders>, "freezeReference" | "reschedule" | "cancelRecent" | "undoCancellation">) {
+    reminder: Pick<ReturnType<typeof bindReminders>, "freezeReference" | "reschedule" | "copyRecent" | "cancelRecent" | "undoCancellation">) {
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
     const simulation = /^模拟记账\s*([0-9]+)(?:\.([0-9]{1,2}))?\s*元$/.exec(text.normalize("NFKC").trim());
     const shortcut = /^查询账户\s+([^\r\n,，。;；！？!?]{1,80})$/.exec(text.trim())?.[1]?.trim();
@@ -93,7 +93,8 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           }
           done("reminder_proposal");
           const result = decision.action === "reschedule" ? await reminder.reschedule(workspace, initialScope, text, decision.time, decision.source) :
-            decision.action === "cancel" ? await reminder.cancelRecent(workspace, initialScope, text, decision.source) :
+            decision.action === "copy" ? await reminder.copyRecent(workspace, initialScope, text, decision.date, decision.source, sentAt) :
+            decision.action === "cancel" ? await reminder.cancelRecent(workspace, initialScope, text, decision.source, sentAt) :
             await reminder.undoCancellation(workspace, initialScope, text, decision.source);
           return { text: result };
         } catch {

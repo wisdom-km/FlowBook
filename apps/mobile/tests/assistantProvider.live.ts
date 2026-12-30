@@ -30,6 +30,7 @@ interface EvaluationTurn {
       readonly sameIdAsPrevious?: boolean;
       readonly schedules?: number;
       readonly revision?: number;
+      readonly targetDate?: string;
     };
   };
 }
@@ -51,6 +52,7 @@ function validTurn(value: unknown): value is EvaluationTurn {
     (reminder === undefined || (!!reminder && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(reminder.month) &&
       Number.isSafeInteger(reminder.count) && reminder.count >= 0 &&
       (reminder.date === undefined || /^\d{4}-\d{2}-\d{2}$/.test(reminder.date)) &&
+      (reminder.targetDate === undefined || /^\d{4}-\d{2}-\d{2}$/.test(reminder.targetDate)) &&
       (reminder.time === undefined || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(reminder.time)) &&
       (reminder.sameIdAsPrevious === undefined || typeof reminder.sameIdAsPrevious === "boolean") &&
       (reminder.schedules === undefined || tokenCount(reminder.schedules) !== undefined) &&
@@ -88,13 +90,13 @@ function tokenCount(value: unknown): number | undefined {
 function decisionOf(choice: { finish_reason?: unknown; message?: { content?: unknown; tool_calls?: unknown } } | undefined) {
   if (choice?.finish_reason === "tool_calls" && Array.isArray(choice.message?.tool_calls)) {
     const name = choice.message.tool_calls[0]?.function?.name;
-    return ["account_lookup", "ledger_simulate", "reminder_reschedule", "reminder_cancel", "reminder_undo"].includes(name)
+    return ["account_lookup", "ledger_simulate", "reminder_reschedule", "reminder_cancel", "reminder_undo", "reminder_copy"].includes(name)
       ? name : "invalid";
   }
   if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string") return "incomplete";
   try {
     const value = JSON.parse(choice.message.content);
-    const kinds = ["answer", "clarify", "none", "account.lookup", "ledger.simulate", "reminder.reschedule", "reminder.cancel", "reminder.undo"];
+    const kinds = ["answer", "clarify", "none", "account.lookup", "ledger.simulate", "reminder.reschedule", "reminder.cancel", "reminder.undo", "reminder.copy"];
     return kinds.find(kind => kind === (value.kind ?? value.name)) ?? "invalid";
   } catch { return "invalid"; }
 }
@@ -104,7 +106,7 @@ function validatedDecisionOf(choice: { finish_reason?: unknown; message?: { cont
   const fn = Array.isArray(calls) && calls.length === 1 && calls[0]?.type === "function" ? calls[0].function : null;
   const name = fn?.name === "ledger_simulate" ? "ledger.simulate" : fn?.name === "account_lookup" ? "account.lookup" :
     fn?.name === "reminder_reschedule" ? "reminder.reschedule" : fn?.name === "reminder_cancel" ? "reminder.cancel" :
-      fn?.name === "reminder_undo" ? "reminder.undo" : null;
+      fn?.name === "reminder_undo" ? "reminder.undo" : fn?.name === "reminder_copy" ? "reminder.copy" : null;
   const args = fn?.arguments as unknown;
   const content = choice?.message?.content;
   return name && typeof args === "string" && choice?.finish_reason === "tool_calls"
@@ -211,9 +213,10 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         const modelDecision = requests.length === before + 1 ? requests[before]?.decision : undefined;
         const expectedReminder = spec.expected.reminder;
         const reminders = expectedReminder ? env.controller.localReminders(expectedReminder.month) : [];
-        const selected = reminders.length === 1 ? reminders[0] : undefined;
+        const choices = expectedReminder?.targetDate ? reminders.filter(item => item.date === expectedReminder.targetDate) : reminders;
+        const selected = choices.length === 1 ? choices[0] : undefined;
         const sameId = !!selected && selected.id === previousReminderId;
-        if (expectedReminder) previousReminderId = selected?.id;
+        if (selected) previousReminderId = selected.id;
         const scheduleCalls = schedules - schedulesBefore;
         const reminderMatched = !expectedReminder || (reminders.length === expectedReminder.count &&
           (expectedReminder.date === undefined || selected?.date === expectedReminder.date) &&
