@@ -155,11 +155,13 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     const storage = db();
     if (!storage || recent?.scope !== scope || !authorize(workspace.id) || !text.includes(source)) return { ok: false as const, text: "请明确要再次提醒的事项。" };
     const original = findReminder(storage, workspace.id, recent.id);
-    const dateTokens = (value: string) => value.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g);
-    const tokens = dateTokens(source);
-    const all = dateTokens(text);
-    const evidence = tokens?.length === 1 ? parseReminderRequest("提醒我" + tokens[0] + " 核对日期", new Date(sentAt), true) : null;
-    if (!original || all?.length !== 1 || evidence?.date !== date || original.date === date ||
+    const datesIn = (value: string) => (value.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g) ?? [])
+      .map(token => parseReminderRequest(`提醒我${token} 核对日期`, new Date(sentAt), true)?.date);
+    const all = datesIn(text);
+    const destinations = all.filter(candidate => candidate === date);
+    const otherDates = all.filter(candidate => candidate !== date);
+    if (!original || destinations.length !== 1 || !datesIn(source).includes(date) || original.date === date ||
+        otherDates.length > 1 || otherDates.some(candidate => candidate !== original.date) ||
         !matchesClaimedReminderTime(text, original.date, original.time, new Date(sentAt))) {
       return { ok: false as const, text: "请明确另一个提醒日期。" };
     }

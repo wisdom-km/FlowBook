@@ -15,7 +15,7 @@ export function hasRescheduleTimeEvidence(text: string, source: string, date: st
   if (!text.includes(source)) return false;
   const quoted = clocks(source, date, now);
   const all = clocks(text, date, now);
-  if (!quoted.length || quoted.at(-1) !== time || all.at(-1) !== time || all.some(clock => clock === null)) return false;
-  // A second clock is only corroborating evidence when it names the time already scheduled.
-  return all.length === 1 || (all.length === 2 && all[0] === originalTime && time !== originalTime);
+  if (quoted.length !== 1 || quoted[0] !== time || all.filter(clock => clock === time).length !== 1) return false;
+  // A second clock must name the time already scheduled, regardless of its position.
+  return all.length === 1 || (all.length === 2 && all.includes(originalTime) && time !== originalTime);
 }

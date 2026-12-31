@@ -46,6 +46,7 @@ const instruction = [
   '取消 JSON 示例 {"name":"reminder.cancel","arguments":{"reference":"R1","source":"取消刚才那条","targetKind":"reference","targetSource":"刚才那条"}}。',
   '撤销最近一次取消 JSON 示例 {"name":"reminder.undo","arguments":{"reference":"R1","source":"恢复刚取消的提醒"}}，不加 target 字段。',
   '复制 JSON 示例 {"name":"reminder.copy","arguments":{"reference":"R1","date":"YYYY-MM-DD","source":"后天","targetKind":"explicit","targetSource":"核对款项这事","targetTitle":"核对款项"}}。',
+  "改期的 source 只引用新时刻。复制的 source 须包含新日期。即使用户先说目的值，再说原值，也应分别提供各自的原话证据。",
   "复制的 source 是原话中包含目标日期的片段，可以是完整分句。targetSource 独立标注原事项，targetTitle 逐字抄写完整事项名，去掉非名称的语法成分，保留名称内的修饰语，不可为匹配近期事项而缩短名称。",
   '改期、取消、复制还需 targetKind 和逐字 targetSource。用户给出事项或事件名时 targetKind 必须为 explicit 并提供 targetTitle，不能用近期指代替代明确事项。无事项名时才使用 reference，省略 targetTitle。两类均可补充原日期 targetDate 和原时刻 targetTime，targetSource 必须包含对应原话，且不包含新的日期或时刻。撤回则输出 none。',
 ].join("\n");

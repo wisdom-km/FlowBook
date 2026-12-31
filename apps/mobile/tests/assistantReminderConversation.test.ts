@@ -125,6 +125,7 @@ it.each(["把明天下午三点开会的提醒取消", "取消明天上午十点
 it.each([
   ["刚才那条挪到傍晚六点半吧", "傍晚六点半", "18:30"],
   ["九点太早啦，换成上午十点", "上午十点", "10:00"],
+  ["前面那件事上午十点再叫我，九点的就别响了", "上午十点", "10:00"],
   ["改到15:20吧", "15:20", "15:20"],
 ])("validates the clock evidence without matching an action phrase: %s", async (text, source, time) => {
   const { controller } = openEnv({
@@ -306,6 +307,7 @@ it.each([
 it.each([
   ["后天同一时间再叫我一回，原来的留着", "reference", "同一时间", undefined],
   ["核对款项这事后天也提醒一次", "explicit", "核对款项这事", "核对款项"],
+  ["核对款项后天照旧再来一份，明天的别动", "explicit", "核对款项", "核对款项"],
 ])("validates destination date separately from the reminder target: %s", async (text, targetKind, targetSource, targetTitle) => {
   const { controller } = openEnv({
     async streamChat() { return err(domainError("gateway_failed", "unused")); },
