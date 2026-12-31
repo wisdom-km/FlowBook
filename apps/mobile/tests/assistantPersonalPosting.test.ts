@@ -1,5 +1,6 @@
 import { domainError, err, type AiGatewayPort } from "@flowbook/core";
 import { expect, it, vi } from "vitest";
+import { testGateway } from "../src/composition/testSpacePorts";
 import { account, must, mustPost, openBooks, yes } from "./dailyBooksFixture";
 
 interface PostingProposal {
@@ -50,7 +51,11 @@ function gateway(proposal: PostingProposal, mode: "native" | "json", release?: P
 }
 
 function openPosting(proposal: PostingProposal, mode: "native" | "json" = "json", release?: Promise<void>) {
-  const env = openBooks("2026-12-10T08:00:00Z", gateway(proposal, mode, release));
+  return postingFixture(gateway(proposal, mode, release));
+}
+
+function postingFixture(port: AiGatewayPort) {
+  const env = openBooks("2026-12-10T08:00:00Z", port);
   for (const [id, name] of [["daily-expense", "日常支出"], ["daily-income", "日常收入"]] as const) {
     must(env.store.createAccount(env.actor, account({ id, workspaceId: "ws-p", name, groupKind: "liquid",
       includeInNetWorth: false, openingBalanceMinor: 0, currency: "CNY" })));
@@ -214,4 +219,16 @@ it("returns the existing journal result after an in-place description edit", asy
   expect(replayed).toMatchObject({ postingReceipt: { entryId: original.id, replayed: true } });
   expect(must(store.listEntries(actor, "ws-p"))).toHaveLength(1);
   expect(controller.messages().some(turn => turn.financeRead?.facts.includes("已改午餐备注"))).toBe(true);
+});
+
+it("checks the offline posting fixtures against the local date and duplicate gate", async () => {
+  const { controller, actor, store } = postingFixture(testGateway);
+  const send = (text: string) => controller.sendMessage(text);
+  const entries = () => must(store.listEntries(actor, "ws-p"));
+  await send("今天用现金户实际付了12.50元合成午餐，帮我记账");
+  expect(entries()).toHaveLength(1);
+  await send("合成午餐今天用现金户实际付了12.50元，也帮我记账");
+  expect(entries()).toHaveLength(1);
+  await send("今天现金户实际收到50.75元合成咨询费，帮我记账");
+  expect(entries()).toHaveLength(2);
 });

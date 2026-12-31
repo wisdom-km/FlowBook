@@ -1,4 +1,4 @@
-import { isSafeRelativePath, domainError, err, ok, type AiGatewayPort, type FxRatePort, type SecretStorePort } from "@flowbook/core";
+import { localDay, isSafeRelativePath, domainError, err, ok, type AiGatewayPort, type FxRatePort, type SecretStorePort } from "@flowbook/core";
 import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
 import type { FileSystemPort } from "../adapters/storage/fileSystemPort";
 
@@ -69,10 +69,11 @@ export const testGateway: AiGatewayPort = {
   },
   async *proposeAssistantTool(request) {
     const posting = labPostings.get(request.text as Parameters<typeof labPostings.get>[0]);
-    if (posting) {
+    if (posting && request.sentAt) {
       yield { type: "start", transport: "json" };
       yield { type: "chunk", index: 0, text: JSON.stringify({ name: "ledger.post", arguments: {
-        ...posting, source: request.text, currency: "CNY", accountRef: "A1", commitment: "explicit", settlement: "occurred", scope: "single",
+        ...posting, date: localDay(new Date(request.sentAt)), dateSource: "今天",
+        source: request.text, currency: "CNY", accountRef: "A1", commitment: "explicit", settlement: "occurred", scope: "single",
       } }) };
       yield { type: "complete" };
       return;
