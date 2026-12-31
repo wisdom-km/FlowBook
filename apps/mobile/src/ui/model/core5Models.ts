@@ -1,3 +1,4 @@
+import type { FinancialReminderAction } from "./dailyModels";
 import type { PersonalCalendarKind } from "./personalCalendar";
 import {
   addMinor,
@@ -115,12 +116,12 @@ export interface ChatCardModel {
   readonly simulation?: "pending" | "confirmed" | "cancelled" | "expired";
   readonly toolKind?: "account" | "reminder";
   readonly toolResult?: string;
-  readonly reminderDraft?: true;
   readonly reminderCandidate?: string;
   readonly reminderAction?: "cancel" | "copy" | "reschedule" | "create" | "snooze" | "undo";
 }
 
 export interface ChatMessageModel {
+  readonly financialReminder?: FinancialReminderAction;
   readonly id: string;
   readonly role: "user" | "assistant";
   readonly text: string;
@@ -363,6 +364,7 @@ export function foldedCards<T extends { readonly id: string; readonly title: str
 
 export function chatMessage(input: {
   readonly id: string;
+  readonly financialReminder?: FinancialReminderAction;
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly alert: string | null;
@@ -374,6 +376,7 @@ export function chatMessage(input: {
   const folded = foldedCards(input.cards, false);
   return {
     id: input.id,
+    ...(input.financialReminder ? { financialReminder: input.financialReminder } : {}),
     role: input.role,
     text: input.text,
     blocks: input.role === "assistant" ? parseReplyBlocks(input.text) : [],

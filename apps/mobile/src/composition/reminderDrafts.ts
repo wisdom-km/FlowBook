@@ -30,7 +30,7 @@ export function bindReminderDrafts(deps: AppControllerDeps, current: () => Works
     const id = deps.entryId();
     drafts.set(id, { valid, input: { workspaceId: workspace.id, draftId: id, financial: true, title: text, date, time,
       ...(time && clocks.length === 0 ? { suggestedTime: true } : {}) } });
-    return { id, title: "手动设置财务提醒", amountMinor: null, workspaceType: workspace.type, reminderDraft: true as const };
+    return { id, title: "手动设置财务提醒" };
   }
 
   function reminderDraft(id: string): ReminderEdit | null {

@@ -135,7 +135,7 @@ it("keeps the timeout and last stage visible when the diagnostic-enabled adapter
   const { controller } = openEnv(gateway);
   boot(controller);
   await expect(controller.sendMessage("后天有什么安排")).resolves.toMatchObject({
-    text: "助手请求超时，这次没有执行操作。", cards: [{ reminderDraft: true }],
+    text: "助手请求超时，这次没有执行操作。", cards: [], financialReminder: { title: "手动设置财务提醒" },
   });
   expect(calls).toBe(1);
   const event = events.find(row => row.event === "assistant_tool_request_timing");

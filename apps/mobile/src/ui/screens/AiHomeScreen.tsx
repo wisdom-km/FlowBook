@@ -307,6 +307,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
             thinking={item.thinking}
             thoughtSeconds={item.thoughtSeconds}
             cards={item.cards}
+            financialReminder={item.financialReminder}
             hiddenCount={item.hiddenCount}
             onPressCard={props.onOpenCard}
             onSimulation={(id, decision, kind) => {

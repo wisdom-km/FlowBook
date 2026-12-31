@@ -72,6 +72,11 @@ export interface EntryDetailModel {
   readonly lines: readonly EntryLineModel[];
 }
 
+export interface FinancialReminderAction {
+  readonly id: string;
+  readonly title: string;
+}
+
 interface SubscriptionPriceModel {
   readonly id: string;
   readonly name: string;

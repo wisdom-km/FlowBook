@@ -3,7 +3,7 @@ import { readToolStream } from "../adapters/ai/assistantToolStream";
 import { prepareAssistantUtterance } from "./assistantUtterance";
 import { hasAssistantProposalEvidence } from "./assistantProposalEvidence";
 import type { AppControllerDeps } from "./appControllerTypes";
-import type { AssistantTurnDiagnostic, StoredCard } from "./chatThread";
+import type { AssistantTurnDiagnostic, AssistantTurnReply, StoredCard } from "./chatThread";
 import type { bindReminders } from "./reminders";
 
 type Simulation = NonNullable<StoredCard["simulation"]>;
@@ -25,7 +25,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
     reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "makeFinancialDraft" | "freezeReference" | "targetMatches" | "prepareCreate" | "prepareReschedule" | "prepareCopy" | "prepareSnooze" | "cancellationTarget" | "cancelRecent" | "prepareUndo">,
     diagnostic?: AssistantTurnDiagnostic,
-  ): Promise<{ readonly text: string; readonly card?: StoredCard } | null> {
+  ): Promise<AssistantTurnReply | null> {
     const pendingCopy = clarifyCopy;
     clarifyCopy = undefined;
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
@@ -44,7 +44,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     }
     const active = () => scope() === initialScope && deps.actor.authorizedWorkspaceIds.includes(workspace.id);
     const manualReminder = (message: string) => ({
-      text: message, card: reminder.makeFinancialDraft(workspace, text, sentAt, () => active() && !hidden()),
+      text: message, financialReminder: reminder.makeFinancialDraft(workspace, text, sentAt, () => active() && !hidden()),
     });
     if (!active()) {
       done("scope");
@@ -305,7 +305,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     }
     if (!call) {
       done("invalid");
-      return { text: "这次没有得到有效的工具提案，请核对操作后重试。" };
+      return manualReminder("这次没有得到有效的工具提案。也可以手动设置财务提醒。");
     }
     const runner = createAssistantToolExecution(context, () => active() ? context : { ...context, personal: false },
       (_, reference) => list().find(item => item.id === references.get(reference)) ?? null);

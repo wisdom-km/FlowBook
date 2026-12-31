@@ -1,5 +1,6 @@
 import { domainError, err, type AiGatewayPort } from "@flowbook/core";
 import { expect, it } from "vitest";
+import { createOpenAiGateway } from "../src/adapters/ai/openAiGateway";
 import { boot, openEnv, switchTo } from "./phase14ScanFixture";
 import { openNodeSqlExecutor } from "./nodeSqlExecutor";
 import { join } from "node:path";
@@ -28,8 +29,9 @@ it("offers a user-opened financial reminder on timeout, prefilled from the origi
   boot(env.controller);
   const result = await env.controller.sendMessage(text);
   if (!("cards" in result)) throw new Error("Expected fallback response");
-  const [card] = result.cards;
-  expect(card).toMatchObject({ reminderDraft: true, title: "手动设置财务提醒" });
+  const card = result.financialReminder;
+  expect(card).toMatchObject({ title: "手动设置财务提醒" });
+  expect(result.cards).toEqual([]);
   if (!card) throw new Error("Expected reminder button");
   expect(env.controller.localReminders("2026-12")).toEqual([]);
   const draft = env.controller.reminderDraft(card.id);
@@ -51,8 +53,8 @@ it("leaves ambiguous dates empty and expires a clarification draft after switchi
   const { personalId, companyId } = boot(env.controller);
   const text = "看看明天或后天的订阅安排";
   const result = await env.controller.sendMessage(text);
-  if (!("cards" in result) || !result.cards[0]) throw new Error("Expected manual fallback button");
-  const { id } = result.cards[0];
+  if (!("financialReminder" in result) || !result.financialReminder) throw new Error("Expected manual fallback button");
+  const { id } = result.financialReminder;
   expect(env.controller.reminderDraft(id)).toMatchObject({ title: text, date: "", time: "" });
   switchTo(env.controller, companyId);
   switchTo(env.controller, personalId);
@@ -64,4 +66,46 @@ it("does not turn a model no-action decision into a reminder draft", async () =>
   const { controller } = openEnv(gateway("none"));
   boot(controller);
   await expect(controller.sendMessage("先别订阅")).resolves.toMatchObject({ cards: [] });
+});
+
+it("keeps an unverified source date as a separate manual action rather than accepting a model proposal", async () => {
+  const claim = "明儿早上九点叫我核一下会员续费";
+  const supplied = { action: "reminder.create", source: "明儿早上九点", title: "核一下会员续费", claim, commitment: "explicit" };
+  const endpoint = { baseUrl: "https://provider.invalid/v3", apiKey: "fixture-key", model: "fixture" };
+  const content = JSON.stringify(supplied);
+  const frames = [
+    { choices: [{ index: 0, delta: { content }, finish_reason: null }] },
+    { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+  ].map(frame => "data: " + JSON.stringify(frame) + "\n\n").join("") + "data: [DONE]\n\n";
+  const semantic = createOpenAiGateway({ logger: { info() {}, warn() {}, error() {} },
+    chat: { ...endpoint, assistantToolMode: "json-stream" }, vision: endpoint,
+    fetchFn: async () => new Response(frames, { headers: { "content-type": "text/event-stream" } }),
+  });
+  const { controller } = openEnv(semantic);
+  boot(controller);
+  const reply = await controller.sendMessage(claim);
+  expect(reply).toMatchObject({ cards: [], financialReminder: { title: "手动设置财务提醒" } });
+  if (!("financialReminder" in reply) || !reply.financialReminder) throw new Error("Expected manual entry");
+  expect(controller.reminderDraft(reply.financialReminder.id)).toMatchObject({ title: claim, date: "", time: "" });
+  expect(controller.localReminders("2026-12")).toEqual([]);
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+});
+
+
+it("saves a clearly requested date-only renewal reminder with the local suggested time and no financial writes", async () => {
+  const claim = "明天续费提醒";
+  const endpoint = { baseUrl: "https://provider.invalid/v3", apiKey: "fixture-key", model: "fixture" };
+  const content = JSON.stringify({ action: "reminder.create", source: "明天", title: "续费", claim, commitment: "explicit" });
+  const semantic = createOpenAiGateway({ logger: { info() {}, warn() {}, error() {} },
+    chat: { ...endpoint, assistantToolMode: "json-stream" }, vision: endpoint,
+    fetchFn: async () => new Response(
+      "data: " + JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n",
+      { headers: { "content-type": "text/event-stream" } },
+    ),
+  });
+  const { controller } = openEnv(semantic);
+  boot(controller);
+  await expect(controller.sendMessage(claim)).resolves.toMatchObject({ text: expect.stringContaining("已保存提醒") });
+  expect(controller.localReminders("2026-12")).toMatchObject([{ title: "续费", date: "2026-12-27", time: "09:00" }]);
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
 });

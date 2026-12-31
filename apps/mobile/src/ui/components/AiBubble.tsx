@@ -4,6 +4,7 @@ import { Sparkles } from "lucide-react-native";
 import { parseReplyBlocks, type FormatBlock } from "@flowbook/core";
 import { chatSurface } from "../tokens/chatSurface";
 import type { ChatCardModel } from "../model/core5Models";
+import type { FinancialReminderAction } from "../model/dailyModels";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole } from "../tokens/tokens";
 
@@ -17,6 +18,7 @@ interface AiBubbleProps {
   readonly live?: boolean;
   readonly defaultThinkingOpen?: boolean;
   readonly cards: readonly ChatCardModel[];
+  readonly financialReminder?: FinancialReminderAction;
   readonly hiddenCount: number;
   readonly onPressCard: (id: string, reminderOnly?: true) => void;
   readonly onSimulation?: (id: string, decision: "select" | "confirm" | "cancel", kind: ChatCardModel["toolKind"]) => void;
@@ -146,6 +148,13 @@ export function AiBubble(props: AiBubbleProps) {
           <Text style={styles.alertText}>{props.alert}</Text>
         </View>
       ) : null}
+      {props.financialReminder ? (
+        <Pressable accessibilityRole="button" onPress={() => {
+          if (props.financialReminder) props.onPressCard(props.financialReminder.id, true);
+        }} style={[styles.card, { borderColor: theme.border }]}>
+          <Text style={[styles.cardTitle, { color: theme.primary }]}>{props.financialReminder.title}</Text>
+        </Pressable>
+      ) : null}
       {visible.map((card) => (
         card.simulation ? (
           <View key={card.id} style={[styles.card, { borderColor: theme.border }]}>
@@ -178,7 +187,7 @@ export function AiBubble(props: AiBubbleProps) {
               </Text>
             )}
           </View>
-        ) : <Pressable key={card.id} accessibilityRole="button" onPress={() => props.onPressCard(card.id, card.reminderDraft)} style={[styles.card, { borderColor: theme.border }]}>
+        ) : <Pressable key={card.id} accessibilityRole="button" onPress={() => props.onPressCard(card.id)} style={[styles.card, { borderColor: theme.border }]}>
           <Text style={[styles.cardTitle, { color: theme.ink }]}>{card.title}</Text>
           <Text style={[styles.cardAmount, { color: theme.inkMuted }]}>{card.amountLabel}</Text>
         </Pressable>
@@ -193,7 +202,7 @@ export function AiBubble(props: AiBubbleProps) {
   if (user) {
     return <View style={[styles.userBubble, { backgroundColor: theme.primary, borderColor: theme.border }]}>{body}</View>;
   }
-  const wide = blocks.some((block) => block.kind === "ul" || block.kind === "ol" || block.kind === "callout") || hasThinking || props.cards.length > 0;
+  const wide = blocks.some((block) => block.kind === "ul" || block.kind === "ol" || block.kind === "callout") || hasThinking || props.cards.length > 0 || !!props.financialReminder;
   const collapsedGap = hasThinking && !openThinking && hasBody;
   const thoughtContent = (
     <View style={[styles.thoughtRail, { borderLeftColor: theme.border }]}>

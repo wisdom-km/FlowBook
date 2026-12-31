@@ -8,6 +8,7 @@ import {
 } from "@flowbook/core";
 import { formatDisplayMoney } from "../ui/tokens/moneyFormat";
 import { OFFLINE_AI_MESSAGE, chatMessage, type ChatCardModel, type ChatMessageModel, type ScreenFailure } from "../ui/model/core5Models";
+import type { FinancialReminderAction } from "../ui/model/dailyModels";
 import type { ChatSlice } from "./appLedger";
 import { thinkGearOf } from "./appearanceOps";
 import { recordChatTurn, type ChatSelection } from "./chatHistory";
@@ -24,7 +25,6 @@ export interface StoredCard {
     reminderCandidate?: string; reminderAction?: ChatCardModel["reminderAction"];
   };
   readonly suggestedTime?: true;
-  readonly reminderDraft?: true;
   readonly needsFutureTime?: true;
   readonly currency?: Workspace["baseCurrency"];
   readonly direction?: "income" | "expense";
@@ -35,6 +35,7 @@ export interface StoredCard {
 }
 
 export interface StoredTurn {
+  readonly financialReminder?: FinancialReminderAction;
   readonly id: string;
   readonly role: "user" | "assistant";
   readonly text: string;
@@ -81,6 +82,7 @@ export function storedTurns(
 export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspace["baseCurrency"]): ChatMessageModel {
   return chatMessage({
     id: turn.id,
+    financialReminder: hidden ? undefined : turn.financialReminder,
     role: turn.role,
     text: turn.text,
     alert: turn.alert,
@@ -90,7 +92,6 @@ export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspa
     cards: turn.cards.map((card) => ({
       id: card.id,
       title: card.title,
-      ...(card.reminderDraft ? { reminderDraft: true as const } : {}),
       ...(card.simulation ? { simulation: card.simulation.status, toolKind: card.simulation.kind,
         reminderAction: card.simulation.reminderAction,
         reminderCandidate: hidden ? undefined : card.simulation.reminderCandidate,
@@ -98,6 +99,12 @@ export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspa
       amountLabel: card.amountMinor === null ? "" : formatDisplayMoney(card.amountMinor, card.currency ?? currency, hidden, card.direction),
     })),
   });
+}
+
+export interface AssistantTurnReply {
+  readonly text: string;
+  readonly card?: StoredCard;
+  readonly financialReminder?: FinancialReminderAction;
 }
 
 export interface AssistantTurnDiagnostic {
@@ -115,7 +122,7 @@ export async function sendAssistantMessage(input: {
   readonly text: string;
   readonly selection: ChatSelection;
   readonly reminder?: (workspace: Workspace, text: string) => Promise<{ card?: StoredCard | null; text?: string } | undefined>;
-  readonly tool?: (diagnostic?: AssistantTurnDiagnostic) => Promise<{ readonly text: string; readonly card?: StoredCard } | null>;
+  readonly tool?: (diagnostic?: AssistantTurnDiagnostic) => Promise<AssistantTurnReply | null>;
   readonly scopeValid?: () => boolean;
   readonly onDelta?: (delta: StreamDelta) => void;
 }): Promise<ChatMessageModel | ScreenFailure> {
@@ -162,7 +169,7 @@ export async function sendAssistantMessage(input: {
     requestId, responseDone() { responseAt = performance.now(); },
   });
   if (tool) {
-    const rendered = await show({ id: deps.entryId(), role: "assistant", text: tool.text, cards: tool.card ? [tool.card] : [],
+    const rendered = await show({ id: deps.entryId(), role: "assistant", text: tool.text, cards: tool.card ? [tool.card] : [], financialReminder: tool.financialReminder,
       alert: null, degraded: false, thinking: null, thoughtSeconds: 0 });
     if (started !== undefined) {
       const end = performance.now();
