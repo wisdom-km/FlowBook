@@ -81,7 +81,10 @@ export function readAccountDetail(env: AccountEnv, workspace: Workspace, account
     if (!monthly.ok) {
       return fail(env.requestId, monthly.error.message);
     }
-    subscriptions.push({ id: rule.id, name: rule.name, monthlyMinor: monthly.value });
+    subscriptions.push({ id: rule.id, name: rule.name, monthlyMinor: monthly.value,
+      ...(workspace.type === "personal" && rule.currency !== workspace.baseCurrency
+        ? { originalCharge: { amountMinor: rule.amountMinor, currency: rule.currency } } : {}),
+    });
   }
   const recent = [];
   for (const entry of [...entries.value].reverse()) {
@@ -118,6 +121,7 @@ export function readAccountDetail(env: AccountEnv, workspace: Workspace, account
     groupKind: account.value.groupKind,
     action: actionOf(account.value.groupKind),
     subscriptionMonthlyMinor: bound.value.monthlyTotalMinor,
+    ...(subscriptions.some(row => row.originalCharge) ? { subscriptionEstimate: true as const } : {}),
     subscriptions,
     recent,
   };

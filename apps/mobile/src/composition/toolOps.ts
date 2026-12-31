@@ -23,7 +23,7 @@ import type {
   PdfPlanView,
   PendingDraftView,
 } from "../ui/model/utilityModels";
-import { calendarQuery, commandOf, shiftMonth, todayOf } from "./controllerSupport";
+import { calendarQuery, commandOf, financeDay, shiftMonth, todayOf } from "./controllerSupport";
 import { notPosted, type PostOutcome } from "./invoicePost";
 import { accountNamed } from "./onboardingOps";
 import type { UtilityHost } from "./utilityHost";
@@ -64,7 +64,7 @@ export function stageDraftCards(host: UtilityHost, cards: readonly DraftSeed[]):
   for (const card of cards) {
     host.suggestions.set(card.id, {
       description: card.title,
-      txDate: todayOf(host.deps.now()),
+      txDate: financeDay(host.deps.now(), workspace.type),
       paymentAccountId: card.paymentAccountId,
       categoryAccountId: card.categoryAccountId,
       amountMinor: card.amountMinor,

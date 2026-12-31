@@ -13,7 +13,7 @@ import { thinkGearOf } from "./appearanceOps";
 import { recordChatTurn, type ChatSelection } from "./chatHistory";
 import type { AppControllerDeps } from "./appControllerTypes";
 import { cachedRatesFor, refreshRatesInBackground } from "./assetRead";
-import { calendarQuery, todayOf } from "./controllerSupport";
+import { calendarQuery, financeDay } from "./controllerSupport";
 import { describesUnsettledPayment, explicitForeignPayment, foreignPaymentAccount } from "./assistantForeignPayment";
 import { draftAccounts, draftMatchesStatement, validDraftDate } from "./assistantDraftAccounts";
 import type { InvoiceConfirmInput } from "./invoicePost";
@@ -186,7 +186,8 @@ export async function sendAssistantMessage(input: {
     });
   }
   const rules = deps.store.listRecurringRules(deps.actor, workspace.id);
-  const query = calendarQuery(deps.store, deps.actor, workspace, input.calendar, todayOf(deps.now()));
+  const today = financeDay(deps.now(), workspace.type);
+  const query = calendarQuery(deps.store, deps.actor, workspace, input.calendar, today);
   if (!rules.ok) {
     return fail(requestId, rules.error.message);
   }
@@ -207,7 +208,7 @@ export async function sendAssistantMessage(input: {
       store: deps.store,
       actor: deps.actor,
       workspaceId: workspace.id,
-      accrualPeriod: todayOf(deps.now()).slice(0, 7),
+      accrualPeriod: today.slice(0, 7),
       liveRates,
       categoryNames,
       rules: rules.value,
@@ -251,7 +252,7 @@ export async function sendAssistantMessage(input: {
     const currency = SUPPORTED_CURRENCIES.find(code => code === (card.currency ?? payment?.currency));
     const amount = card.amountMinor ?? payment?.amountMinor ?? 0;
     if (!direction || !txDate || !validDraftDate(txDate) || !currency || amount <= 0 ||
-        !draftMatchesStatement(input.text, txDate, direction, workspace, todayOf(deps.now()))) return [];
+        !draftMatchesStatement(input.text, txDate, direction, workspace, today)) return [];
     const hint = card.accountHint && input.text.replace(/\s+/g, "").includes(card.accountHint.replace(/\s+/g, "")) ? card.accountHint : undefined;
     const accounts = payment ? {
       paymentAccountId: foreignPaymentAccount(deps, workspace, payment.paymentCurrency, input.text),

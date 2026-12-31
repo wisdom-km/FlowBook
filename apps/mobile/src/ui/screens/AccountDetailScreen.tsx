@@ -12,6 +12,7 @@ import { MoneyText } from "../components/MoneyText";
 import { ScreenNotice } from "../components/ScreenNotice";
 import type { AccountDetailModel } from "../model/dailyModels";
 import type { ScreenFailure } from "../model/core5Models";
+import { formatDisplayMoney } from "../tokens/moneyFormat";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 
@@ -86,16 +87,25 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
         <GroupedCard>
           <ListRow>
             <View style={styles.between}>
-              <Text style={[styles.name, { color: theme.ink }]}>月均折算合计</Text>
+              <Text style={[styles.name, { color: theme.ink }]}>{model.subscriptionEstimate ? "月均折算合计（估算）" : "月均折算合计"}</Text>
               <MoneyText amountMinor={model.subscriptionMonthlyMinor} currency={model.baseCurrency} hidden={hidden} />
             </View>
           </ListRow>
+          {model.subscriptionEstimate && <Text style={[styles.muted, { color: theme.inkMuted }]}>外币按内置参考汇率折算。</Text>}
           {model.subscriptions.length === 0 ? <Text style={[styles.muted, { color: theme.inkMuted }]}>这张卡没有活跃订阅。</Text> : null}
           {model.subscriptions.map((item, index) => (
             <ListRow key={item.id} last={index === model.subscriptions.length - 1}>
               <View style={styles.between}>
-                <Text style={[styles.name, { color: theme.ink }]}>{item.name}</Text>
-                <MoneyText amountMinor={item.monthlyMinor} currency={model.baseCurrency} hidden={hidden} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.name, { color: theme.ink }]}>{item.name}</Text>
+                  {item.originalCharge ? <Text style={{ color: theme.inkMuted }}>
+                    每期原价 {formatDisplayMoney(item.originalCharge.amountMinor, item.originalCharge.currency, hidden)}
+                  </Text> : null}
+                </View>
+                <View>
+                  <MoneyText amountMinor={item.monthlyMinor} currency={model.baseCurrency} hidden={hidden} />
+                  {item.originalCharge ? <Text style={{ color: theme.inkMuted }}>月均折算估算</Text> : null}
+                </View>
               </View>
             </ListRow>
           ))}

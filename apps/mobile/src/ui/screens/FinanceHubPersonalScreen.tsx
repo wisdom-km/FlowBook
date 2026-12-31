@@ -12,7 +12,7 @@ import { SegmentedControl } from "../components/SegmentedControl";
 import { SemanticBadge } from "../components/SemanticBadge";
 import type { PersonalHubModel } from "../model/dailyModels";
 import type { ScreenFailure } from "../model/core5Models";
-import { formatNumberOnly } from "../tokens/moneyFormat";
+import { formatDisplayMoney, formatNumberOnly } from "../tokens/moneyFormat";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { ICON_STROKE, MIN_TOUCH_TARGET, tabularNums, typeRole } from "../tokens/tokens";
 
@@ -122,15 +122,24 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
             <Text style={{ color: theme.inkMuted }}>{`单位 ${model.currency}`}</Text>
           </View>
           <View style={styles.columns}>
-            <Metric label="月均折算" amountMinor={model.monthlyMinor} currency={model.currency} hidden={hidden} />
-            <Metric label="全年预计" amountMinor={model.annualMinor} currency={model.currency} hidden={hidden} />
+            <Metric label={model.subscriptionEstimate ? "月均折算（估算）" : "月均折算"} amountMinor={model.monthlyMinor} currency={model.currency} hidden={hidden} />
+            <Metric label={model.subscriptionEstimate ? "全年折算（估算）" : "全年预计"} amountMinor={model.annualMinor} currency={model.currency} hidden={hidden} />
           </View>
+          {model.subscriptionEstimate && <Text style={[styles.muted, { color: theme.inkMuted }]}>外币按内置参考汇率折算。</Text>}
           {model.subscriptions.length === 0 ? <Text style={[styles.muted, { color: theme.inkMuted }]}>还没有活跃订阅。</Text> : null}
           {model.subscriptions.map((item, index) => (
             <ListRow key={item.id} last={index === model.subscriptions.length - 1}>
               <View style={styles.row}>
-                <Text style={[styles.name, styles.grow, { color: theme.ink }]}>{item.name}</Text>
-                <MoneyText amountMinor={item.monthlyMinor} currency={model.currency} hidden={hidden} showCurrency={false} align="right" />
+                <View style={styles.grow}>
+                  <Text style={[styles.name, { color: theme.ink }]}>{item.name}</Text>
+                  {item.originalCharge ? <Text style={{ color: theme.inkMuted }}>
+                    每期原价 {formatDisplayMoney(item.originalCharge.amountMinor, item.originalCharge.currency, hidden)}
+                  </Text> : null}
+                </View>
+                <View>
+                  <MoneyText amountMinor={item.monthlyMinor} currency={model.currency} hidden={hidden} showCurrency={false} align="right" />
+                  {item.originalCharge ? <Text style={{ color: theme.inkMuted }}>月均折算估算</Text> : null}
+                </View>
                 {item.trialEnding ? <SemanticBadge tone="danger" label="试用截止" /> : null}
                 {item.toCancel ? <SemanticBadge tone="danger" label="To Cancel" /> : null}
               </View>

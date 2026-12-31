@@ -1,14 +1,13 @@
 import {
   addMinor,
-  annualProjectedMinor,
   categoryIdForEntry,
   calculateHistoricalActivity,
   evaluateDueRules,
   lockAccrualPeriod,
-  monthlyEquivalentMinor,
   nativeBalance,
   personalPeriodShortTitle,
   personalPeriodTitle,
+  projectRecurring,
   selectionFor,
   subtractMinor,
   summarizePersonalPeriod,
@@ -19,7 +18,7 @@ import {
   type Workspace,
 } from "@flowbook/core";
 import type { AppLedger } from "./appLedger";
-import { commandOf } from "./controllerSupport";
+import { commandOf, financeDay } from "./controllerSupport";
 import { notPosted, postedOutcome, type PostOutcome } from "./invoicePost";
 import type { CompanyHubModel, PersonalHubModel } from "../ui/model/dailyModels";
 import type { ScreenFailure } from "../ui/model/core5Models";
@@ -68,7 +67,7 @@ function personalFlows(env: HubEnv, workspaceId: string): PeriodFlow[] | ScreenF
 }
 
 export function readPersonalHub(env: HubEnv, workspace: Workspace, selection?: PersonalPeriodSelection): PersonalHubModel | ScreenFailure {
-  const today = env.nowIso.slice(0, 10);
+  const today = financeDay(env.nowIso, "personal");
   const applied = selection ?? selectionFor(today, "month");
   const flows = personalFlows(env, workspace.id);
   if (!Array.isArray(flows)) {
@@ -82,7 +81,7 @@ export function readPersonalHub(env: HubEnv, workspace: Workspace, selection?: P
     return fail(env.requestId, rules.error.message);
   }
   const subs = rules.value.filter((rule) => rule.ruleKind === "subscription" && rule.status === "active");
-  const due = evaluateDueRules(subs, env.nowIso.slice(0, 10));
+  const due = evaluateDueRules(subs, today);
   if (!due.ok) {
     return fail(env.requestId, due.error.message);
   }
@@ -91,21 +90,17 @@ export function readPersonalHub(env: HubEnv, workspace: Workspace, selection?: P
   let annualMinor = 0;
   const subscriptions = [];
   for (const rule of subs) {
-    const monthly = monthlyEquivalentMinor(rule, workspace.baseCurrency);
-    const annual = annualProjectedMinor(rule, workspace.baseCurrency);
-    if (!monthly.ok) {
-      return fail(env.requestId, monthly.error.message);
-    }
-    if (!annual.ok) {
-      return fail(env.requestId, annual.error.message);
-    }
-    monthlyMinor = addMinor(monthlyMinor, monthly.value);
-    annualMinor = addMinor(annualMinor, annual.value);
+    const projection = projectRecurring(rule, workspace.baseCurrency);
+    if (!projection.ok) return fail(env.requestId, projection.error.message);
+    const { monthlyEquivalentMinor, annualProjectedMinor } = projection.value;
+    monthlyMinor = addMinor(monthlyMinor, monthlyEquivalentMinor);
+    annualMinor = addMinor(annualMinor, annualProjectedMinor);
     subscriptions.push({
       id: rule.id,
       name: rule.name,
-      monthlyMinor: monthly.value,
-      annualMinor: annual.value,
+      monthlyMinor: monthlyEquivalentMinor,
+      annualMinor: annualProjectedMinor,
+      ...(rule.currency !== workspace.baseCurrency ? { originalCharge: { amountMinor: rule.amountMinor, currency: rule.currency } } : {}),
       trialEnding: trials.has(rule.id),
       toCancel: rule.toCancel,
     });
@@ -129,6 +124,7 @@ export function readPersonalHub(env: HubEnv, workspace: Workspace, selection?: P
     })),
     monthlyMinor,
     annualMinor,
+    ...(subscriptions.some(row => row.originalCharge) ? { subscriptionEstimate: true as const } : {}),
     subscriptions,
   };
 }

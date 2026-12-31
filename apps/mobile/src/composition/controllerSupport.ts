@@ -3,6 +3,7 @@ import {
   buildMonthBoard,
   domainError,
   err,
+  localDay,
   ok,
   verifyInvoiceTotals,
   type ActorContext,
@@ -32,6 +33,10 @@ export function companyFilter(value: string): CompanyCalendarFilter {
 
 export function todayOf(nowIso: string): string {
   return nowIso.slice(0, 10);
+}
+
+export function financeDay(nowIso: string, workspaceType: Workspace["type"]): string {
+  return workspaceType === "personal" ? localDay(new Date(nowIso)) : todayOf(nowIso);
 }
 
 export function shiftMonth(year: number, month: number, delta: number): { year: number; month: number } {

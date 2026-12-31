@@ -72,10 +72,14 @@ export interface EntryDetailModel {
   readonly lines: readonly EntryLineModel[];
 }
 
-export interface SubscriptionRowModel {
+interface SubscriptionPriceModel {
   readonly id: string;
   readonly name: string;
   readonly monthlyMinor: number;
+  readonly originalCharge?: { readonly amountMinor: number; readonly currency: CurrencyCode };
+}
+
+export interface SubscriptionRowModel extends SubscriptionPriceModel {
   readonly annualMinor: number;
   readonly trialEnding: boolean;
   readonly toCancel: boolean;
@@ -102,6 +106,7 @@ export interface PersonalHubModel {
   readonly categories: readonly PersonalCategoryShare[];
   readonly monthlyMinor: number;
   readonly annualMinor: number;
+  readonly subscriptionEstimate?: true;
   readonly subscriptions: readonly SubscriptionRowModel[];
 }
 
@@ -146,7 +151,8 @@ export interface AccountDetailModel {
   readonly groupKind: "liquid" | "valuation" | "receivable" | "liability";
   readonly action: AccountAction;
   readonly subscriptionMonthlyMinor: number;
-  readonly subscriptions: readonly { readonly id: string; readonly name: string; readonly monthlyMinor: number }[];
+  readonly subscriptionEstimate?: true;
+  readonly subscriptions: readonly SubscriptionPriceModel[];
   readonly recent: readonly { readonly entryId: string; readonly date: string; readonly description: string; readonly amountMinor: number; readonly currency: CurrencyCode }[];
 }
 

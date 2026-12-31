@@ -1,5 +1,5 @@
 import { ScreenTopBar } from "../components/ScreenTopBar";
-import { formatMinorDigits, minorScale, parseDecimalToMinor, type CurrencyCode } from "@flowbook/core";
+import { formatMinorDigits, localDay, minorScale, parseDecimalToMinor, type CurrencyCode } from "@flowbook/core";
 import { useEffect, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 import type { AppController, InvoiceConfirmInput } from "../../composition/appController";
@@ -68,7 +68,8 @@ export function AiConfirmInvoiceScreen(props: AiConfirmInvoiceScreenProps) {
   const saved = props.cardId === null ? null : props.controller.suggestion(props.cardId);
   const currency: CurrencyCode = saved?.currency ?? workspace?.baseCurrency ?? "CNY";
   const scale = minorScale(currency);
-  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const today = kind === "personal" ? localDay(now) : now.toISOString().slice(0, 10);
   const choices = props.controller.accountChoices();
   const payment = choices.find((item) => item.includeInNetWorth && item.groupKind === "liquid")?.id ?? "";
   const category = choices.find((item) => !item.includeInNetWorth && item.name ===
