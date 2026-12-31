@@ -203,3 +203,18 @@ it("retains a verified bill range for a named category even when the model omits
   });
   expect(await controller.sendMessage("还是看餐饮")).not.toHaveProperty("financeRead");
 });
+
+it("uses a complete ISO endpoint pair without a redundant model period and rejects a conflicting mode", async () => {
+  const dates = { startDate: "2026-12-01", endDate: "2026-12-10" };
+  const { gateway } = fixture([
+    { queryKind: "bills", ...dates },
+    { queryKind: "bills", ...dates, period: "previous_month" },
+    { queryKind: "balances", ...dates, scope: "all" },
+  ]);
+  const { controller } = openBooks("2026-12-20T08:00:00Z", gateway);
+  expect(await controller.sendMessage("2026-12-01 到 2026-12-10 消费净额")).toMatchObject({
+    financeRead: { source: expect.stringContaining("2026-12-01 至 2026-12-10") },
+  });
+  expect(await controller.sendMessage("2026-12-01 到 2026-12-10 重算账单")).not.toHaveProperty("financeRead");
+  expect(await controller.sendMessage("2026-12-01 到 2026-12-10 看余额")).not.toHaveProperty("financeRead");
+});

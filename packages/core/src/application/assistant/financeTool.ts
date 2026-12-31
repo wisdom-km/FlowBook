@@ -61,13 +61,13 @@ export function readFinanceProposal(args: WireObject, source: string): FinancePr
       (scope && (scope !== "all" || accountRef || accountTitle)) ||
       (continuation && continuation !== "previous") || (period && !isPeriod(period)) ||
       (month && !parseIsoDate(month + "-01").ok) ||
-      ((startDate || endDate) && period !== "range") ||
-      (period === "range" && (startDate || endDate || !month) &&
-        (!startDate || !endDate || !parseIsoDate(startDate).ok || !parseIsoDate(endDate).ok || !!month)) ||
+      ((startDate || endDate) && (period && period !== "range" || month || !startDate || !endDate ||
+        !parseIsoDate(startDate).ok || !parseIsoDate(endDate).ok)) ||
+      (period === "range" && !startDate && !month) ||
       ((categoryTitle || categoryScope) && queryKind !== "bills") ||
       (categoryScope && (categoryScope !== "all" || !!categoryTitle)) || (subscriptionTitle && queryKind !== "subscriptions") ||
-      ((queryKind === "balances" || queryKind === "account_identity") && (period || month || periodSource))) return null;
+      ((queryKind === "balances" || queryKind === "account_identity") && (period || month || periodSource || startDate || endDate))) return null;
   return { kind: "finance-read", queryKind, source, accountRef, secondAccountRef, accountTitle,
     scope: scope === "all" ? scope : undefined, categoryTitle, categoryScope: categoryScope === "all" ? categoryScope : undefined, subscriptionTitle, currency: code,
-    period: isPeriod(period) ? period : undefined, month, periodSource, startDate, endDate, continuation: continuation === "previous" ? continuation : undefined, page };
+    period: isPeriod(period) ? period : startDate ? "range" : undefined, month, periodSource, startDate, endDate, continuation: continuation === "previous" ? continuation : undefined, page };
 }

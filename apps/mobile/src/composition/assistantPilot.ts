@@ -2,6 +2,7 @@ import { createAssistantToolExecution, type AssistantToolCall, type Workspace } 
 import { readToolStream } from "../adapters/ai/assistantToolStream";
 import { bindAssistantFinance } from "./assistantFinanceTurn";
 import { resolveAssistantCard, type ScopedSimulation } from "./assistantPilotCards";
+import { isTransitionAccount } from "./manualEntryChoices";
 import { prepareAssistantUtterance } from "./assistantUtterance";
 import { hasAssistantProposalEvidence } from "./assistantProposalEvidence";
 import type { AppControllerDeps } from "./appControllerTypes";
@@ -54,7 +55,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
 
     const list = () => {
       const result = deps.store.listAccounts(deps.actor, workspace.id);
-      return result.ok ? result.value.filter(item => item.archivedAt === null) : [];
+      return result.ok ? result.value.filter(item => item.archivedAt === null && (item.includeInNetWorth || !isTransitionAccount(item.name))) : [];
     };
     const context = {
       workspaceId: workspace.id, sessionId: initialScope, revision: 0, personal: true, sentAt,
