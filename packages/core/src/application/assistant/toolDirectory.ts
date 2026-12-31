@@ -21,7 +21,7 @@ export interface ReminderProposalTarget {
 
 export type AssistantDecision =
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
-  | { readonly kind: "reminder-list"; readonly date: string; readonly source: string }
+  | { readonly kind: "reminder-list"; readonly date: string; readonly source: string; readonly offsetDays?: number }
   | ({ readonly kind: "reminder"; readonly action: "reschedule"; readonly reference: "R1"; readonly time: string; readonly source: string } & ReminderProposalTarget)
   | ({ readonly kind: "reminder"; readonly action: "cancel"; readonly reference: "R1"; readonly source: string } & ReminderProposalTarget)
   | { readonly kind: "reminder"; readonly action: "undo"; readonly reference: "R1"; readonly source: string }
@@ -168,8 +168,11 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
   if (!args || typeof source !== "string" || !source.trim() || source.length > 2000) return null;
   if (name === "reminder.list") {
     const date = stringToken(args.get("date"));
-    return args.size === 2 && typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
-      ? { kind: "reminder-list", date, source } : null;
+    const offset = args.get("offsetDays");
+    if (args.size !== (args.has("offsetDays") ? 3 : 2) || typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    if (!args.has("offsetDays")) return { kind: "reminder-list", date, source };
+    return typeof offset === "string" && /^(?:[0-9]|[12][0-9]|3[01])$/.test(offset)
+      ? { kind: "reminder-list", date, source, offsetDays: Number(offset) } : null;
   }
   if (name === "reminder.reschedule") {
     const ref = stringToken(args.get("reference"));

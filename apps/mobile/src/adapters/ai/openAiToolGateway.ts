@@ -11,7 +11,8 @@ const reminderTargetProperties = {
 const reminderTargetRequired = ["targetKind", "targetSource"];
 const tools = [
   { type: "function", function: { name: "reminder_list", description: "按明确日期读取个人账本的本机提醒。",
-    parameters: { type: "object", properties: { date: { type: "string" }, source: { type: "string" } },
+    parameters: { type: "object", properties: { date: { type: "string" }, source: { type: "string" },
+      offsetDays: { type: "integer", minimum: 0, maximum: 31, description: "相对日期距本机今天的日数。绝对日期省略。" } },
       required: ["date", "source"], additionalProperties: false } } },
   { type: "function", function: { name: "account_lookup", description: "读取当前个人账本中已有临时引用的单个账户。",
     parameters: { type: "object", properties: { reference: { type: "string" }, source: { type: "string" } },
@@ -41,7 +42,7 @@ const instruction = [
   '无需工具时只输出 {"kind":"answer"}、{"kind":"none"} 或 {"kind":"clarify","reason":"amount|account|intent"}，reason 取一个值。不加额外字段或 Markdown 围栏。',
   '结构化通道工具提案格式为 {"name":"account.lookup","arguments":{"reference":"A1","source":"逐字引用"}} 或 {"name":"ledger.simulate","arguments":{"amountMinor":100,"source":"逐字引用"}}。',
   '提醒提案的 reference 只取 recentReminderReference，使用 sentAt 和 timeZone 理解相对日期。以下 JSON 示例均需用实际原话替换引用片段。',
-  '查询某日提醒的 JSON 格式 {"name":"reminder.list","arguments":{"date":"YYYY-MM-DD","source":"明天"}}。source 逐字引用日期本身。不明确日期则澄清。',
+  '查询某日提醒的 JSON 格式 {"name":"reminder.list","arguments":{"date":"YYYY-MM-DD","source":"明天","offsetDays":1}}。source 逐字引用日期本身。相对日期提供 offsetDays（本机今天为 0），绝对日期省略。不明确日期则澄清。',
   '改期 JSON 示例 {"name":"reminder.reschedule","arguments":{"reference":"R1","time":"10:00","source":"上午十点","targetKind":"reference","targetSource":"早上九点","targetTime":"09:00"}}。',
   '取消 JSON 示例 {"name":"reminder.cancel","arguments":{"reference":"R1","source":"取消刚才那条","targetKind":"reference","targetSource":"刚才那条"}}。',
   '撤销最近一次取消 JSON 示例 {"name":"reminder.undo","arguments":{"reference":"R1","source":"恢复刚取消的提醒"}}，不加 target 字段。',

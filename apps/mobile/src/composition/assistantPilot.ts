@@ -91,13 +91,13 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       }
       if (decision?.kind === "reminder-list") {
         try {
-          const result = reminder.assistantList(workspace, text, decision.date, decision.source, sentAt);
+          const result = reminder.assistantList(workspace, text, decision.date, decision.source, sentAt, decision.offsetDays);
           if (result === null) {
             done("reminder_evidence");
             return { text: "请明确要查看提醒的日期。" };
           }
           done("reminder_list");
-          return { text: "已查询本机日历。", card: { id: deps.entryId(), title: "本机提醒", amountMinor: null,
+          return { text: `按 ${decision.date} 查询了本机日历。`, card: { id: deps.entryId(), title: "本机提醒", amountMinor: null,
             workspaceType: "personal", simulation: { kind: "reminder", status: "confirmed", result } } };
         } catch {
           done("reminder_unavailable");

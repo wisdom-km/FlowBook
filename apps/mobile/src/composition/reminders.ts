@@ -100,9 +100,16 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     };
   }
 
-  function assistantList(workspace: Workspace, text: string, date: string, source: string, sentAt: string) {
-    const parsed = parseReminderRequest(`提醒我${source} 核对日期`, new Date(sentAt), true);
-    if (!text.includes(source) || parsed?.title !== "核对日期" || parsed.date !== date) return null;
+  function assistantList(workspace: Workspace, text: string, date: string, source: string, sentAt: string, offsetDays?: number) {
+    if (!text.includes(source)) return null;
+    const day = new Date(sentAt);
+    const parsed = parseReminderRequest(`提醒我${source} 核对日期`, day, true);
+    const evidence = parsed?.title === "核对日期" ? parsed.date : undefined;
+    if (evidence !== undefined && evidence !== date) return null;
+    if (offsetDays !== undefined) {
+      day.setDate(day.getDate() + offsetDays);
+      if (localDay(day) !== date) return null;
+    } else if (evidence === undefined) return null;
     const storage = db();
     if (!storage || !authorize(workspace.id)) return null;
     const reminders = queryReminders(storage, workspace.id, date.slice(0, 7)).filter(row => row.date === date);
