@@ -50,3 +50,9 @@ export function saveLocalReminder(db: SqlExecutor, workspaceId: string, id: stri
 export function deleteLocalReminder(db: SqlExecutor, workspaceId: string, id: string, revision: number) {
   return db.runSync("DELETE FROM local_reminders WHERE workspace_id=? AND id=? AND revision=?", workspaceId, id, revision).changes === 1;
 }
+
+export function snoozeLocalReminder(db: SqlExecutor, row: LocalReminder, notifyAt: number) {
+  return db.runSync(`UPDATE local_reminders SET notify_at=?,revision=revision+1,state='planned'
+    WHERE workspace_id=? AND id=? AND revision=? AND state='attempted'`,
+  notifyAt, row.workspaceId, row.id, row.revision).changes === 1;
+}

@@ -4,7 +4,7 @@ import {
   type LocalReminderCategory, type ReminderFields, type ReminderProposalTarget, type Workspace,
 } from "@flowbook/core";
 import {
-  countReminderTargets, deleteLocalReminder, findReminder, queryReminders, saveLocalReminder, type LocalReminder,
+  countReminderTargets, deleteLocalReminder, findReminder, queryReminders, saveLocalReminder, snoozeLocalReminder, type LocalReminder,
 } from "../adapters/sqlite/localReminders";
 import type { AppControllerDeps } from "./appControllerTypes";
 import { hasRescheduleTimeEvidence, matchesClaimedReminderTime } from "./reminderTimeEvidence";
@@ -233,6 +233,25 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     return { ok: true as const, text: `已取消提醒：${original.date} ${original.time} · ${original.title}。` };
   }
 
+  function prepareSnooze(workspace: Workspace, scope: string, text: string, source: string) {
+    const storage = db();
+    const original = storage && recent?.scope === scope && authorize(workspace.id) && text.includes(source)
+      ? findReminder(storage, workspace.id, recent.id) : null;
+    if (!storage || original?.state !== "attempted") return { ok: false as const, text: "请指定一条已经响过的提醒。" };
+    return { ok: true as const, detail: `${original.date} ${original.time} · ${original.title} · 5 分钟后再响`,
+      apply: async () => {
+        const now = new Date(deps.now()).valueOf();
+        if (!Number.isFinite(now) || !authorize(workspace.id) || !snoozeLocalReminder(storage, original, now + 5 * 60_000)) {
+          return { ok: false as const, text: "提醒状态已变化，请重新发起操作。" };
+        }
+        mutationRevision++;
+        const status = await syncReminders(original.id);
+        const notice = status === "exact" ? "已排程，5 分钟后再响。" :
+          status === "approximate" ? "已延后 5 分钟，系统通知可能延迟。" : "已记录延后 5 分钟，系统通知当前不可用。";
+        return { ok: true as const, text: notice };
+      } };
+  }
+
   async function undoCancellation(workspace: Workspace, scope: string, text: string, source: string) {
     const pending = cancelled;
     const storage = db();
@@ -355,7 +374,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
   }
 
   return {
-    makeDraft, handleMessage, assistantList, freezeReference, targetMatches, prepareCreate, prepareReschedule, prepareCopy, cancellationTarget, cancelRecent, undoCancellation,
+    makeDraft, handleMessage, assistantList, freezeReference, targetMatches, prepareCreate, prepareReschedule, prepareCopy, prepareSnooze, cancellationTarget, cancelRecent, undoCancellation,
     api: { reminderDraft, blankReminder, localReminders, saveReminder, cancelReminder, openReminder, syncReminders, exactReminderSettings, allowReminderNotifications },
   };
 }

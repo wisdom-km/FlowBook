@@ -22,7 +22,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   let recent: { readonly scope: string; readonly accountId: string } | undefined;
 
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
-    reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "freezeReference" | "targetMatches" | "prepareCreate" | "prepareReschedule" | "prepareCopy" | "cancellationTarget" | "cancelRecent" | "undoCancellation">,
+    reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "freezeReference" | "targetMatches" | "prepareCreate" | "prepareReschedule" | "prepareCopy" | "prepareSnooze" | "cancellationTarget" | "cancelRecent" | "undoCancellation">,
   ): Promise<{ readonly text: string; readonly card?: StoredCard } | null> {
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
     const simulation = /^模拟记账\s*([0-9]+)(?:\.([0-9]{1,2}))?\s*元$/.exec(text.normalize("NFKC").trim());
@@ -90,10 +90,18 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         return { text: "当前状态已变化，请重新发起操作。" };
       }
       if (decision?.kind === "reminder-create") {
+        if (decision.claim !== request.utterance || decision.commitment !== "explicit") {
+          done("reminder_claim");
+          return { text: "请明确是否要新增一条提醒。" };
+        }
         const prepared = reminder.prepareCreate(workspace, initialScope, text, decision, sentAt);
         if (!prepared) {
           done("reminder_evidence");
           return { text: "请核对提醒的日期、时间和事项，填写明确的未来时间。" };
+        }
+        if (decision.claim === text && !/[“”「」『』"？?]/u.test(text)) {
+          done("reminder_create");
+          return { text: (await prepared.apply()).text };
         }
         const id = deps.entryId();
         const state: Simulation = { kind: "reminder", status: "pending", reminderAction: "create", result: prepared.detail };
@@ -134,7 +142,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             done("reminder_proposal");
             return { text: await reminder.undoCancellation(workspace, initialScope, text, decision.source) };
           }
-          const title = decision.action === "cancel" ? "取消提醒" : decision.action === "copy" ? "复制提醒" : "改期提醒";
+          const title = { cancel: "取消提醒", copy: "复制提醒", reschedule: "改期提醒", snooze: "稍后提醒" }[decision.action];
           let prepared;
           if (decision.action === "cancel") {
             const original = reminder.cancellationTarget(workspace, initialScope, text, decision.source, sentAt, decision.targetKind);
@@ -144,6 +152,8 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             }
             prepared = { ok: true as const, detail: `${original.date} ${original.time} · ${original.title}`,
               apply: () => reminder.cancelRecent(initialScope, original) };
+          } else if (decision.action === "snooze") {
+            prepared = reminder.prepareSnooze(workspace, initialScope, text, decision.source);
           } else {
             prepared = decision.action === "reschedule"
               ? reminder.prepareReschedule(workspace, initialScope, text, decision.time, decision.source, sentAt)
@@ -154,7 +164,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             return { text: prepared.text };
           }
           done("reminder_proposal");
-          if (decision.action !== "cancel" && decision.targetKind === "explicit") return { text: (await prepared.apply()).text };
+          if ((decision.action === "reschedule" || decision.action === "copy") && decision.targetKind === "explicit") return { text: (await prepared.apply()).text };
           const apply = prepared.apply;
           const id = deps.entryId();
           const needsSelection = decision.targetKind === "reference";

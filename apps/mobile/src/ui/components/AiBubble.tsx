@@ -163,6 +163,7 @@ export function AiBubble(props: AiBubbleProps) {
                     <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{card.reminderCandidate ? `选择 ${card.reminderCandidate}` :
                       card.reminderAction === "cancel" ? "确认取消" : card.reminderAction === "reschedule" ? "确认改期" :
                         card.reminderAction === "copy" ? "确认复制" : card.reminderAction === "create" ? "确认保存提醒" :
+                          card.reminderAction === "snooze" ? "确认 5 分钟后再响" :
                           card.toolKind === "account" ? "确认查看" : "确认模拟"}</Text>
                   </Pressable>
                 ) : null}

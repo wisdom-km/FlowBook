@@ -1,9 +1,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import { readAssistantDecision } from "@flowbook/core";
 import { createOpenAiGateway, type GatewayFetch } from "../src/adapters/ai/openAiGateway";
 import { boot, openEnv } from "./phase14ScanFixture";
 import { formatDisplayMoney } from "../src/ui/tokens/moneyFormat";
+import { openNodeSqlExecutor } from "./nodeSqlExecutor";
 
 interface SyntheticCase {
   readonly id: string;
@@ -15,6 +17,7 @@ interface EvaluationTurn {
   readonly text: string;
   readonly decision?: "confirm" | "cancel";
   readonly selectReminder?: true;
+  readonly simulateAlarmFired?: true;
   readonly expected: {
     readonly kind: Kind;
     readonly request?: "model" | "local";
@@ -46,6 +49,7 @@ function validTurn(value: unknown): value is EvaluationTurn {
   return typeof turn.text === "string" && turn.text.trim().length > 0 && turn.text.length <= 1000 &&
     (turn.decision === undefined || turn.decision === "confirm" || turn.decision === "cancel") &&
     (turn.selectReminder === undefined || turn.selectReminder === true) &&
+    (turn.simulateAlarmFired === undefined || turn.simulateAlarmFired === true) &&
     !!expected && kinds.includes(expected.kind) &&
     (expected.request === undefined || expected.request === "model" || expected.request === "local") &&
     (expected.reminderResult === undefined || (expected.kind === "reminder" && typeof expected.reminderResult === "string" && expected.reminderResult.length <= 2500)) &&
@@ -97,13 +101,13 @@ function decisionOf(choice: { finish_reason?: unknown; message?: { content?: unk
   if (choice?.finish_reason === "length") return "output_limit";
   if (choice?.finish_reason === "tool_calls" && Array.isArray(choice.message?.tool_calls)) {
     const name = choice.message.tool_calls[0]?.function?.name;
-    return ["account_lookup", "ledger_simulate", "reminder_create", "reminder_list", "reminder_reschedule", "reminder_cancel", "reminder_undo", "reminder_copy"].includes(name)
+    return ["account_lookup", "ledger_simulate", "reminder_create", "reminder_list", "reminder_reschedule", "reminder_cancel", "reminder_undo", "reminder_copy", "reminder_snooze"].includes(name)
       ? name : "invalid";
   }
   if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string") return "incomplete";
   try {
     const value = JSON.parse(choice.message.content);
-    const kinds = ["answer", "clarify", "none", "account.lookup", "ledger.simulate", "reminder.create", "reminder.list", "reminder.reschedule", "reminder.cancel", "reminder.undo", "reminder.copy"];
+    const kinds = ["answer", "clarify", "none", "account.lookup", "ledger.simulate", "reminder.create", "reminder.list", "reminder.reschedule", "reminder.cancel", "reminder.undo", "reminder.copy", "reminder.snooze"];
     return kinds.find(kind => kind === (value.kind ?? value.name)) ?? "invalid";
   } catch { return "invalid"; }
 }
@@ -114,7 +118,7 @@ function validatedDecisionOf(choice: { finish_reason?: unknown; message?: { cont
   const name = fn?.name === "ledger_simulate" ? "ledger.simulate" : fn?.name === "account_lookup" ? "account.lookup" :
     fn?.name === "reminder_create" ? "reminder.create" : fn?.name === "reminder_list" ? "reminder.list" :
       fn?.name === "reminder_reschedule" ? "reminder.reschedule" : fn?.name === "reminder_cancel" ? "reminder.cancel" :
-      fn?.name === "reminder_undo" ? "reminder.undo" : fn?.name === "reminder_copy" ? "reminder.copy" : null;
+      fn?.name === "reminder_undo" ? "reminder.undo" : fn?.name === "reminder_copy" ? "reminder.copy" : fn?.name === "reminder_snooze" ? "reminder.snooze" : null;
   const args = fn?.arguments as unknown;
   const content = choice?.message?.content;
   return name && typeof args === "string" && choice?.finish_reason === "tool_calls"
@@ -204,6 +208,14 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
       } });
       boot(env.controller);
       for (const [turn, spec] of row.turns.entries()) {
+        if (spec.simulateAlarmFired) {
+          const db = openNodeSqlExecutor(join(env.dir, "ledger.db"));
+          try {
+            if (!previousReminderId || db.runSync("UPDATE local_reminders SET state='attempted' WHERE id=? AND state='planned'", previousReminderId).changes !== 1) {
+              throw new Error("synthetic reminder to mark fired was unavailable");
+            }
+          } finally { db.closeSync(); }
+        }
         const before = requests.length;
         const schedulesBefore = schedules;
         const firstLog = env.lines.length;
@@ -251,7 +263,8 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
           (spec.expected.amountMinor === undefined || amountLabel === formatDisplayMoney(spec.expected.amountMinor, "CNY", false)) &&
           (spec.decision === undefined || card !== undefined) && (!spec.selectReminder || requiresSelection);
         outcomes.push({ id: row.id, turn: turn + 1, requestCount, requestOutcome,
-          kind, status, requiresSelection, amountLabel, modelDecision, validatedDecision: metric?.validatedDecision,
+          kind, status, requiresSelection, modelDecision, validatedDecision: metric?.validatedDecision, amountLabel,
+          simulatedAlarmFired: spec.simulateAlarmFired === true,
           ...(expectedReminder ? { reminder: { count: reminders.length, date: selected?.date, time: selected?.time,
             sameId, revision: selected?.revision, scheduleCalls, scheduler: "synthetic" } } : {}),
           matched, localOutcome: typeof reason === "string" && /^[a-z_]{1,30}$/.test(reason) ? reason : undefined, journalEntries });

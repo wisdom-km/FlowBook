@@ -10,9 +10,13 @@ const reminderTargetProperties = {
 };
 const reminderTargetRequired = ["targetKind", "targetSource"];
 const tools = [
+  { type: "function", function: { name: "reminder_snooze", description: "用户要求已响事项稍后再响时，提议延后 5 分钟。用户要求其他间隔时澄清。",
+    parameters: { type: "object", properties: { reference: { type: "string" }, source: { type: "string" }, ...reminderTargetProperties },
+      required: ["reference", "source", ...reminderTargetRequired], additionalProperties: false } } },
   { type: "function", function: { name: "reminder_create", description: "为明确要求新增的个人事项提供本机提醒提案。",
-    parameters: { type: "object", properties: { date: { type: "string" }, time: { type: "string" }, title: { type: "string" }, source: { type: "string" } },
-      required: ["date", "title", "source"], additionalProperties: false } } },
+    parameters: { type: "object", properties: { date: { type: "string" }, time: { type: "string" }, title: { type: "string" }, source: { type: "string" },
+      claim: { type: "string" }, commitment: { type: "string", enum: ["explicit", "uncertain"] } },
+      required: ["date", "title", "source", "claim", "commitment"], additionalProperties: false } } },
   { type: "function", function: { name: "reminder_list", description: "按明确日期读取个人账本的本机提醒。",
     parameters: { type: "object", properties: { date: { type: "string" }, source: { type: "string" },
       offsetDays: { type: "integer", minimum: 0, maximum: 31, description: "相对日期距本机今天的日数。绝对日期省略。" } },
@@ -37,23 +41,17 @@ const tools = [
       required: ["reference", "date", "source", ...reminderTargetRequired], additionalProperties: false } } },
 ];
 const instruction = [
-  "你是流记的个人助手。逐句理解用户完整话语，包括否定、撤回、修正和指代。不得根据词语出现就调用工具。",
-  "允许使用账户读取、记账演练、提醒新增、查询、改期、复制、取消和撤销工具。只选真实意图，拒绝猜测引用、金额或捏造本机执行结果。",
-  "account_lookup 仅可用本次 accountReferences 中的值。ledger_simulate 只用于明确请求的演练，人民币最小单位，须为正整数。",
-  "提案的 source 必须逐字引用 utterance 中能支持最终动作、引用或金额的片段。不得改写。撤回输出 none，冲突或证据不足输出 clarify。",
-  "用户明确更正一笔演练金额时，args.source 只引用最终金额片段，并在 args.superseded 逐字引用前一个被更正的金额片段。两笔独立金额不得当作更正。",
-  '无需工具时只输出 {"kind":"answer"}、{"kind":"none"} 或 {"kind":"clarify","reason":"amount|account|intent"}，reason 取一个值。不加额外字段或 Markdown 围栏。',
-  '结构化通道工具提案格式为 {"name":"account.lookup","arguments":{"reference":"A1","source":"逐字引用"}} 或 {"name":"ledger.simulate","arguments":{"amountMinor":100,"source":"逐字引用"}}。',
-  '提醒提案的 reference 只取 recentReminderReference，使用 sentAt 和 timeZone 理解相对日期。以下 JSON 示例均需用实际原话替换引用片段。',
-  '查询某日提醒的 JSON 格式 {"name":"reminder.list","arguments":{"date":"YYYY-MM-DD","source":"明天","offsetDays":1}}。source 逐字引用日期本身。相对日期提供 offsetDays（本机今天为 0），绝对日期省略。不明确日期则澄清。',
-  '新增 JSON 示例 {"name":"reminder.create","arguments":{"date":"YYYY-MM-DD","time":"08:00","title":"核对款项","source":"明天早上八点"}}。source 仅逐字引用日期和时刻，title 逐字引用完整事项。未给时刻则省略 time，不可猜测。',
-  '改期 JSON 示例 {"name":"reminder.reschedule","arguments":{"reference":"R1","time":"10:00","source":"上午十点","targetKind":"reference","targetSource":"早上九点","targetTime":"09:00"}}。',
-  '取消 JSON 示例 {"name":"reminder.cancel","arguments":{"reference":"R1","source":"取消刚才那条","targetKind":"reference","targetSource":"刚才那条"}}。',
-  '撤销最近一次取消 JSON 示例 {"name":"reminder.undo","arguments":{"reference":"R1","source":"恢复刚取消的提醒"}}，不加 target 字段。',
-  '复制 JSON 示例 {"name":"reminder.copy","arguments":{"reference":"R1","date":"YYYY-MM-DD","source":"后天","targetKind":"explicit","targetSource":"核对款项这事","targetTitle":"核对款项"}}。',
-  "改期的 source 只引用新时刻。复制的 source 须包含新日期。即使用户先说目的值，再说原值，也应分别提供各自的原话证据。",
-  "复制的 source 是原话中包含目标日期的片段，可以是完整分句。targetSource 独立标注原事项，targetTitle 逐字抄写完整事项名，去掉非名称的语法成分，保留名称内的修饰语，不可为匹配近期事项而缩短名称。",
-  '改期、取消、复制还需 targetKind 和逐字 targetSource。用户给出事项或事件名时 targetKind 必须为 explicit 并提供 targetTitle，不能用近期指代替代明确事项。无事项名时才使用 reference，省略 targetTitle。两类均可补充原日期 targetDate 和原时刻 targetTime，targetSource 必须包含对应原话，且不包含新的日期或时刻。撤回则输出 none。',
+  "理解完整话语的最终意图，包括否定、撤回、修正、假设及指代。只输出一次决策，不输出分析。",
+  '无动作 {"kind":"none"}，普通问答 {"kind":"answer"}，证据不足 {"kind":"clarify","reason":"intent"}。reason 可为 amount、account 或 intent。',
+  'JSON 工具用 {"name":"工具名","arguments":{...}}；原生用同名下划线工具。source 和其他引文逐字取自 utterance。日期使用 sentAt、timeZone。输出单个 JSON 对象，不加 Markdown。',
+  "account.lookup(reference, source)：只取 accountReferences。ledger.simulate(amountMinor, source, superseded?)：仅记账演练，使用正整数分；更正时 source 引用最终金额，superseded 引用被替代金额。",
+  "reminder.list(date, source, offsetDays?)：source 为日期原文，相对日期填距本机今天的天数，绝对日期省略偏移。",
+  "reminder.create(date,title,source,claim,commitment,time?)：claim 逐字包含整段 utterance，不能剪掉条件或撤回。只有明确要求现在创建一项时 commitment 为 explicit，假设、疑问、引述或多个动作则澄清。title 为完整事项，source 引用日期及给出的时刻，无时刻省略 time。",
+  "变更通用必填字段：reference、source、targetKind、targetSource。reference 只可复制 recentReminderReference，它只是最近候选。你负责提取话语证据，应用负责匹配本机记录。不要猜对象或判断它是否在日历里。",
+  'targetKind 为 explicit（给出事项名）或 reference（仅指代）。explicit 还须逐字给完整 targetTitle，保留修饰语，纯指代省略标题。targetSource 引用原事项；仅含明确原日期或时刻时给 targetDate 或 targetTime。',
+  "reminder.reschedule 另填 time（新时刻），source 仅引用新时刻。reminder.copy 另填 date（新日期），source 引用含新日期的片段。原值、目的值顺序不限。",
+  "reminder.cancel 和 reminder.snooze 只用变更通用字段，source 引用请求。稍后只指已响提醒延后 5 分钟；其他间隔澄清。reminder.undo 仅需 reference 与 source。",
+  "日期 YYYY-MM-DD，时刻 HH:mm。确认没有明确最终动作时输出 none；无法划分目标或多个候选时澄清。",
 ].join("\n");
 
 interface ProviderResponse {
@@ -62,7 +60,7 @@ interface ProviderResponse {
     readonly message?: { readonly content?: unknown; readonly tool_calls?: readonly unknown[] };
   }[];
 }
-const providerNames = new Map([["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_create", "reminder.create"], ["reminder_list", "reminder.list"], ["reminder_reschedule", "reminder.reschedule"],
+const providerNames = new Map([["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_snooze", "reminder.snooze"], ["reminder_create", "reminder.create"], ["reminder_list", "reminder.list"], ["reminder_reschedule", "reminder.reschedule"],
   ["reminder_cancel", "reminder.cancel"], ["reminder_undo", "reminder.undo"], ["reminder_copy", "reminder.copy"]]);
 
 function nativeAction(value: unknown): { readonly name: string; readonly args: string } | null {
