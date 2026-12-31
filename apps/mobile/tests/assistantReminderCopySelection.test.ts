@@ -14,6 +14,7 @@ const cases = [
   { label: "multiple same-day reminders have the selected name", transport: "json", outcome: "ambiguous", ambiguous: true },
   { label: "reference with a separate exact title needs only one confirmation", transport: "json", outcome: "direct" },
   { label: "compact copy computes both dates from the user's quotes", transport: "json", outcome: "compact" },
+  { label: "native copy uses the same four-field compact evidence", transport: "native", outcome: "compact" },
   { label: "compact copy recomputes a date quoted with its grammatical context", transport: "json", outcome: "compact", dateQuote: "明天的" },
   { label: "compact copy preserves the original clock when the quote only says to keep it", transport: "json", outcome: "compact", timeQuote: "时间一样" },
   { label: "compact copy rejects ambiguous new date evidence", transport: "json", outcome: "reject", compact: true, source: "今天或后天" },

@@ -8,7 +8,7 @@ const logger = { info() {}, warn() {}, error() {} };
 const endpoint = { model: "synthetic", baseUrl: "https://provider.invalid/v1", apiKey: "fixture-key" };
 
 it("limits tools by reminder state and enables the JSON object format only on opt-in", async () => {
-  const requests: { tools?: { function: { name: string } }[]; response_format?: unknown; messages: { content: string }[] }[] = [];
+  const requests: { tools?: { function: { name: string; parameters: unknown } }[]; response_format?: unknown; messages: { content: string }[] }[] = [];
   for (const mode of ["native", "json"] as const) {
     const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: mode }, vision: endpoint,
       assistantProvider: { jsonObject: true }, fetchFn: async (_url, init) => {
@@ -20,7 +20,9 @@ it("limits tools by reminder state and enables the JSON object format only on op
     await controller.sendMessage("提醒我明天9点核对款项");
     await controller.sendMessage("这条后天也来一次");
   }
-  expect(requests[0]?.tools?.map(tool => tool.function.name)).toContain("reminder_copy");
+  expect(requests[0]?.tools?.find(tool => tool.function.name === "reminder_copy")?.function.parameters).toMatchObject({
+    required: ["reference", "source"], oneOf: [{ required: ["targetTitle"] }, { required: ["targetSource"] }],
+  });
   expect(requests[0]?.tools?.map(tool => tool.function.name)).not.toContain("reminder_snooze");
   expect(requests[0]?.tools?.map(tool => tool.function.name)).not.toContain("reminder_undo");
   expect(requests[0]?.response_format).toBeUndefined();

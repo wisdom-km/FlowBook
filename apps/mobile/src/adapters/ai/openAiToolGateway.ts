@@ -45,9 +45,15 @@ const tools = [
         ...(action === "cancel" ? reminderTargetProperties : {}) },
         required: ["reference", "source", ...(action === "cancel" ? reminderTargetRequired : [])], additionalProperties: false } },
   })),
-  { type: "function", function: { name: "reminder_copy", description: "在用户明确指定的另一日期创建近期提醒的副本，保持原事项及时刻。",
-    parameters: { type: "object", properties: { reference: { type: "string" }, date: { type: "string" }, source: { type: "string" }, ...reminderTargetProperties },
-      required: ["reference", "date", "source", ...reminderTargetRequired], additionalProperties: false } } },
+  { type: "function", function: { name: "reminder_copy", description: "同一事项在另一日再做一次，原记录及原时刻保留。有事项名用 targetTitle；纯指代才用 targetSource。",
+    parameters: { type: "object", properties: {
+      reference: { type: "string" },
+      source: { type: "string", description: "新的日期原话，只引用目的日。" },
+      targetTitle: { type: "string", description: "独立、完整的原事项名称，保留自身修饰语，日期与钟点另填。" },
+      targetSource: { type: "string", description: "仅未提及事项名时提供，逐字引用指代。" },
+      targetDateSource: { type: "string", description: "用户给出的原日期原话。" },
+      targetTimeSource: { type: "string", description: "用户给出的原钟点原话，沿用原时刻时省略。" },
+    }, required: ["reference", "source"], oneOf: [{ required: ["targetTitle"] }, { required: ["targetSource"] }], additionalProperties: false } } },
 ];
 function toolScope(state: ToolRequest["recentReminderState"]) {
   const enabled = new Set(["account_lookup", "ledger_simulate", "reminder_list", "reminder_create"]);
@@ -71,7 +77,7 @@ function instructionFor(mode: AssistantGatewayMode, state: ToolRequest["recentRe
     lines.push("复制=另一天再做同一事项，保留原记录与原时刻；有新日期和原时刻仍是复制。改期=替换原时刻；取消=删除已有事项。标题保留自身修饰语，原日期或时刻另引用。");
     lines.push("改期及取消必填 reference/source/targetKind/targetSource；有事项名时 explicit+targetTitle，否则 reference。改期另填 time，source 引用新时刻。原值可用配对的 targetDate/targetDateSource、targetTime/targetTimeSource。");
     lines.push(mode === "native"
-      ? "reminder.copy 取最近引用、原事项和新日期字段，source 引用新日期。应用沿用原时刻。"
+      ? "reminder.copy 与 JSON 使用同一字段：reference、source、targetTitle 或 targetSource。source=新日期；话语任何位置有原事项名就填完整 targetTitle，仅未命名才给纯指代引文 targetSource。原日期、原钟点另引，不用计算日期。"
       : '复制示例 {"name":"reminder.copy","arguments":{"reference":"R1","targetTitle":"交水费","targetDateSource":"明天","source":"后天"}}。应用复算日期。无事项名才用 targetSource 指代引文。有明确钟点才给 targetTimeSource，沿用原时刻时省略。');
     if (mode === "json") {
       lines.push('改期示例 {"name":"reminder.reschedule","arguments":{"reference":"R1","targetKind":"reference","targetSource":"那件事","source":"下午五点","time":"17:00"}}。');
