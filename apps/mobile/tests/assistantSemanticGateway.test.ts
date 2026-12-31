@@ -31,6 +31,30 @@ it("limits tools by reminder state and enables the JSON object format only on op
   expect(requests[1]?.messages[0]?.content).not.toContain("reminder.undo");
 });
 
+it("sends a compact JSON extraction contract while retaining the native tool contract", async () => {
+  const prompts: string[] = [];
+  for (const mode of ["native", "json"] as const) {
+    const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: mode }, vision: endpoint,
+      fetchFn: async (_url, init) => {
+        prompts.push(JSON.parse(init.body).messages[0].content);
+        return Response.json({ choices: [{ finish_reason: "stop", message: { content: '{"kind":"none"}' } }] });
+      } });
+    const { controller } = openEnv(gateway);
+    boot(controller);
+    await controller.sendMessage("提醒我明天9点核对款项");
+    await controller.sendMessage("后天把交水费也排进去，核对款项照旧");
+  }
+  const [native, json] = prompts;
+  expect(native).toContain("真实 tool_calls");
+  expect(json).not.toContain("tool_calls");
+  expect(json).toContain("保留不变");
+  expect(json).toContain("事项不同不能当成复制");
+  expect(json).toContain('"kind":"none"');
+  expect(json).toContain('"name":"reminder.copy"');
+  expect(json).not.toContain("reminder.undo");
+  expect(Buffer.byteLength(json!)).toBeLessThan(2150);
+});
+
 it.each([undefined, "low", "off"] as const)("applies assistant reasoning only when the evaluator opts in: %s", async reasoning => {
   const requests: { reasoning_effort?: unknown; thinking?: unknown }[] = [];
   const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: "json" }, vision: endpoint,
@@ -89,7 +113,7 @@ it.each(["native", "json"] as const)("runs the semantic controller through the %
         mode === "native" ? ["reminder_create", "reminder_list", "account_lookup", "ledger_simulate"] : undefined);
       expect(body.tool_choice).toBe(mode === "native" ? "auto" : undefined);
       const request = JSON.parse(body.messages[1].content);
-      expect(body.messages[0].content).toContain("修正");
+      expect(body.messages[0].content).toContain("最终意图");
       expect(request.calendar).toEqual({ today: "2026-12-26", tomorrow: "2026-12-27", dayAfterTomorrow: "2026-12-28" });
       expect(body.messages[0].content).toContain(mode === "native" ? "reminder_create" : "reminder.create");
       expect(body.messages[0].content).not.toContain(mode === "native" ? "reminder.create" : "reminder_create");

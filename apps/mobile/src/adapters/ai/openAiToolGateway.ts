@@ -70,7 +70,7 @@ function toolScope(state: ToolRequest["recentReminderState"]) {
   return tools.filter(tool => enabled.has(tool.function.name));
 }
 
-function instructionFor(mode: AssistantGatewayMode, state: ToolRequest["recentReminderState"]) {
+function nativeInstruction(state: ToolRequest["recentReminderState"]) {
   const lines = [
     "只判断修正后的最终意图。你提取证据，应用匹配并执行。否定、撤回、假设、引述无动作。只输出一个决策。",
     '无动作 {"kind":"none"}；通用问答 {"kind":"answer"}；不确定 {"kind":"clarify","reason":"intent"}（可选 reason: amount/account/intent）。',
@@ -80,24 +80,39 @@ function instructionFor(mode: AssistantGatewayMode, state: ToolRequest["recentRe
   ];
   if (state === undefined) {
     lines.push("没有近期提醒时，用户指定一个将来日期并要求到时通知一件事项，按独立新增处理。日期口语按语义映射到 calendar；若有钟点，source 保留连在一起的日期时刻原话，title 只引用事项。");
-    if (mode === "json") lines.push('新增格式例 {"name":"reminder.create","arguments":{"date":"2031-06-16","time":"19:00","title":"给盆栽浇水","source":"明晚七点","claim":"给盆栽浇水这事，明晚七点叫我","commitment":"explicit"}}。实际使用用户的日期与时刻。');
   }
   if (state === "active" || state === "fired") {
     lines.push("复制=另一天再做同一事项，保留原记录与原时刻；有新日期和原时刻仍是复制。改期=替换原时刻；取消=删除已有事项。标题保留自身修饰语，原日期或时刻另引用。");
     lines.push("改期及取消必填 reference/source/targetKind/targetSource；有事项名时 explicit+targetTitle，否则 reference。改期另填 time，source 引用新时刻。原值可用配对的 targetDate/targetDateSource、targetTime/targetTimeSource。");
-    lines.push(mode === "native"
-      ? "reminder.copy 与 JSON 使用同一字段：reference、source、targetTitle 或 targetSource。source=新日期；话语任何位置有原事项名就填完整 targetTitle，仅未命名才给纯指代引文 targetSource。原日期、原钟点另引，不用计算日期。"
-      : '复制示例 {"name":"reminder.copy","arguments":{"reference":"R1","targetTitle":"交水费","targetDateSource":"明天","source":"后天"}}。应用复算日期。无事项名才用 targetSource 指代引文。只有原话给出原日期或钟点才分别填写 targetDateSource 或 targetTimeSource，沿用原安排不算日期或钟点。未提供就省略字段，不填空值、不造引文。');
-    if (mode === "json") {
-      lines.push('改期示例 {"name":"reminder.reschedule","arguments":{"reference":"R1","targetKind":"reference","targetSource":"那件事","source":"下午五点","time":"17:00"}}。');
-      lines.push('取消示例 {"name":"reminder.cancel","arguments":{"reference":"R1","targetKind":"explicit","targetTitle":"寄书","targetSource":"寄书","source":"取消寄书"}}。');
-    }
+    lines.push("reminder.copy 与 JSON 使用同一字段：reference、source、targetTitle 或 targetSource。source=新日期；话语任何位置有原事项名就填完整 targetTitle，仅未命名才给纯指代引文 targetSource。原日期、原钟点另引，不用计算日期。");
     if (state === "fired") lines.push("reminder.snooze 使用取消的字段，只适用于已响提醒延后五分钟。");
   }
   if (state === "cancelled") lines.push("reminder.undo(reference,source) 恢复刚取消的事项，source 引用恢复指令。");
-  if (mode === "native") return ["需要工具时必须发出一个真实 tool_calls。content 仅用于无工具类别 JSON。",
+  return ["需要工具时必须发出一个真实 tool_calls。content 仅用于无工具类别 JSON。",
     ...lines.map(line => line.replace(/\b(account|ledger|reminder)\./g, "$1_"))].join("\n");
-  return ['工具提案只输出点分名称的 JSON 对象 {"name":"工具名","arguments":{...}}。', ...lines].join("\n");
+}
+
+function jsonInstruction(state: ToolRequest["recentReminderState"]) {
+  const lines = [
+    '按整个 utterance 的最终意图，只输出一个 JSON。明确否定、撤回、假设、引述或要求保留不变时，不为该事项提议操作。无请求 {"kind":"none"}，问答 {"kind":"answer"}，不确定 {"kind":"clarify"}。',
+    '工具格式 {"name":"点分工具名","arguments":{...}}。只抽取证据，应用核对对象。引文逐字取自 utterance，日期参考 calendar，时刻 HH:mm。省略未明说的可选项（?）。',
+    "account.lookup(reference,source) 只用已给引用；ledger.simulate(amountMinor,source,superseded?) 仅演练，整数分，superseded 是被更正金额引文。",
+    "reminder.list(date,source,scope,querySource,offsetDays?,targetTitle?) 仅用户要求查看；日期引文 source，完整话语 querySource。scope 为 day 或 item，item 须附事项全名。",
+    "reminder.create(date,title,source,claim,commitment,time?,independentSource?) 只建独立事项。source 引用日期和钟点，title 引用事项，claim 为完整话语。明确才填 explicit，有近期项时另引独立新增指令。",
+  ];
+  if (state === undefined) {
+    lines.push('新增示例 {"name":"reminder.create","arguments":{"date":"2031-06-16","time":"19:00","title":"浇水","source":"明晚七点","claim":"明晚七点叫我浇水","commitment":"explicit"}}。实际以用户的日期和原话为准。');
+  }
+  if (state === "active" || state === "fired") {
+    lines.push(
+      "复制是同一事项加在另一天，原项原时刻保留；事项不同不能当成复制。改期是替换时刻；取消是移除原项。提到哪个事项就引哪个全名，保留所有事项修饰语，日期和钟点分开。",
+      '复制 {"name":"reminder.copy","arguments":{"reference":"R1","source":"后天","targetTitle":"交水费","targetDateSource":"明天"}}。source 仅目的日期引文；只指代时用 targetSource 代替 targetTitle。缺原对象引文则两者均省略，由用户选择。只在用户明示原日期或原钟点时附 targetDateSource 或 targetTimeSource；应用复算，不输出日期值。',
+      '改期 reminder.reschedule(reference,time,source,targetKind,targetSource,targetTitle?)，source 引用新时间。取消 reminder.cancel(reference,source,targetKind,targetSource,targetTitle?)，source 引用取消要求。具名用 explicit 并附全名，未具名用 reference。原值有明示才附成对的 targetDate/targetDateSource 或 targetTime/targetTimeSource。',
+    );
+    if (state === "fired") lines.push("reminder.snooze 同取消字段，仅已响提醒延后五分钟。");
+  }
+  if (state === "cancelled") lines.push("reminder.undo(reference,source) 恢复刚取消的事项，source 引用恢复指令。");
+  return lines.join("\n");
 }
 
 interface ProviderResponse {
@@ -128,7 +143,7 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
       model, stream: false, max_tokens: 2048,
       ...(options?.reasoning === "low" ? { reasoning_effort: "low" } :
         options?.reasoning === "off" ? { thinking: { type: "disabled" } } : {}),
-      messages: [{ role: "system", content: instructionFor(mode, request.recentReminderState) }, { role: "user", content: JSON.stringify({
+      messages: [{ role: "system", content: mode === "native" ? nativeInstruction(request.recentReminderState) : jsonInstruction(request.recentReminderState) }, { role: "user", content: JSON.stringify({
         utterance: request.text, accountReferences: request.accountReferences,
         recentAccountReference: request.recentAccountReference, recentReminderReference: request.recentReminderReference,
         recentReminderState: request.recentReminderState,
