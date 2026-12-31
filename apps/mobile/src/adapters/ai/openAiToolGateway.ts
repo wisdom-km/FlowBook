@@ -1,13 +1,13 @@
-import { readAssistantDecision, type AiGatewayPort, type AssistantToolFrame } from "@flowbook/core";
+import { localDay, readAssistantDecision, type AiGatewayPort, type AssistantToolFrame } from "@flowbook/core";
 
 type ToolRequest = Parameters<NonNullable<AiGatewayPort["proposeAssistantTool"]>>[0];
 export type AssistantGatewayMode = "native" | "json";
 export type AssistantReasoning = "low" | "off";
 const reminderTargetProperties = {
   targetKind: { type: "string", enum: ["reference", "explicit"] }, targetSource: { type: "string" },
-  targetTitle: { type: "string", description: "仅 explicit 提供，逐字引用完整事项名。" },
-  targetDate: { type: "string", description: "两类均可提供，YYYY-MM-DD，须由 targetSource 支持的原日期。" },
-  targetDateSource: { type: "string", description: "原日期在另一分句时，逐字引用原日期，须同时提供 targetDate。" },
+  targetTitle: { type: "string", description: "仅 explicit 提供。逐字引用事项本名；剥离范围日期和时刻，保留事项自身的修饰语。" },
+  targetDate: { type: "string", description: "YYYY-MM-DD，原提醒日期，优先由 targetDateSource 提供证据。" },
+  targetDateSource: { type: "string", description: "逐字引用原日期限定词，即使与事项相邻。须同时提供 targetDate。" },
   targetTime: { type: "string", description: "两类均可提供，HH:mm，须由 targetSource 支持的原时刻。" },
   targetTimeSource: { type: "string", description: "与 targetTime 配对的原时刻逐字片段，不能包含目的时刻。" },
 };
@@ -46,12 +46,12 @@ const tools = [
 const sharedInstruction = [
   "理解完整话语的最终意图，包括否定、撤回、修正、假设及指代。只输出一次决策，不输出分析。",
   '无动作 {"kind":"none"}，普通问答 {"kind":"answer"}，证据不足 {"kind":"clarify","reason":"intent"}。reason 可为 amount、account 或 intent。',
-  "source 和其他引文逐字取自 utterance。日期使用 sentAt、timeZone。",
+  "source 和其他引文逐字取自 utterance。相对日直接取 calendar 的 ISO 值，无需换算时区。",
   "account.lookup(reference, source)：只取 accountReferences。ledger.simulate(amountMinor, source, superseded?)：仅记账演练，使用正整数分；更正时 source 引用最终金额，superseded 引用被替代金额。",
   "reminder.list(date, source, offsetDays?)：source 为日期原文，相对日期填距本机今天的天数，绝对日期省略偏移。",
   "reminder.create(date,title,source,claim,commitment,time?,independentSource?)：claim=完整 utterance，title=事项，source=日期时刻。只在明确新增单项时 commitment=explicit。已有上下文时独立新增必须引用指令片段 independentSource，事项与指令可位于不同分句。复制不可用新增，条件、疑问或撤回则澄清。",
   "变更通用必填字段：reference、source、targetKind、targetSource。reference 只可复制 recentReminderReference，它只是最近候选。你负责提取话语证据，应用负责匹配本机记录。不要猜对象或判断它是否在日历里。",
-  '话语任意位置给出原事项名时，targetKind=explicit，即使同时有指代。targetTitle 引用完整事项名并保留修饰语。只有未命名才用 reference。targetSource 仅引用原事项或指代；原日期与时刻单独引用 targetDateSource、targetTimeSource（对应 targetDate、targetTime）。',
+  '话语任意位置给出原事项名时用 explicit，只有未命名才用 reference。targetTitle 只逐字引用事项本名，保留事项自己的修饰语；相邻的原日期或时刻是定位条件，不属于标题。targetSource 引用原事项或指代，原日期和时刻分别引用 targetDateSource、targetTimeSource（对应 targetDate、targetTime）。',
   "reminder.reschedule 另填 time（新时刻），source 仅引用新时刻。reminder.copy 只需另填 date（新日期）；source 引用新日期。已有 active 引用时应用自行沿用原事项及时刻，不要询问或编造原值。原值、目的值顺序不限。",
   "reminder.cancel 和 reminder.snooze 只用变更通用字段，source 引用请求。稍后只指已响提醒延后 5 分钟；其他间隔澄清。reminder.undo 仅需 reference 与 source。",
   "日期 YYYY-MM-DD，时刻 HH:mm。确认没有明确最终动作时输出 none；无法划分目标或多个候选时澄清。",
@@ -98,7 +98,7 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
         utterance: request.text, accountReferences: request.accountReferences,
         recentAccountReference: request.recentAccountReference, recentReminderReference: request.recentReminderReference,
         recentReminderState: request.recentReminderState,
-        sentAt: request.sentAt, timeZone: request.timeZone,
+        sentAt: request.sentAt, timeZone: request.timeZone, calendar: reminderCalendar(request.sentAt),
       }) }],
       ...(mode === "native" ? { tools, tool_choice: "auto" } : {}),
     };
@@ -143,4 +143,14 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
     }
     yield { type: "complete" };
   };
+}
+
+function reminderCalendar(sentAt?: string) {
+  const day = new Date(sentAt ?? "");
+  if (!Number.isFinite(day.valueOf())) return undefined;
+  const today = localDay(day);
+  day.setDate(day.getDate() + 1);
+  const tomorrow = localDay(day);
+  day.setDate(day.getDate() + 1);
+  return { today, tomorrow, dayAfterTomorrow: localDay(day) };
 }

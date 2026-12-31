@@ -7,7 +7,7 @@ import {
   countReminderTargets, deleteLocalReminder, findReminder, queryReminders, saveLocalReminder, snoozeLocalReminder, type LocalReminder,
 } from "../adapters/sqlite/localReminders";
 import type { AppControllerDeps } from "./appControllerTypes";
-import { expandCompactDayPart, hasRescheduleTimeEvidence, matchesClaimedReminderTime } from "./reminderTimeEvidence";
+import { expandCompactDayPart, hasRescheduleTimeEvidence, matchesClaimedReminderTime, reminderDatesIn } from "./reminderTimeEvidence";
 
 export type AlarmStatus = "exact" | "approximate" | "blocked" | "unavailable";
 export interface ReminderAlarmPort {
@@ -121,6 +121,8 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
       state,
       description: selected ? `${selected.date} ${selected.time} · ${selected.title}` : undefined,
       title: selected?.title,
+      matchesTitle: (title: string) => !!(selected && storage && title === selected.title &&
+        queryReminders(storage, workspace.id, selected.date.slice(0, 7)).filter(row => row.date === selected.date && row.title === title).length === 1),
       valid: () => {
         if (!id || recent?.scope !== scope || recent.id !== id || mutationRevision !== revision || !authorize(workspace.id)) return false;
         const current = storage ? findReminder(storage, workspace.id, id) : null;
@@ -196,19 +198,20 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
       } };
   }
 
-  function prepareCopy(workspace: Workspace, scope: string, text: string, date: string, source: string, sentAt: string) {
+  function prepareCopy(workspace: Workspace, scope: string, text: string, date: string, source: string, sentAt: string, requireOriginalDate = false) {
     const storage = db();
     if (!storage || recent?.scope !== scope || !authorize(workspace.id) || !text.includes(source)) return { ok: false as const, text: "请明确要再次提醒的事项。" };
     const original = findReminder(storage, workspace.id, recent.id);
-    const datesIn = (value: string) => (value.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g) ?? [])
-      .map(token => parseReminderRequest(`提醒我${token} 核对日期`, new Date(sentAt), true)?.date);
-    const all = datesIn(text);
+    const all = reminderDatesIn(text, sentAt);
     const destinations = all.filter(candidate => candidate === date);
     const otherDates = all.filter(candidate => candidate !== date);
-    if (!original || destinations.length !== 1 || !datesIn(source).includes(date) || original.date === date ||
-        otherDates.length > 1 || otherDates.some(candidate => candidate !== original.date) ||
+    if (!original || destinations.length !== 1 || !reminderDatesIn(source, sentAt).includes(date) || original.date === date ||
+        otherDates.length > 1 || (requireOriginalDate && otherDates.length !== 1) || otherDates.some(candidate => candidate !== original.date) ||
         !matchesClaimedReminderTime(text, original.date, original.time, new Date(sentAt))) {
       return { ok: false as const, text: "请明确另一个提醒日期。" };
+    }
+    if ((reminderTime({ ...original, date }) ?? 0) <= new Date(deps.now()).valueOf()) {
+      return { ok: false as const, text: "复制后的提醒需要晚于当前时间。" };
     }
     const duplicate = queryReminders(storage, workspace.id, date.slice(0, 7))
       .some(item => item.date === date && item.time === original.time && item.title === original.title);

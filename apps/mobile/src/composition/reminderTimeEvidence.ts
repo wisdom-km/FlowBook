@@ -1,5 +1,14 @@
 import { parseReminderRequest } from "@flowbook/core";
 
+export function reminderDateMentions(text: string): RegExpMatchArray[] {
+  return [...text.matchAll(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g)];
+}
+
+export function reminderDatesIn(text: string, sentAt: string): (string | undefined)[] {
+  return reminderDateMentions(text.normalize("NFKC"))
+    .map(([token]) => parseReminderRequest(`提醒我${token} 核对日期`, new Date(sentAt), true)?.date);
+}
+
 export function expandCompactDayPart(text: string): string {
   return text.normalize("NFKC").replace(/([今明])([早晨晚])(?=\s*[0-9零一二两三四五六七八九十])/gu,
     (_, day: string, period: string) => `${day}天${period === "晚" ? "晚上" : "早上"}`);

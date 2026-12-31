@@ -76,7 +76,7 @@ function stringToken(value: string | WireObject | undefined): unknown {
   return typeof value === "string" && value.startsWith('"') ? JSON.parse(value) : undefined;
 }
 
-function reminderTarget(args: WireObject, base: number): ReminderProposalTarget | null {
+function reminderTarget(args: WireObject, base: number, allowNamedReference = false): ReminderProposalTarget | null {
   const targetKind = stringToken(args.get("targetKind"));
   const targetSource = stringToken(args.get("targetSource"));
   if (typeof targetSource !== "string" || !targetSource.trim() || targetSource.length > 2000) return null;
@@ -90,9 +90,10 @@ function reminderTarget(args: WireObject, base: number): ReminderProposalTarget 
   const hasDateSource = args.has("targetDateSource");
   const hasTime = args.has("targetTime");
   const hasTimeSource = args.has("targetTimeSource");
-  const hasTitle = targetKind === "explicit";
+  const hasTitle = args.has("targetTitle");
+  if ((targetKind === "explicit" && !hasTitle) || (targetKind === "reference" && hasTitle && !allowNamedReference)) return null;
   if (args.size !== base + 2 + Number(hasTitle) + Number(hasDate) + Number(hasTime) + Number(hasDateSource) + Number(hasTimeSource) ||
-      (hasTitle ? typeof targetTitle !== "string" || !targetTitle.trim() || targetTitle.length > 120 : args.has("targetTitle")) ||
+      (hasTitle && (typeof targetTitle !== "string" || !targetTitle.trim() || targetTitle.length > 120)) ||
       (hasDate && (typeof targetDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate))) ||
       (hasDateSource && (!hasDate || typeof targetDateSource !== "string" || !targetDateSource.trim() || targetDateSource.length > 100)) ||
       (hasTimeSource && (!hasTime || typeof targetTimeSource !== "string" || !targetTimeSource.trim() || targetTimeSource.length > 100)) ||
@@ -223,7 +224,7 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
   }
   if (name === "reminder.copy") {
     const date = stringToken(args.get("date"));
-    const target = reminderTarget(args, 3);
+    const target = reminderTarget(args, 3, true);
     return target && stringToken(args.get("reference")) === "R1" && typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
       ? { kind: "reminder", action: "copy", reference: "R1", date, source, ...target } : null;
   }

@@ -20,10 +20,13 @@ interface ScopedSimulation {
 export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string, hidden: () => boolean) {
   const cards = new Map<string, ScopedSimulation>();
   let recent: { readonly scope: string; readonly accountId: string } | undefined;
+  let clarifyCopy: ((title: string) => StoredCard | null) | undefined;
 
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
     reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "freezeReference" | "targetMatches" | "prepareCreate" | "prepareReschedule" | "prepareCopy" | "prepareSnooze" | "cancellationTarget" | "cancelRecent" | "prepareUndo">,
   ): Promise<{ readonly text: string; readonly card?: StoredCard } | null> {
+    const pendingCopy = clarifyCopy;
+    clarifyCopy = undefined;
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
     const simulation = /^模拟记账\s*([0-9]+)(?:\.([0-9]{1,2}))?\s*元$/.exec(text.normalize("NFKC").trim());
     const shortcut = /^查询账户\s+([^\r\n,，。;；！？!?]{1,80})$/.exec(text.trim())?.[1]?.trim();
@@ -46,6 +49,11 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     if (!simulation && hidden()) {
       done("hidden");
       return { text: "隐私模式已开启，请到账户页面查看。" };
+    }
+    const clarified = pendingCopy?.(text.trim());
+    if (clarified) {
+      done("reminder_proposal");
+      return { text: "已核对原提醒。请确认复制。", card: clarified };
     }
 
     const list = () => {
@@ -145,8 +153,34 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             done("reminder_stale");
             return { text: "提醒已变化，请重新发起操作。" };
           }
-          if (decision.action !== "undo" && !reminder.targetMatches(workspace, initialScope, text, decision, sentAt, decision.action === "cancel")) {
+          if (decision.action === "copy" && decision.targetKind === "reference" && decision.targetTitle && decision.targetSource !== decision.targetTitle) {
             done("reminder_target");
+            return { text: "没有匹配到单一提醒。请核对事项、日期和时间。" };
+          }
+          const target = decision.action === "copy" && decision.targetTitle ? { ...decision, targetKind: "explicit" as const } : decision;
+          if (target.action !== "undo" && !reminder.targetMatches(workspace, initialScope, text, target, sentAt, target.action === "cancel")) {
+            done("reminder_target");
+            if (target.action === "copy" && target.targetKind === "explicit" && frozenReminder.title && target.targetTitle !== frozenReminder.title &&
+                text.includes(target.targetSource) && target.targetTitle && target.targetSource.includes(target.targetTitle)) {
+              const originalEvidence = { ...target, targetKind: "reference" as const, targetTitle: undefined };
+              const prepare = () => reminder.prepareCopy(workspace, initialScope, text, target.date, target.source, sentAt, true);
+              if (reminder.targetMatches(workspace, initialScope, text, originalEvidence, sentAt) && prepare().ok) {
+                const valid = () => active() && !hidden() && deps.gateway === gateway && frozenReminder.valid();
+                clarifyCopy = title => {
+                  if (!valid() || !frozenReminder.matchesTitle(title)) return null;
+                  const prepared = prepare();
+                  if (!prepared.ok) return null;
+                  const id = deps.entryId();
+                  const state: Simulation = { kind: "reminder", status: "pending", reminderAction: "copy", result: prepared.detail };
+                  cards.set(id, { scope: initialScope, requestId, state, applyReminder: async () => {
+                    const current = valid() ? prepare() : null;
+                    return current?.ok ? current.apply() : { ok: false, text: "提醒已变化，请重新发起操作。" };
+                  } });
+                  return { id, title: "复制提醒", amountMinor: null, workspaceType: "personal", simulation: state };
+                };
+                return { text: "请回复要复制的原提醒完整名称，以核对事项。" };
+              }
+            }
             return { text: "没有匹配到单一提醒。请核对事项、日期和时间。" };
           }
           if (decision.action === "undo") {
@@ -186,7 +220,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           done("reminder_proposal");
           const apply = prepared.apply;
           const id = deps.entryId();
-          const needsSelection = decision.targetKind === "reference";
+          const needsSelection = target.targetKind === "reference";
           const valid = () => active() && !hidden() && deps.gateway === gateway && frozenReminder.valid();
           const state: Simulation = { status: "pending", kind: "reminder", result: `${title}：${prepared.detail}`,
             reminderAction: decision.action, reminderCandidate: needsSelection ? frozenReminder.description : undefined };
