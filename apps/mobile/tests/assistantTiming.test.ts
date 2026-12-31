@@ -123,7 +123,8 @@ it("keeps the timeout and last stage visible when the diagnostic-enabled adapter
   const events: { event: string; fields: unknown }[] = [];
   const logger = { info(event: string, _id: string, _module: string, fields?: unknown) { events.push({ event, fields }); },
     warn() {}, error() {} };
-  const endpoint = { model: "synthetic-model", baseUrl: "https://provider.invalid/v1", apiKey: "synthetic-credential" };
+  const key = "fixture-key";
+  const endpoint = { model: "synthetic-model", baseUrl: "https://provider.invalid/v1", apiKey: key };
   let calls = 0;
   const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: "json" }, vision: endpoint,
     timeoutMs: 20, assistantProvider: { diagnostics: true }, fetchFn: async (_url, init) => {
