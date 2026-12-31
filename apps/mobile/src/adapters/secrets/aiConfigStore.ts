@@ -28,6 +28,8 @@ function readEndpoint(value: unknown): ModelEndpoint | null {
   }
   const mode = value.assistantToolMode;
   return { baseUrl: value.baseUrl, model: value.model, apiKey: value.apiKey,
+    ...(value.assistantToolReasoning === "low" || value.assistantToolReasoning === "default"
+      ? { assistantToolReasoning: value.assistantToolReasoning } : {}),
     ...(mode === "native" || mode === "json" || mode === "json-stream" || mode === "off" ? { assistantToolMode: mode } : {}) };
 }
 

@@ -1,4 +1,5 @@
-import { localDay, normalizeAssistantJson, readAssistantDecision, type AiGatewayPort, type AppLogger, type AssistantToolFrame } from "@flowbook/core";
+import { localDay, normalizeAssistantJson, readAssistantDecision, supportsArkKimiLowReasoning,
+  type AiGatewayPort, type AppLogger, type AssistantToolFrame, type ModelEndpoint } from "@flowbook/core";
 import { readAssistantJsonSse } from "./assistantJsonSse";
 import { createAssistantTiming, readAssistantResponseBody, writeAssistantTiming, type AssistantTimingStage } from "./assistantTiming";
 
@@ -9,7 +10,6 @@ export interface AssistantProviderOptions {
   readonly reasoning?: AssistantReasoning;
   readonly jsonObject?: boolean;
   readonly diagnostics?: boolean;
-  readonly stream?: boolean;
   readonly onStreamPhase?: (stage: AssistantTimingStage) => void;
   readonly onStreamResult?: (result: ProviderResponse | null, outcome: RequestOutcome) => void;
 }
@@ -142,22 +142,25 @@ function nativeAction(value: unknown): { readonly name: string; readonly args: s
   return name ? { name, args: fn.arguments } : null;
 }
 
-export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
+export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
   post: (body: unknown, signal: AbortSignal, beforeFetch?: () => void) => Promise<Response>, allowed: (requestId: string) => boolean,
   timeoutMs: number, options?: AssistantProviderOptions, logger?: AppLogger) {
+  const mode: AssistantGatewayMode = endpoint.assistantToolMode === "native" ? "native" : "json";
+  const streaming = endpoint.assistantToolMode === "json-stream";
+  const reasoning = options?.reasoning ??
+    (endpoint.assistantToolReasoning === "low" && supportsArkKimiLowReasoning(endpoint) ? "low" : undefined);
   return async function* proposeAssistantTool(request: ToolRequest): AsyncGenerator<AssistantToolFrame> {
     const timing = options?.diagnostics && logger ? createAssistantTiming() : undefined;
     if (!allowed(request.requestId)) return;
-    const streaming = mode === "json" && options?.stream === true;
     const mark = (stage: AssistantTimingStage) => {
       timing?.mark(stage);
-      if (streaming) options.onStreamPhase?.(stage);
+      if (streaming) options?.onStreamPhase?.(stage);
     };
     const availableTools = toolScope(request.recentReminderState);
     const body = {
-      model, stream: streaming, max_tokens: 2048,
-      ...(options?.reasoning === "low" ? { reasoning_effort: "low" } :
-        options?.reasoning === "off" ? { thinking: { type: "disabled" } } : {}),
+      model: endpoint.model, stream: streaming, max_tokens: 2048,
+      ...(reasoning === "low" ? { reasoning_effort: "low" } :
+        reasoning === "off" ? { thinking: { type: "disabled" } } : {}),
       messages: [{ role: "system", content: mode === "native" ? nativeInstruction(request.recentReminderState) : jsonInstruction(request.recentReminderState) }, { role: "user", content: JSON.stringify({
         utterance: request.text, accountReferences: request.accountReferences,
         recentAccountReference: request.recentAccountReference, recentReminderReference: request.recentReminderReference,
@@ -205,7 +208,7 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
       parsed = null;
     } finally {
       clearTimeout(timer);
-      if (streaming) options.onStreamResult?.(parsed, outcome);
+      if (streaming) options?.onStreamResult?.(parsed, outcome);
       if (timing && logger) writeAssistantTiming(logger, request.requestId, timing.snapshot(), outcome);
     }
     if (failure) {

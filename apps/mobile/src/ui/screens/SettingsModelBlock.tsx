@@ -1,3 +1,4 @@
+import { supportsArkKimiLowReasoning } from "@flowbook/core";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { MessageSquare, ScanLine, Sparkles } from "lucide-react-native";
@@ -30,6 +31,7 @@ export function SettingsModelBlock(props: SettingsModelBlockProps) {
   const [chatModel, setChatModel] = useState("");
   const [chatKey, setChatKey] = useState("");
   const [assistantToolMode, setAssistantToolMode] = useState<"off" | "native" | "json" | "json-stream">("off");
+  const [assistantToolReasoning, setAssistantToolReasoning] = useState<"default" | "low">("default");
   const [visionUrl, setVisionUrl] = useState("");
   const [visionModel, setVisionModel] = useState("");
   const [visionKey, setVisionKey] = useState("");
@@ -54,6 +56,7 @@ export function SettingsModelBlock(props: SettingsModelBlockProps) {
         setChatUrl(ai.chatBaseUrl);
         setChatModel(ai.chatModel);
         setAssistantToolMode(ai.assistantToolMode ?? "off");
+        setAssistantToolReasoning(ai.assistantToolReasoning ?? "default");
         setVisionUrl(ai.visionBaseUrl);
         setVisionModel(ai.visionModel);
         setChatOn(ai.chatConfigured);
@@ -71,7 +74,9 @@ export function SettingsModelBlock(props: SettingsModelBlockProps) {
       live = false;
     };
   }, [props.controller]);
-  const draft = { chatBaseUrl: chatUrl, chatModel, chatApiKey: chatKey, assistantToolMode, visionBaseUrl: visionUrl, visionModel, visionApiKey: visionKey };
+  const arkKimiStream = supportsArkKimiLowReasoning({ baseUrl: chatUrl.trim(), model: chatModel.trim(), assistantToolMode });
+  const draft = { chatBaseUrl: chatUrl, chatModel, chatApiKey: chatKey, assistantToolMode, assistantToolReasoning,
+    visionBaseUrl: visionUrl, visionModel, visionApiKey: visionKey };
   const probe = (role: "chat" | "vision") => {
     const setBusy = role === "chat" ? setChatBusy : setVisionBusy;
     const setLine = role === "chat" ? setChatProbe : setVisionProbe;
@@ -117,6 +122,11 @@ export function SettingsModelBlock(props: SettingsModelBlockProps) {
             <Text style={{ color: theme.ink }}>个人助手工具通道</Text>
             <SegmentedControl options={TOOL_MODES} value={assistantToolMode} onChange={setAssistantToolMode} itemMinHeight={MIN_TOUCH_TARGET} />
             {assistantToolMode !== "off" && <Text style={{ color: theme.inkMuted }}>保存后，个人对话会将脱敏文本发给所配置的模型。服务商支持时可选原生工具。流式 JSON 需要服务商支持流式返回。</Text>}
+            {arkKimiStream && <>
+              <Text style={{ color: theme.ink }}>Kimi 流式工具推理</Text>
+              <SegmentedControl options={[{ id: "default", label: "服务默认" }, { id: "low", label: "低（保留思考）" }]}
+                value={assistantToolReasoning} onChange={setAssistantToolReasoning} itemMinHeight={MIN_TOUCH_TARGET} />
+            </>}
             <FlowTextField label="密钥" value={chatKey} onChangeText={setChatKey} secure={!showChatKey} placeholder={chatOn ? "已保存，留空则沿用" : "密钥"} />
             <Pressable accessibilityRole="button" onPress={() => setShowChatKey((value) => !value)} style={styles.hit}><Text style={{ color: theme.primary }}>{showChatKey ? "隐藏" : "显示"}</Text></Pressable>
             <View style={styles.actions}>

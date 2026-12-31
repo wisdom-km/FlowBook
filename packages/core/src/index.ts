@@ -14,6 +14,7 @@ export { REASON, domainError, err, ok } from "./domain/result";
 export type { DomainError, ReasonCode, Result } from "./domain/result";
 export { APP_VERSION, DB_SCHEMA_VERSION } from "./version";
 export { createAssistantToolExecution } from "./application/assistant/toolExecution";
+export { supportsArkKimiLowReasoning } from "./application/assistant/arkKimiReasoning";
 export { normalizeAssistantJson } from "./application/assistant/compactAssistantJson";
 export { readAssistantDecision, readAssistantToolReply, type AssistantDecision, type AssistantToolCall, type ReminderProposalTarget } from "./application/assistant/toolDirectory";
 export { createAiRateLimiter } from "./application/assistant/aiRateLimiter";

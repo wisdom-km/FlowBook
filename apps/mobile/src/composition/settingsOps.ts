@@ -1,3 +1,4 @@
+import { supportsArkKimiLowReasoning } from "@flowbook/core";
 import type { AppLogger, DomainError, ModelProbeSuccess, Result } from "@flowbook/core";
 import { exportFlowbook } from "../adapters/backup/flowbookExport";
 import { importFlowclaim } from "../adapters/backup/flowclaimArchive";
@@ -63,6 +64,7 @@ export async function readDualModel(host: UtilityHost): Promise<AiPublicView | S
     chatBaseUrl: config.chat.baseUrl,
     chatModel: config.chat.model,
     assistantToolMode: config.chat.assistantToolMode ?? "off",
+    assistantToolReasoning: config.chat.assistantToolReasoning ?? "default",
     visionBaseUrl: config.vision.baseUrl,
     visionModel: config.vision.model,
   };
@@ -84,9 +86,13 @@ export async function saveDualModel(host: UtilityHost, input: AiSaveInput): Prom
     return fail(requestId, loaded.error.message);
   }
   const prior = loaded.value;
+  const chat = { baseUrl: input.chatBaseUrl.trim(), model: input.chatModel.trim(), apiKey: keptKey(input.chatApiKey, prior?.chat.apiKey),
+    assistantToolMode: input.assistantToolMode ?? prior?.chat.assistantToolMode };
   const config = {
-    chat: { baseUrl: input.chatBaseUrl.trim(), model: input.chatModel.trim(), apiKey: keptKey(input.chatApiKey, prior?.chat.apiKey),
-      assistantToolMode: input.assistantToolMode ?? prior?.chat.assistantToolMode },
+    chat: {
+      ...chat,
+      ...(supportsArkKimiLowReasoning(chat) ? { assistantToolReasoning: input.assistantToolReasoning ?? prior?.chat.assistantToolReasoning } : {}),
+    },
     vision: { baseUrl: input.visionBaseUrl.trim(), model: input.visionModel.trim(), apiKey: keptKey(input.visionApiKey, prior?.vision.apiKey) },
   };
   if (config.chat.baseUrl.length === 0 || config.chat.model.length === 0 || config.vision.baseUrl.length === 0 || config.vision.model.length === 0) {

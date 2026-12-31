@@ -11,6 +11,11 @@ const currencyWords = "人民币|新加坡元|港币|港元|美元|美金|欧元
 const decimal = "\\d+(?:\\.\\d{1,2})?";
 function code(name: string | undefined) { return name ? currencyNames[name.toUpperCase()] : undefined; }
 
+const currencyNotation = new RegExp(`(?:${currencyWords}|\\p{Sc})`, "iu");
+export function hasCurrencyNotation(text: string): boolean {
+  return currencyNotation.test(text.normalize("NFKC"));
+}
+
 export function describesUnsettledPayment(text: string): boolean {
   return /提醒|打算|计划|如果|假设|能否|要不要|多少钱|没付|未付|没扣款|未扣款|尚未扣款|不记|别记|不要记|将要|将用|将扣款|将支付|下次|明天/.test(text);
 }

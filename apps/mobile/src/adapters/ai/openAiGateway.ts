@@ -199,9 +199,9 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
   const mode = options.chat.assistantToolMode;
   return {
     ...(mode === "native" || mode === "json" || mode === "json-stream" ? {
-      proposeAssistantTool: bindOpenAiToolGateway(mode === "json-stream" ? "json" : mode, options.chat.model, (body, signal, beforeFetch) => post(options.chat, body, signal, beforeFetch, mode === "json-stream" ? options.assistantStreamFetch : undefined),
+      proposeAssistantTool: bindOpenAiToolGateway(options.chat, (body, signal, beforeFetch) => post(options.chat, body, signal, beforeFetch, mode === "json-stream" ? options.assistantStreamFetch : undefined),
         requestId => refuseIfRateLimited(gate, options.logger, "chat", requestId) === null,
-        Math.min(timeoutMs, 10_000), { ...options.assistantProvider, stream: mode === "json-stream" }, options.logger),
+        Math.min(timeoutMs, 10_000), options.assistantProvider, options.logger),
     } : {}),
     async testModelConnection(request: ModelProbeRequest) {
       return probeModelConnection({ request, logger: options.logger, fetchFn, now });

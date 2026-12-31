@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { normalizeAssistantJson, readAssistantDecision } from "@flowbook/core";
+import { normalizeAssistantJson, readAssistantDecision, supportsArkKimiLowReasoning } from "@flowbook/core";
 import { createOpenAiGateway, type GatewayFetch } from "../src/adapters/ai/openAiGateway";
 import { createAssistantTiming, readAssistantResponseBody, type AssistantTiming } from "../src/adapters/ai/assistantTiming";
 import { safeReturnedAssistantModel } from "./assistantEvaluationTiming";
@@ -43,6 +43,7 @@ interface EvaluationTurn {
       readonly schedules?: number;
       readonly revision?: number;
       readonly targetDate?: string;
+      readonly titleIncludes?: readonly string[];
     };
   };
 }
@@ -70,6 +71,9 @@ function validTurn(value: unknown): value is EvaluationTurn {
     (reminder === undefined || (!!reminder && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(reminder.month) &&
       Number.isSafeInteger(reminder.count) && reminder.count >= 0 &&
       (reminder.date === undefined || /^\d{4}-\d{2}-\d{2}$/.test(reminder.date)) &&
+      (reminder.titleIncludes === undefined || (Array.isArray(reminder.titleIncludes) &&
+        reminder.titleIncludes.length > 0 && reminder.titleIncludes.length <= 8 &&
+        reminder.titleIncludes.every(part => typeof part === "string" && part.trim().length > 0 && part.length <= 40))) &&
       (reminder.targetDate === undefined || /^\d{4}-\d{2}-\d{2}$/.test(reminder.targetDate)) &&
       (reminder.time === undefined || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(reminder.time)) &&
       (reminder.sameIdAsPrevious === undefined || typeof reminder.sameIdAsPrevious === "boolean") &&
@@ -80,6 +84,7 @@ interface RequestMetrics {
   durationMs: number;
   timing?: AssistantTiming;
   returnedModel?: string;
+  sentReasoningEffort?: "low";
   status: number | null;
   inputTokens?: number;
   outputTokens?: number;
@@ -166,6 +171,8 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
   if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash) throw new Error("invalid configured endpoint");
   const endpoint = base.href.replace(/\/+$/, "") + "/chat/completions";
   const cases = safeCases(casesPath);
+  const assistantToolMode = streaming ? "json-stream" : mode;
+  const configuredKimiLow = reasoning === "low" && supportsArkKimiLowReasoning({ baseUrl, model, assistantToolMode });
   if (cases.reduce((count, row) => count + row.turns.length, 0) > limit) throw new Error("case count exceeds requested budget");
 
   const requests: RequestMetrics[] = [];
@@ -193,8 +200,12 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
   }
   const fetchFn: GatewayFetch = async (url, init) => {
     if (url !== endpoint || requests.length >= limit) throw new Error("request refused by evaluation guard");
+    const wire = JSON.parse(init.body);
+    if (configuredKimiLow && (wire.stream !== true || wire.reasoning_effort !== "low" || wire.thinking !== undefined)) {
+      throw new Error("Expected the Ark Kimi streamed low-reasoning request");
+    }
     const timing = createAssistantTiming(undefined, turnStartedAt);
-    const metric: RequestMetrics = { status: null, durationMs: 0 };
+    const metric: RequestMetrics = { status: null, durationMs: 0, ...(wire.reasoning_effort === "low" ? { sentReasoningEffort: "low" } : {}) };
     requests.push(metric);
     const signal = AbortSignal.any([init.signal, AbortSignal.timeout(10_000)]);
     const requestInit = { ...init, signal, redirect: "error" as const };
@@ -214,7 +225,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         return new Response(null, { status: response.status });
       }
       if (streaming) {
-        const sent = JSON.parse(JSON.parse(init.body).messages[1].content);
+        const sent = JSON.parse(wire.messages[1].content);
         observePhase = timing.mark;
         observeStream = (data, outcome) => {
           if (data) recordDecision(metric, data, sent);
@@ -231,7 +242,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
       if (body === null) return new Response(null, { status: 502 });
       const data = JSON.parse(body);
       timing.mark("parsed");
-      recordDecision(metric, data, JSON.parse(JSON.parse(init.body).messages[1].content));
+      recordDecision(metric, data, JSON.parse(wire.messages[1].content));
       return new Response(body, { status: response.status });
     } catch {
       metric.failure = signal.aborted ? "timeout" : "transport";
@@ -242,8 +253,8 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
   };
   const logger = { info() {}, warn() {}, error() {} };
   const config = { baseUrl: base.href, model, apiKey: key };
-  const gateway = createOpenAiGateway({ logger, chat: { ...config, assistantToolMode: streaming ? "json-stream" : mode }, vision: config, fetchFn,
-    timeoutMs: 10_000, assistantProvider: { reasoning, jsonObject: jsonObject === "YES",
+  const gateway = createOpenAiGateway({ logger, chat: { ...config, assistantToolMode, ...(configuredKimiLow ? { assistantToolReasoning: "low" } : {}) }, vision: config, fetchFn,
+    timeoutMs: 10_000, assistantProvider: { reasoning: configuredKimiLow ? undefined : reasoning, jsonObject: jsonObject === "YES",
       onStreamPhase: stage => observePhase?.(stage), onStreamResult: (data, outcome) => observeStream?.(data, outcome) } });
   try {
     for (const row of cases) {
@@ -315,12 +326,14 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         const sameId = !!selected && selected.id === previousReminderId;
         if (selected) previousReminderId = selected.id;
         const scheduleCalls = schedules - schedulesBefore;
-        const reminderMatched = !expectedReminder || (reminders.length === expectedReminder.count &&
+        const reminderTitleMatched = expectedReminder?.titleIncludes === undefined ||
+          expectedReminder.titleIncludes.every(part => selected?.title.includes(part));
+        const reminderMatched = reminderTitleMatched && (!expectedReminder || (reminders.length === expectedReminder.count &&
           (expectedReminder.date === undefined || selected?.date === expectedReminder.date) &&
           (expectedReminder.time === undefined || selected?.time === expectedReminder.time) &&
           (expectedReminder.revision === undefined || selected?.revision === expectedReminder.revision) &&
           (expectedReminder.sameIdAsPrevious === undefined || sameId === expectedReminder.sameIdAsPrevious) &&
-          (expectedReminder.schedules === undefined || scheduleCalls === expectedReminder.schedules));
+          (expectedReminder.schedules === undefined || scheduleCalls === expectedReminder.schedules)));
         const matched = requestMatched && reminderMatched && actionMatched && manualFallbackMatched && kind === spec.expected.kind && (spec.expected.status === undefined || status === spec.expected.status) &&
           (spec.expected.reminderResult === undefined || rendered?.toolResult === spec.expected.reminderResult) &&
           (spec.expected.outcome === undefined || reason === spec.expected.outcome) &&
@@ -333,7 +346,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
           kind, status, requiresSelection, manualFinancialReminder, manualFallbackMatched, actualAction, actionMatched, buttonAction, modelDecision, validatedDecision: metric?.validatedDecision, amountLabel,
           simulatedAlarmFired: spec.simulateAlarmFired === true,
           ...(expectedReminder ? { reminder: { count: reminders.length, date: selected?.date, time: selected?.time,
-            sameId, revision: selected?.revision, scheduleCalls, scheduler: "synthetic" } } : {}),
+            titleMatched: reminderTitleMatched, sameId, revision: selected?.revision, scheduleCalls, scheduler: "synthetic" } } : {}),
           matched, localOutcome: typeof reason === "string" && /^[a-z_]{1,30}$/.test(reason) ? reason : undefined, journalEntries });
         expect(journalEntries).toBe(0);
         expect(requests.length - before).toBeLessThanOrEqual(1);

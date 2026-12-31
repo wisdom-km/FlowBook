@@ -7,6 +7,7 @@ import {
   countReminderTargets, deleteLocalReminder, findReminder, queryReminders, saveLocalReminder, snoozeLocalReminder, type LocalReminder,
 } from "../adapters/sqlite/localReminders";
 import type { AppControllerDeps } from "./appControllerTypes";
+import { hasCurrencyNotation } from "./assistantForeignPayment";
 import { bindReminderDrafts } from "./reminderDrafts";
 import { hasRescheduleTimeEvidence, matchesClaimedReminderTime, reminderDatesIn } from "./reminderTimeEvidence";
 
@@ -94,9 +95,11 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     if (!dateTime?.time || dateTime.title !== "核对时间" || dateTime.date !== date ||
         (time === undefined ? !dateTime.suggestedTime : dateTime.suggestedTime || dateTime.time !== time) ||
         !matchesClaimedReminderTime(temporalText, date, dateTime.time, new Date(sentAt), !!time)) return null;
-    const fields = { date, time: dateTime.time, title };
+    const originalBody = text.replace(source, "").trim();
+    const keepOriginal = /[\p{Nd}]/u.test(originalBody.normalize("NFKC")) || hasCurrencyNotation(originalBody);
+    const fields = { date, time: dateTime.time, title: keepOriginal ? originalBody : title };
     if ((reminderTime(fields) ?? 0) <= new Date(deps.now()).valueOf()) return null;
-    return { detail: `${date} ${fields.time} · ${title}${dateTime.suggestedTime ? "（建议时间）" : ""}`,
+    return { detail: `${date} ${fields.time} · ${fields.title}${dateTime.suggestedTime ? "（建议时间）" : ""}`,
       apply: () => persistAssistantReminder(workspace, fields, scope) };
   }
 
