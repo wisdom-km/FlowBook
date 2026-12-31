@@ -91,7 +91,7 @@ it.each(["headers", "body"] as const)("stops a slow %s with a specific message a
   await controller.sendMessage("提醒我明天9点核对款项");
   const before = controller.localReminders("2026-12");
   await expect(controller.sendMessage("那条稍后再叫我")).resolves.toMatchObject({
-    text: "助手请求超时，这次没有执行操作。请重试，或在日历中查看和编辑提醒。", cards: [],
+    text: "助手请求超时，这次没有执行操作。", cards: [{ reminderDraft: true }],
   });
   expect(requests).toBe(1);
   expect(controller.localReminders("2026-12")).toEqual(before);

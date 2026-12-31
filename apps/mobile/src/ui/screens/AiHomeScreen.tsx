@@ -20,7 +20,7 @@ interface AiHomeScreenProps {
   readonly controller: AppController;
   readonly onOpenSwitch: () => void;
   readonly onOpenManual: () => void;
-  readonly onOpenCard: (cardId: string) => void;
+  readonly onOpenCard: (cardId: string, reminderOnly?: true) => void;
   readonly onOpenMenu: () => void;
   readonly onOpenBatch: () => void;
   readonly onOpenImport: () => void;

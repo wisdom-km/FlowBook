@@ -24,6 +24,7 @@ export interface StoredCard {
     reminderCandidate?: string; reminderAction?: ChatCardModel["reminderAction"];
   };
   readonly suggestedTime?: true;
+  readonly reminderDraft?: true;
   readonly needsFutureTime?: true;
   readonly currency?: Workspace["baseCurrency"];
   readonly direction?: "income" | "expense";
@@ -89,6 +90,7 @@ export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspa
     cards: turn.cards.map((card) => ({
       id: card.id,
       title: card.title,
+      ...(card.reminderDraft ? { reminderDraft: true as const } : {}),
       ...(card.simulation ? { simulation: card.simulation.status, toolKind: card.simulation.kind,
         reminderAction: card.simulation.reminderAction,
         reminderCandidate: hidden ? undefined : card.simulation.reminderCandidate,

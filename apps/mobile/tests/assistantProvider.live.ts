@@ -270,7 +270,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         const sendMessageMs = Math.round(performance.now() - turnStartedAt);
         turnStartedAt = undefined;
         const card = "cards" in reply && reply.cards.length === 1 ? reply.cards[0] : undefined;
-        const kind = card?.toolKind ?? (card?.simulation ? "simulation" : card ? "legacy" : "none");
+        const kind = card?.toolKind ?? (card?.simulation ? "simulation" : card && !card.reminderDraft ? "legacy" : "none");
         const requiresSelection = !!card?.reminderCandidate;
         const requestCount = requests.length - before;
         const metric = requestCount === 1 ? requests[before] : undefined;
@@ -278,7 +278,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         const actualAction = metric?.validatedDecision?.replace(/_selection$/, "");
         const actionMatched = spec.expected.action === undefined ||
           (actualAction === spec.expected.action && (!card || evaluationActionMatchesCard(spec.expected.action, actualAction, card)));
-        const pressable = card && actionMatched && (!spec.expected.action || card.simulation === "pending");
+        const pressable = card && !card.reminderDraft && actionMatched && (!spec.expected.action || card.simulation === "pending");
         let buttonAction: "select" | "confirm" | "cancel" | undefined;
         if (pressable && requiresSelection && spec.selectReminder) {
           await env.controller.resolveAssistantReminder(card.id, "select");
@@ -325,7 +325,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
           (spec.expected.amountMinor === undefined || amountLabel === formatDisplayMoney(spec.expected.amountMinor, "CNY", false)) &&
           (spec.decision === undefined || buttonAction === spec.decision) && (!spec.selectReminder || (requiresSelection && buttonAction !== undefined));
         outcomes.push({ id: row.id, turn: turn + 1, requestCount, requestOutcome, sendMessageMs, postResponseLocalMs,
-          kind, status, requiresSelection, actualAction, actionMatched, buttonAction, modelDecision, validatedDecision: metric?.validatedDecision, amountLabel,
+          kind, status, requiresSelection, manualFinancialReminder: !!card?.reminderDraft, actualAction, actionMatched, buttonAction, modelDecision, validatedDecision: metric?.validatedDecision, amountLabel,
           simulatedAlarmFired: spec.simulateAlarmFired === true,
           ...(expectedReminder ? { reminder: { count: reminders.length, date: selected?.date, time: selected?.time,
             sameId, revision: selected?.revision, scheduleCalls, scheduler: "synthetic" } } : {}),

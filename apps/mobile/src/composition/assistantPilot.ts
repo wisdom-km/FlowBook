@@ -23,7 +23,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   let clarifyCopy: ((title: string) => StoredCard | null) | undefined;
 
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
-    reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "freezeReference" | "targetMatches" | "prepareCreate" | "prepareReschedule" | "prepareCopy" | "prepareSnooze" | "cancellationTarget" | "cancelRecent" | "prepareUndo">,
+    reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "makeFinancialDraft" | "freezeReference" | "targetMatches" | "prepareCreate" | "prepareReschedule" | "prepareCopy" | "prepareSnooze" | "cancellationTarget" | "cancelRecent" | "prepareUndo">,
     diagnostic?: AssistantTurnDiagnostic,
   ): Promise<{ readonly text: string; readonly card?: StoredCard } | null> {
     const pendingCopy = clarifyCopy;
@@ -43,6 +43,9 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       });
     }
     const active = () => scope() === initialScope && deps.actor.authorizedWorkspaceIds.includes(workspace.id);
+    const manualReminder = (message: string) => ({
+      text: message, card: reminder.makeFinancialDraft(workspace, text, sentAt, () => active() && !hidden()),
+    });
     if (!active()) {
       done("scope");
       return { text: "账本或会话已切换，请重新发起操作。" };
@@ -101,8 +104,8 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       }
       if (decision?.kind === "transport-failure") {
         done(decision.reason === "timeout" ? "timeout" : "transport");
-        return { text: decision.reason === "timeout" ? "助手请求超时，这次没有执行操作。请重试，或在日历中查看和编辑提醒。" :
-          "这次未能连接助手服务，没有执行操作。请检查连接后再试。" };
+        return decision.reason === "timeout" ? manualReminder("助手请求超时，这次没有执行操作。") :
+          { text: "这次未能连接助手服务，没有执行操作。请检查连接后再试。" };
       }
       if (decision?.kind === "reminder-create") {
         if (decision.claim !== request.utterance || decision.commitment !== "explicit") {
@@ -283,6 +286,9 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       }
       if (decision && decision.kind !== "tool") {
         done(decision.kind);
+        if (decision.kind === "clarify" && (!decision.reason || decision.reason === "intent")) {
+          return manualReminder("请补充要办理的事项。也可以手动设置财务提醒。");
+        }
         return { text: decision.kind !== "clarify" ? "这次没有执行操作。" :
           decision.reason === "amount" ? "请明确一笔金额和币种，例如 12.50 元。" :
           decision.reason === "account" ? "请明确要查看的账户。" : "请补充要办理的事项、账户或金额。" };

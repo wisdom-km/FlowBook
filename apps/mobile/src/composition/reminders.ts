@@ -7,6 +7,7 @@ import {
   countReminderTargets, deleteLocalReminder, findReminder, queryReminders, saveLocalReminder, snoozeLocalReminder, type LocalReminder,
 } from "../adapters/sqlite/localReminders";
 import type { AppControllerDeps } from "./appControllerTypes";
+import { bindReminderDrafts } from "./reminderDrafts";
 import { hasRescheduleTimeEvidence, matchesClaimedReminderTime, reminderDatesIn } from "./reminderTimeEvidence";
 
 export type AlarmStatus = "exact" | "approximate" | "blocked" | "unavailable";
@@ -19,6 +20,7 @@ export interface ReminderEdit extends ReminderFields {
   readonly workspaceId: string;
   readonly category?: LocalReminderCategory;
   readonly suggestedTime?: true;
+  readonly financial?: true;
   readonly needsFutureTime?: true;
   readonly draftId?: string;
   readonly id?: string;
@@ -31,7 +33,6 @@ export interface ReminderTarget {
 }
 
 export function bindReminders(deps: AppControllerDeps, current: () => Workspace | null, db: () => SqlExecutor | null) {
-  const drafts = new Map<string, ReminderEdit>();
   let recent: { scope: string; id: string } | undefined;
   let cancelled: { scope: string; reminder: LocalReminder } | undefined;
   let mutationRevision = 0;
@@ -41,17 +42,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     return { ok: false as const, message, requestId };
   }
 
-  function makeDraft(workspace: Workspace, text: string) {
-    if (!isReminderRequest(text)) return undefined;
-    const fields = parseReminderRequest(text, new Date(deps.now()), workspace.type === "personal");
-    if (!fields) {
-      if (workspace.type === "personal") failure("reminder_draft_invalid", "请核对提醒日期、时间和事项。");
-      return null;
-    }
-    const id = deps.entryId();
-    drafts.set(id, { ...fields, workspaceId: workspace.id, draftId: id });
-    return { id, title: fields.title, amountMinor: null, workspaceType: workspace.type, suggestedTime: fields.suggestedTime, needsFutureTime: fields.needsFutureTime };
-  }
+  const { makeDraft, makeFinancialDraft, reminderDraft, removeDraft } = bindReminderDrafts(deps, current, failure);
 
   async function handleMessage(workspace: Workspace, text: string, semanticAvailable = false, scope?: string) {
     if (workspace.type !== "personal") return { card: makeDraft(workspace, text) };
@@ -305,21 +296,18 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     }
   }
 
-  function reminderDraft(id: string): ReminderEdit | null {
-    const draft = drafts.get(id);
-    return draft?.workspaceId === current()?.id ? draft ?? null : null;
-  }
-
   function authorize(workspaceId: string) {
     return current()?.id === workspaceId && deps.actor.authorizedWorkspaceIds.includes(workspaceId);
   }
 
   async function saveReminder(input: ReminderEdit) {
-    if (!authorize(input.workspaceId) || (input.draftId && !reminderDraft(input.draftId))) {
+    const openedDraft = input.draftId ? reminderDraft(input.draftId) : null;
+    if (!authorize(input.workspaceId) || (input.draftId && !openedDraft)) {
       return failure("workspace_or_expired", "提醒草稿已失效，或属于另一个账本。");
     }
     if (input.category !== undefined && (!isLocalReminderCategory(input.category) ||
-      (input.category !== "reminder" && current()?.type !== "personal"))) {
+      (input.category !== "reminder" && current()?.type !== "personal") ||
+      (openedDraft?.financial && input.category !== "reminder" && input.category !== "subscription"))) {
       return failure("reminder_category", "请选择此账本可用的提醒类型。");
     }
     const storage = db();
@@ -337,7 +325,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     } catch {
       return failure("storage_write_failed", "提醒没有保存，请重试。");
     }
-    if (input.draftId) drafts.delete(input.draftId);
+    if (input.draftId) removeDraft(input.draftId);
     deps.logger.info("reminder_saved", deps.requestId(), "mobile.reminder", { reason_code: input.id ? "edited" : "created" });
     return { ok: true as const, status: await syncReminders(id), id };
   }
@@ -394,7 +382,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
   }
 
   return {
-    makeDraft, handleMessage, assistantList, freezeReference, targetMatches, prepareCreate, prepareReschedule, prepareCopy, prepareSnooze, cancellationTarget, cancelRecent, prepareUndo,
+    makeFinancialDraft, handleMessage, assistantList, freezeReference, targetMatches, prepareCreate, prepareReschedule, prepareCopy, prepareSnooze, cancellationTarget, cancelRecent, prepareUndo,
     api: { reminderDraft, blankReminder, localReminders, saveReminder, cancelReminder, openReminder, syncReminders, exactReminderSettings, allowReminderNotifications },
   };
 }

@@ -115,6 +115,7 @@ export interface ChatCardModel {
   readonly simulation?: "pending" | "confirmed" | "cancelled" | "expired";
   readonly toolKind?: "account" | "reminder";
   readonly toolResult?: string;
+  readonly reminderDraft?: true;
   readonly reminderCandidate?: string;
   readonly reminderAction?: "cancel" | "copy" | "reschedule" | "create" | "snooze" | "undo";
 }

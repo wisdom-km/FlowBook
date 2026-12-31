@@ -18,7 +18,7 @@ interface AiBubbleProps {
   readonly defaultThinkingOpen?: boolean;
   readonly cards: readonly ChatCardModel[];
   readonly hiddenCount: number;
-  readonly onPressCard: (id: string) => void;
+  readonly onPressCard: (id: string, reminderOnly?: true) => void;
   readonly onSimulation?: (id: string, decision: "select" | "confirm" | "cancel", kind: ChatCardModel["toolKind"]) => void;
   readonly onLayoutExpand?: () => void;
 }
@@ -178,7 +178,7 @@ export function AiBubble(props: AiBubbleProps) {
               </Text>
             )}
           </View>
-        ) : <Pressable key={card.id} accessibilityRole="button" onPress={() => props.onPressCard(card.id)} style={[styles.card, { borderColor: theme.border }]}>
+        ) : <Pressable key={card.id} accessibilityRole="button" onPress={() => props.onPressCard(card.id, card.reminderDraft)} style={[styles.card, { borderColor: theme.border }]}>
           <Text style={[styles.cardTitle, { color: theme.ink }]}>{card.title}</Text>
           <Text style={[styles.cardAmount, { color: theme.inkMuted }]}>{card.amountLabel}</Text>
         </Pressable>

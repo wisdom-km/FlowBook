@@ -199,10 +199,10 @@ export function FlowShell(props: FlowShellProps) {
             controller={props.controller}
             onOpenSwitch={() => setSwitchOpen(true)}
             onOpenManual={() => push({ kind: "manual" })}
-            onOpenCard={(id) => {
+            onOpenCard={(id, reminderOnly) => {
               const requested = props.controller.reminderDraft(id);
               if (requested) setReminder(requested);
-              else setCardId(id);
+              else if (!reminderOnly) setCardId(id);
             }}
             onOpenMenu={() => setDrawerOpen(true)}
             onOpenBatch={() => open("batch")}
