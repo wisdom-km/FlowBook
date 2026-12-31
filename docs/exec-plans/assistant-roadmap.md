@@ -118,3 +118,7 @@ JSON 兼容通道使用扁平 action 与逐字引文，区分整日查看和具�
 独立真实评测 JSON 新增 `requests[].timing`。`preparationMs` 从调用 sendMessage 到发出 fetch，`responseHeadersMs` 从 fetch 到响应头可见，`firstBodyChunkMs` 从 fetch 到客户端读到首个非空字节块，`bodyReadMs` 从响应头到读完并解码，`parseMs` 为外层 JSON 解析，`elapsedMs` 从 sendMessage 到评测 fetch 包装器退出。超时保留 `lastCompletedStage` 和已完成分段；不存在的分段省略。每轮 `sendMessageMs` 与 `postResponseLocalMs` 分别测总耗时和包装器退出后网关、控制器与持久化收尾，不包含评测的选卡按钮。首个正文块观测不代表服务端首个生成 Token。HTTP 返回的 `returnedModel` 只在标识字符和长度安全且不含认证密钥时记录。A/B 对两模型使用同一输入、plan/v3 配置、传输和请求上限，分别输出报告。
 
 产品诊断通过装配选项 `createAppGraph("main", { assistantTiming: true })` 显式开启，以同一请求号记录请求分段和工具回执耗时。默认关闭，与真实评测报告分别输出。平台只能读取缓冲正文时不推算首块耗时。产品提示、路由、非流式协议、10 秒上限及禁止重试的行为维持原样。
+
+阶段 2 提供可选「流式 JSON」。用 `FLOWBOOK_LIVE_MODE=json` 和 `FLOWBOOK_LIVE_STREAM=YES` 走同一生产网关及 SSE 解析器，Kimi 支持时保留服务默认思考配置，不设置 `FLOWBOOK_LIVE_REASONING`。原始推理、正文和参数均不写诊断。收到 `stop` 和完整 `[DONE]` 后才校验工具 JSON。10 秒总限制、权限、修订号、用户确认与单次请求门禁适用。评测新增 `firstContentMs` 和 `parametersCompleteMs`，分别从 fetch 起计首个可见非空内容和完整参数通过协议校验的时刻。
+
+产品后续范围收缩为个人记账、账单及订阅。优先保障财务提醒和到期查询，保留既有数据；暂停普通日程、会议及个人日历的扩展。阶段 3 的账户、账单及订阅只读能力须待阶段 2 复审。

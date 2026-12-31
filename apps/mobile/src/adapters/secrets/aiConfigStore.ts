@@ -28,7 +28,7 @@ function readEndpoint(value: unknown): ModelEndpoint | null {
   }
   const mode = value.assistantToolMode;
   return { baseUrl: value.baseUrl, model: value.model, apiKey: value.apiKey,
-    ...(mode === "native" || mode === "json" || mode === "off" ? { assistantToolMode: mode } : {}) };
+    ...(mode === "native" || mode === "json" || mode === "json-stream" || mode === "off" ? { assistantToolMode: mode } : {}) };
 }
 
 function readStored(raw: string): Result<ModelEndpoint, DomainError> {

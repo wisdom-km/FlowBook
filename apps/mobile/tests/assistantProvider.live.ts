@@ -5,6 +5,7 @@ import { normalizeAssistantJson, readAssistantDecision } from "@flowbook/core";
 import { createOpenAiGateway, type GatewayFetch } from "../src/adapters/ai/openAiGateway";
 import { createAssistantTiming, readAssistantResponseBody, type AssistantTiming } from "../src/adapters/ai/assistantTiming";
 import { safeReturnedAssistantModel } from "./assistantEvaluationTiming";
+import type { ProviderResponse } from "../src/adapters/ai/openAiToolGateway";
 import { boot, openEnv } from "./phase14ScanFixture";
 import { formatDisplayMoney } from "../src/ui/tokens/moneyFormat";
 import { evaluationActionMatchesCard, evaluationActions, type EvaluationAction } from "./assistantEvaluationAction";
@@ -149,11 +150,13 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
   if (process.env.FLOWBOOK_LIVE_RUN !== "YES" || process.env.CI) throw new Error("live evaluation disabled");
   const { FLOWBOOK_LIVE_BASE_URL: baseUrl, FLOWBOOK_LIVE_MODEL: model, FLOWBOOK_LIVE_KEY: key,
     FLOWBOOK_LIVE_CASES: casesPath, FLOWBOOK_LIVE_REPORT: reportPath, FLOWBOOK_LIVE_MAX_REQUESTS: max,
-    FLOWBOOK_LIVE_MODE: mode, FLOWBOOK_LIVE_REASONING: reasoning, FLOWBOOK_LIVE_JSON_OBJECT: jsonObject } = process.env;
+    FLOWBOOK_LIVE_MODE: mode, FLOWBOOK_LIVE_REASONING: reasoning, FLOWBOOK_LIVE_JSON_OBJECT: jsonObject, FLOWBOOK_LIVE_STREAM: streamOption } = process.env;
   const limit = Number(max);
+  const streaming = streamOption === "YES";
   if (!baseUrl || !model || !key || !safeReturnedAssistantModel(model, key) ||
       !casesPath || !reportPath || (mode !== "native" && mode !== "json") ||
       (reasoning !== undefined && (mode !== "json" || (reasoning !== "low" && reasoning !== "off"))) ||
+      (streamOption !== undefined && (!streaming || mode !== "json")) ||
       (jsonObject !== undefined && (mode !== "json" || jsonObject !== "YES")) ||
       !Number.isInteger(limit) || limit < 1 || limit > 120) throw new Error("invalid live evaluation configuration");
   let base: URL;
@@ -166,6 +169,26 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
   const requests: RequestMetrics[] = [];
   const outcomes: unknown[] = [];
   let turnStartedAt: number | undefined;
+  let observeStream: ((data: ProviderResponse | null, outcome: string) => void) | undefined;
+  let observePhase: ReturnType<typeof createAssistantTiming>["mark"] | undefined;
+  function recordDecision(metric: RequestMetrics, data: ProviderResponse, sent: Parameters<typeof normalizeAssistantJson>[1]) {
+    const usage = data.usage as { readonly prompt_tokens?: unknown; readonly completion_tokens?: unknown } | undefined;
+    metric.returnedModel = safeReturnedAssistantModel(data.model, key);
+    metric.inputTokens = tokenCount(usage?.prompt_tokens);
+    metric.outputTokens = tokenCount(usage?.completion_tokens);
+    metric.decision = decisionOf(data.choices?.[0]);
+    const validated = validatedDecisionOf(mode, data.choices?.[0], sent);
+    metric.validatedDecision = validated?.kind === "tool" ? validated.call.name :
+      validated?.kind === "reminder" ? `reminder.${validated.action}` : validated?.kind === "reminder-list" ? "reminder.list" :
+        validated?.kind === "reminder-create" ? "reminder.create" :
+          validated?.kind === "reminder-copy-selection" ? "reminder.copy_selection" :
+            validated?.kind === "reminder-edit-selection" ? `reminder.${validated.action}_selection` : validated?.kind ?? "invalid";
+    metric.proposedAmountMinor = validated?.kind === "tool" && validated.call.name === "ledger.simulate"
+      ? validated.call.arguments.amountMinor : undefined;
+    metric.proposedReminderTime = validated?.kind === "reminder" && validated.action === "reschedule" ? validated.time : undefined;
+    metric.proposedTargetDate = validated?.kind === "reminder" && validated.action !== "undo" ? validated.targetDate : undefined;
+    metric.hasTargetTimeSource = validated?.kind === "reminder" && validated.action !== "undo" ? !!validated.targetTimeSource : undefined;
+  }
   const fetchFn: GatewayFetch = async (url, init) => {
     if (url !== endpoint || requests.length >= limit) throw new Error("request refused by evaluation guard");
     const timing = createAssistantTiming(undefined, turnStartedAt);
@@ -174,6 +197,11 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
     const signal = AbortSignal.any([init.signal, AbortSignal.timeout(10_000)]);
     const requestInit = { ...init, signal, redirect: "error" as const };
     const started = performance.now();
+    const finish = () => {
+      metric.durationMs = Math.round(performance.now() - started);
+      metric.timing = timing.snapshot();
+    };
+    let handedOff = false;
     timing.mark("prepared");
     try {
       const response = await fetch(endpoint, requestInit);
@@ -183,39 +211,38 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         await response.body?.cancel();
         return new Response(null, { status: response.status });
       }
+      if (streaming) {
+        const sent = JSON.parse(JSON.parse(init.body).messages[1].content);
+        observePhase = timing.mark;
+        observeStream = (data, outcome) => {
+          if (data) recordDecision(metric, data, sent);
+          if (outcome === "timeout" || outcome === "transport") metric.failure = outcome;
+          if (outcome === "invalid_json") metric.validatedDecision = "invalid";
+          finish();
+          observePhase = undefined;
+          observeStream = undefined;
+        };
+        handedOff = true;
+        return response;
+      }
       const body = await readAssistantResponseBody(response, timing.mark, 256_000);
       if (body === null) return new Response(null, { status: 502 });
       const data = JSON.parse(body);
       timing.mark("parsed");
-      metric.returnedModel = safeReturnedAssistantModel(data.model, key);
-      metric.inputTokens = tokenCount(data.usage?.prompt_tokens);
-      metric.outputTokens = tokenCount(data.usage?.completion_tokens);
-      metric.decision = decisionOf(data.choices?.[0]);
-      const sent = JSON.parse(JSON.parse(init.body).messages[1].content);
-      const validated = validatedDecisionOf(mode, data.choices?.[0], sent);
-      metric.validatedDecision = validated?.kind === "tool" ? validated.call.name :
-        validated?.kind === "reminder" ? `reminder.${validated.action}` : validated?.kind === "reminder-list" ? "reminder.list" :
-          validated?.kind === "reminder-create" ? "reminder.create" :
-            validated?.kind === "reminder-copy-selection" ? "reminder.copy_selection" :
-              validated?.kind === "reminder-edit-selection" ? `reminder.${validated.action}_selection` : validated?.kind ?? "invalid";
-      metric.proposedAmountMinor = validated?.kind === "tool" && validated.call.name === "ledger.simulate"
-        ? validated.call.arguments.amountMinor : undefined;
-      metric.proposedReminderTime = validated?.kind === "reminder" && validated.action === "reschedule" ? validated.time : undefined;
-      metric.proposedTargetDate = validated?.kind === "reminder" && validated.action !== "undo" ? validated.targetDate : undefined;
-      metric.hasTargetTimeSource = validated?.kind === "reminder" && validated.action !== "undo" ? !!validated.targetTimeSource : undefined;
+      recordDecision(metric, data, JSON.parse(JSON.parse(init.body).messages[1].content));
       return new Response(body, { status: response.status });
     } catch {
       metric.failure = signal.aborted ? "timeout" : "transport";
       throw new Error("live request failed");
     } finally {
-      metric.durationMs = Math.round(performance.now() - started);
-      metric.timing = timing.snapshot();
+      if (!handedOff) finish();
     }
   };
   const logger = { info() {}, warn() {}, error() {} };
   const config = { baseUrl: base.href, model, apiKey: key };
-  const gateway = createOpenAiGateway({ logger, chat: { ...config, assistantToolMode: mode }, vision: config, fetchFn,
-    timeoutMs: 10_000, assistantProvider: { reasoning, jsonObject: jsonObject === "YES" } });
+  const gateway = createOpenAiGateway({ logger, chat: { ...config, assistantToolMode: streaming ? "json-stream" : mode }, vision: config, fetchFn,
+    timeoutMs: 10_000, assistantProvider: { reasoning, jsonObject: jsonObject === "YES",
+      onStreamPhase: stage => observePhase?.(stage), onStreamResult: (data, outcome) => observeStream?.(data, outcome) } });
   try {
     for (const row of cases) {
       let schedules = 0;
@@ -309,7 +336,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
     }
     expect(outcomes.every(outcome => !!(outcome as { matched?: boolean }).matched), "synthetic case expectations did not match").toBe(true);
   } finally {
-    writeFileSync(reportPath, JSON.stringify({ mode, model, reasoning: reasoning ?? "default", jsonObject: jsonObject === "YES",
+    writeFileSync(reportPath, JSON.stringify({ mode, streaming, model, reasoning: reasoning ?? "default", jsonObject: jsonObject === "YES",
       limit, actualRequests: requests.length, requests, outcomes }, null, 2), { flag: "wx" });
   }
 });

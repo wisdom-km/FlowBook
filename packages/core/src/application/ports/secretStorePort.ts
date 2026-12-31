@@ -8,7 +8,7 @@ export interface ModelEndpoint {
   readonly baseUrl: string;
   readonly model: string;
   readonly apiKey: string;
-  readonly assistantToolMode?: "native" | "json" | "off";
+  readonly assistantToolMode?: "native" | "json" | "json-stream" | "off";
 }
 
 export interface AiDualModelConfig {

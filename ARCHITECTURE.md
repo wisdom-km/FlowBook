@@ -168,6 +168,7 @@ D:\FlowBook
 
 - **个人工具试验**：精确的「查询账户 名称」和「模拟记账 金额 元」由本机处理。账户查询受当前账本和隐私设置约束。模拟卡片绑定当前账本和对话，只记录本次模拟的界面状态。确认与取消对同一卡片只切换一次状态。
 - **语义工具入口**：已开启工具通道的个人对话保留明确的本机快捷操作，其余一次请求交给配置的模型。移动端保留拆分前的语序及语义，替换可识别的敏感实体和当前账本账户，附上当前临时引用、最近一次查询引用及设备时区。隐私模式阻止工具请求。工具目录由网关发送完整说明，模型可以返回工具提案、追问、无需操作或普通答复。原生工具使用显式配置的服务能力和自动工具选择。两种传输生成的提案都受本地字段校验、会话作用域、当前账本和引用授权限制。合成网关通过相同控制器测试分片和断流。真实外部通道默认关闭。
+- **个人工具的可选 JSON SSE**：设置中的「流式 JSON」只影响 JSON 工具请求。Android 用 Expo 的正文流读取，跳过思考字段；只在单条选择正常停止并收到完整的 `[DONE]` 事件后解析 JSON。半截、截断、错误终止和 10 秒超时均无提案，不自动重试。原生工具与非流式 JSON 保持原设置。
 - **执行证据**：模型返回后，本机核对查询引用是否出现在话语或指代已有查询。模拟金额必须能从用户明确的演练请求中唯一复算。撤回和否定信号阻止工具执行。可识别的模型执行声明以本机说明替换，实际执行状态由本机生成。这些检查覆盖已定义的证据格式，语义边界随独立反例持续检验。
 
 - **三层路由（Workflows before Agents）**：
@@ -192,7 +193,7 @@ D:\FlowBook
 | --- | --- | --- |
 | `reminder_saved` / `reminder_failed` | INFO / WARN | 本机提醒保存、编辑、取消、读写或排程失败（`reason_code`） |
 | `assistant_tool_pilot` | INFO | 个人本地工具预览或结果（`route`、`reason_code`、可选 `duration_ms`） |
-| `assistant_tool_request_timing` | INFO | 移动装配显式开启时记录单次非流式工具请求。字段为 `outcome`、`last_stage`、`elapsed_ms` 和实际取得的 `preparation_ms`、`response_headers_ms`、`first_body_chunk_ms`、`body_read_ms`、`parse_ms`。首块是客户端可观察到的第一个非空正文块。平台仅支持缓冲正文时省略该字段。 |
+| `assistant_tool_request_timing` | INFO | 移动装配显式开启时记录单次工具请求。字段为 `outcome`、`last_stage`、`elapsed_ms` 和实际取得的 `preparation_ms`、`response_headers_ms`、`first_body_chunk_ms`、`body_read_ms`、`parse_ms`，流式另记 `first_content_ms` 与 `parameters_complete_ms`。首块是客户端可观察到的第一个非空正文块。平台仅支持缓冲正文时省略该字段。 |
 | `assistant_tool_turn_timing` | INFO | 同一请求号下，应用返回工具回执后记录 `send_message_ms` 与可取得的 `post_response_local_ms`。单调时钟，跳过未完成的分段；诊断默认关闭。两类事件均不含正文、地址、模型标识或认证数据。 |
 | `entry_saved` / `entry_voided` / `entry_rejected` | INFO / ERROR | 入账、红字冲销、规则拒绝（`entry_kind`, `reason_code`） |
 | `reconcile_done` / `settlement_done` | INFO | 余额校准、多笔核销（`count`） |

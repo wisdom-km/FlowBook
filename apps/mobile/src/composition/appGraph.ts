@@ -1,3 +1,4 @@
+import { fetch as expoFetch } from "expo/fetch";
 import { openAndroidReminders } from "../adapters/reminders/androidReminders";
 import { APP_VERSION, createAiRateLimiter, type ActorContext, type AiGatewayPort, type AiRateLimiter, type AppLogger } from "@flowbook/core";
 import { createOpenAiGateway } from "../adapters/ai/openAiGateway";
@@ -50,6 +51,9 @@ function bootFailure(requestId: string, name: string): Error {
   return error;
 }
 
+const assistantStreamFetch: import("../adapters/ai/openAiGateway").GatewayFetch =
+  (url, init) => expoFetch(url, { ...init, headers: { ...init.headers }, redirect: "error" });
+
 async function openGateway(logger: AppLogger, requestId: string, rateGate: AiRateLimiter, diagnostics: boolean): Promise<AiGatewayPort | null> {
   try {
     const loaded = await loadAiConfig(createExpoSecretStore());
@@ -58,7 +62,7 @@ async function openGateway(logger: AppLogger, requestId: string, rateGate: AiRat
       return null;
     }
     return gatewayOrNull(loaded.value, (config) =>
-      createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate, assistantProvider: { diagnostics } }),
+      createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate, assistantStreamFetch, assistantProvider: { diagnostics } }),
     );
   } catch (error) {
     const name = error instanceof Error ? error.name : "Error";
@@ -132,7 +136,7 @@ export async function createAppGraph(space: AppSpace = "main", options?: { reado
         filesRoot,
         secrets,
         testOnly: testPaths !== undefined,
-        openGateway: (config) => testPaths ? testGateway : createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate, assistantProvider: { diagnostics: assistantTiming } }),
+        openGateway: (config) => testPaths ? testGateway : createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate, assistantStreamFetch, assistantProvider: { diagnostics: assistantTiming } }),
         ...(testPaths ? {} : { biometric: createExpoBiometric(), share: createExpoShareAndPick() }),
         openAt: (targetPath) => {
           if (testPaths) throw new Error("TestSpaceRestoreDisabled");

@@ -1,5 +1,6 @@
 import { localDay, normalizeAssistantJson, readAssistantDecision, type AiGatewayPort, type AppLogger, type AssistantToolFrame } from "@flowbook/core";
-import { createAssistantTiming, readAssistantResponseBody, writeAssistantTiming } from "./assistantTiming";
+import { readAssistantJsonSse } from "./assistantJsonSse";
+import { createAssistantTiming, readAssistantResponseBody, writeAssistantTiming, type AssistantTimingStage } from "./assistantTiming";
 
 type ToolRequest = Parameters<NonNullable<AiGatewayPort["proposeAssistantTool"]>>[0];
 export type AssistantGatewayMode = "native" | "json";
@@ -8,6 +9,9 @@ export interface AssistantProviderOptions {
   readonly reasoning?: AssistantReasoning;
   readonly jsonObject?: boolean;
   readonly diagnostics?: boolean;
+  readonly stream?: boolean;
+  readonly onStreamPhase?: (stage: AssistantTimingStage) => void;
+  readonly onStreamResult?: (result: ProviderResponse | null, outcome: RequestOutcome) => void;
 }
 const reminderTargetProperties = {
   targetKind: { type: "string", enum: ["reference", "explicit"] }, targetSource: { type: "string" },
@@ -116,7 +120,11 @@ function jsonInstruction(state: ToolRequest["recentReminderState"]) {
   return lines.join("\n");
 }
 
-interface ProviderResponse {
+type RequestOutcome = "parsed" | "http_failed" | "invalid_json" | "timeout" | "transport";
+
+export interface ProviderResponse {
+  readonly model?: unknown;
+  readonly usage?: unknown;
   readonly choices?: readonly {
     readonly finish_reason?: unknown;
     readonly message?: { readonly content?: unknown; readonly tool_calls?: readonly unknown[] };
@@ -140,9 +148,14 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
   return async function* proposeAssistantTool(request: ToolRequest): AsyncGenerator<AssistantToolFrame> {
     const timing = options?.diagnostics && logger ? createAssistantTiming() : undefined;
     if (!allowed(request.requestId)) return;
+    const streaming = mode === "json" && options?.stream === true;
+    const mark = (stage: AssistantTimingStage) => {
+      timing?.mark(stage);
+      if (streaming) options.onStreamPhase?.(stage);
+    };
     const availableTools = toolScope(request.recentReminderState);
     const body = {
-      model, stream: false, max_tokens: 2048,
+      model, stream: streaming, max_tokens: 2048,
       ...(options?.reasoning === "low" ? { reasoning_effort: "low" } :
         options?.reasoning === "off" ? { thinking: { type: "disabled" } } : {}),
       messages: [{ role: "system", content: mode === "native" ? nativeInstruction(request.recentReminderState) : jsonInstruction(request.recentReminderState) }, { role: "user", content: JSON.stringify({
@@ -156,19 +169,34 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
     };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    let parsed: ProviderResponse | null;
-    let outcome: "parsed" | "http_failed" | "invalid_json" | "timeout" | "transport" = "transport";
+    let parsed: ProviderResponse | null = null;
+    let normalized: string | null | undefined;
+    let outcome: RequestOutcome = "transport";
     let failure: "timeout" | "transport" | undefined;
     try {
-      const response = await post(body, controller.signal, timing && (() => timing.mark("prepared")));
-      timing?.mark("headers");
+      const response = await post(body, controller.signal, timing || streaming ? () => mark("prepared") : undefined);
+      mark("headers");
       if (!response.ok) {
         outcome = "http_failed";
         return;
       }
-      parsed = timing ? JSON.parse((await readAssistantResponseBody(response, timing.mark)) ?? "") as ProviderResponse | null
-        : await response.json() as ProviderResponse | null;
-      timing?.mark("parsed");
+      if (streaming) {
+        parsed = await readAssistantJsonSse(response, controller.signal, mark);
+        mark("parsed");
+        normalized = normalizeAssistantJson(parsed.choices?.[0]?.message?.content as string, {
+          utterance: request.text, sentAt: request.sentAt, recentReminderReference: request.recentReminderReference,
+          recentReminderState: request.recentReminderState,
+        });
+        if (!normalized || !readAssistantDecision({ transport: "json", finished: true, text: normalized })) {
+          outcome = "invalid_json";
+          return;
+        }
+        mark("parameters_complete");
+      } else {
+        parsed = timing ? JSON.parse((await readAssistantResponseBody(response, timing.mark)) ?? "") as ProviderResponse | null
+          : await response.json() as ProviderResponse | null;
+        mark("parsed");
+      }
       outcome = controller.signal.aborted ? "timeout" : "parsed";
       if (controller.signal.aborted) failure = "timeout";
     } catch (error) {
@@ -177,6 +205,7 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
       parsed = null;
     } finally {
       clearTimeout(timer);
+      if (streaming) options.onStreamResult?.(parsed, outcome);
       if (timing && logger) writeAssistantTiming(logger, request.requestId, timing.snapshot(), outcome);
     }
     if (failure) {
@@ -194,11 +223,11 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
       yield { type: "chunk", index: 0, text: call.args };
     } else if (choice.finish_reason === "stop" && (calls == null || (Array.isArray(calls) && calls.length === 0)) &&
         typeof choice.message.content === "string") {
-      const content = mode === "json" ? normalizeAssistantJson(choice.message.content, {
+      const content = streaming ? normalized : mode === "json" ? normalizeAssistantJson(choice.message.content, {
         utterance: request.text, sentAt: request.sentAt, recentReminderReference: request.recentReminderReference,
         recentReminderState: request.recentReminderState,
       }) : choice.message.content;
-      if (content === null) return;
+      if (typeof content !== "string") return;
       if (mode === "native") {
         const reply = readAssistantDecision({ transport: "json", finished: true, text: content });
         if (reply?.kind !== "answer" && reply?.kind !== "none" && reply?.kind !== "clarify") return;

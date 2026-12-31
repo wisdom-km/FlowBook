@@ -1,12 +1,14 @@
 import type { AppLogger, LogFields } from "@flowbook/core";
 
-export type AssistantTimingStage = "prepared" | "headers" | "first_body_chunk" | "body_read" | "parsed";
+export type AssistantTimingStage = "prepared" | "headers" | "first_body_chunk" | "first_content" | "body_read" | "parsed" | "parameters_complete";
 type MarkStage = (stage: AssistantTimingStage) => void;
 
 export interface AssistantTiming {
   readonly preparationMs?: number;
   readonly responseHeadersMs?: number;
   readonly firstBodyChunkMs?: number;
+  readonly firstContentMs?: number;
+  readonly parametersCompleteMs?: number;
   readonly bodyReadMs?: number;
   readonly parseMs?: number;
   readonly elapsedMs: number;
@@ -30,6 +32,8 @@ export function createAssistantTiming(now = () => performance.now(), started = n
         preparationMs: interval(started, stamps.prepared),
         responseHeadersMs: interval(stamps.prepared, stamps.headers),
         firstBodyChunkMs: interval(stamps.prepared, stamps.first_body_chunk),
+        firstContentMs: interval(stamps.prepared, stamps.first_content),
+        parametersCompleteMs: interval(stamps.prepared, stamps.parameters_complete),
         bodyReadMs: interval(stamps.headers, stamps.body_read),
         parseMs: interval(stamps.body_read, stamps.parsed),
         elapsedMs: Math.round(now() - started), lastCompletedStage,
@@ -78,6 +82,8 @@ export function writeAssistantTiming(logger: AppLogger, requestId: string, timin
     ...(timing.preparationMs === undefined ? {} : { preparation_ms: timing.preparationMs }),
     ...(timing.responseHeadersMs === undefined ? {} : { response_headers_ms: timing.responseHeadersMs }),
     ...(timing.firstBodyChunkMs === undefined ? {} : { first_body_chunk_ms: timing.firstBodyChunkMs }),
+    ...(timing.firstContentMs === undefined ? {} : { first_content_ms: timing.firstContentMs }),
+    ...(timing.parametersCompleteMs === undefined ? {} : { parameters_complete_ms: timing.parametersCompleteMs }),
     ...(timing.bodyReadMs === undefined ? {} : { body_read_ms: timing.bodyReadMs }),
     ...(timing.parseMs === undefined ? {} : { parse_ms: timing.parseMs }),
   };
