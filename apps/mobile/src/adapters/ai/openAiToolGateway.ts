@@ -10,6 +10,9 @@ const reminderTargetProperties = {
 };
 const reminderTargetRequired = ["targetKind", "targetSource"];
 const tools = [
+  { type: "function", function: { name: "reminder_list", description: "按明确日期读取个人账本的本机提醒。",
+    parameters: { type: "object", properties: { date: { type: "string" }, source: { type: "string" } },
+      required: ["date", "source"], additionalProperties: false } } },
   { type: "function", function: { name: "account_lookup", description: "读取当前个人账本中已有临时引用的单个账户。",
     parameters: { type: "object", properties: { reference: { type: "string" }, source: { type: "string" } },
       required: ["reference", "source"], additionalProperties: false } } },
@@ -31,13 +34,14 @@ const tools = [
 ];
 const instruction = [
   "你是流记的个人助手。逐句理解用户完整话语，包括否定、撤回、修正和指代。不得根据词语出现就调用工具。",
-  "允许使用账户读取、记账演练、提醒改期、复制、取消和撤销工具。只选真实意图，拒绝猜测引用、金额或捏造本机执行结果。",
+  "允许使用账户读取、记账演练、提醒查询、改期、复制、取消和撤销工具。只选真实意图，拒绝猜测引用、金额或捏造本机执行结果。",
   "account_lookup 仅可用本次 accountReferences 中的值。ledger_simulate 只用于明确请求的演练，人民币最小单位，须为正整数。",
   "提案的 source 必须逐字引用 utterance 中能支持最终动作、引用或金额的片段。不得改写。撤回输出 none，冲突或证据不足输出 clarify。",
   "用户明确更正一笔演练金额时，args.source 只引用最终金额片段，并在 args.superseded 逐字引用前一个被更正的金额片段。两笔独立金额不得当作更正。",
   '无需工具时只输出 {"kind":"answer"}、{"kind":"none"} 或 {"kind":"clarify","reason":"amount|account|intent"}，reason 取一个值。不加额外字段或 Markdown 围栏。',
   '结构化通道工具提案格式为 {"name":"account.lookup","arguments":{"reference":"A1","source":"逐字引用"}} 或 {"name":"ledger.simulate","arguments":{"amountMinor":100,"source":"逐字引用"}}。',
   '提醒提案的 reference 只取 recentReminderReference，使用 sentAt 和 timeZone 理解相对日期。以下 JSON 示例均需用实际原话替换引用片段。',
+  '查询某日提醒的 JSON 格式 {"name":"reminder.list","arguments":{"date":"YYYY-MM-DD","source":"明天"}}。source 逐字引用日期本身。不明确日期则澄清。',
   '改期 JSON 示例 {"name":"reminder.reschedule","arguments":{"reference":"R1","time":"10:00","source":"上午十点","targetKind":"reference","targetSource":"早上九点","targetTime":"09:00"}}。',
   '取消 JSON 示例 {"name":"reminder.cancel","arguments":{"reference":"R1","source":"取消刚才那条","targetKind":"reference","targetSource":"刚才那条"}}。',
   '撤销最近一次取消 JSON 示例 {"name":"reminder.undo","arguments":{"reference":"R1","source":"恢复刚取消的提醒"}}，不加 target 字段。',
@@ -52,7 +56,7 @@ interface ProviderResponse {
     readonly message?: { readonly content?: unknown; readonly tool_calls?: readonly unknown[] };
   }[];
 }
-const providerNames = new Map([["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_reschedule", "reminder.reschedule"],
+const providerNames = new Map([["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_list", "reminder.list"], ["reminder_reschedule", "reminder.reschedule"],
   ["reminder_cancel", "reminder.cancel"], ["reminder_undo", "reminder.undo"], ["reminder_copy", "reminder.copy"]]);
 
 function nativeAction(value: unknown): { readonly name: string; readonly args: string } | null {

@@ -100,6 +100,18 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     };
   }
 
+  function assistantList(workspace: Workspace, text: string, date: string, source: string, sentAt: string) {
+    const parsed = parseReminderRequest(`提醒我${source} 核对日期`, new Date(sentAt), true);
+    if (!text.includes(source) || parsed?.title !== "核对日期" || parsed.date !== date) return null;
+    const storage = db();
+    if (!storage || !authorize(workspace.id)) return null;
+    const reminders = queryReminders(storage, workspace.id, date.slice(0, 7)).filter(row => row.date === date);
+    if (!reminders.length) return `${date} 没有本机提醒。`;
+    const rows = reminders.slice(0, 12).map(row => `${row.time} · ${row.title}`);
+    if (reminders.length > rows.length) rows.push(`另有 ${reminders.length - rows.length} 条，请打开日历查看。`);
+    return [date, ...rows].join("\n");
+  }
+
   function targetMatches(workspace: Workspace, scope: string, text: string, target: ReminderProposalTarget, sentAt: string): boolean {
     const storage = db();
     if (!storage || recent?.scope !== scope || !authorize(workspace.id) || !text.includes(target.targetSource)) return false;
@@ -309,7 +321,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
   }
 
   return {
-    makeDraft, handleMessage, freezeReference, targetMatches, prepareReschedule, prepareCopy, cancellationTarget, cancelRecent, undoCancellation,
+    makeDraft, handleMessage, assistantList, freezeReference, targetMatches, prepareReschedule, prepareCopy, cancellationTarget, cancelRecent, undoCancellation,
     api: { reminderDraft, blankReminder, localReminders, saveReminder, cancelReminder, openReminder, syncReminders, exactReminderSettings, allowReminderNotifications },
   };
 }

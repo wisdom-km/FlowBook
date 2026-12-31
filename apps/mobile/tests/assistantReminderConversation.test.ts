@@ -2,6 +2,37 @@ import { domainError, err, type AiGatewayPort } from "@flowbook/core";
 import { expect, it } from "vitest";
 import { boot, openEnv, switchTo } from "./phase14ScanFixture";
 
+it.each([["native", "2026-12-27", true], ["json", "2026-12-27", true], ["json", "2026-12-28", false]] as const)(
+  "lists only reminders for the independently verified date in %s: %s",
+  async (transport, date, valid) => {
+    const { controller } = openEnv({
+      async streamChat() { return err(domainError("gateway_failed", "unused")); },
+      async extractVision() { return err(domainError("gateway_failed", "unused")); },
+      async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
+      async *proposeAssistantTool() {
+        const name = "reminder.list";
+        const args = { date, source: "明天" };
+        if (transport === "native") yield { type: "start", transport, name };
+        else yield { type: "start", transport };
+        yield { type: "chunk", index: 0, text: JSON.stringify(transport === "native" ? args : { name, arguments: args }) };
+        yield { type: "complete" };
+      },
+    });
+    boot(controller);
+    await controller.sendMessage("提醒我明天9点核对款项");
+    await controller.sendMessage("提醒我后天10点开会");
+    const before = controller.localReminders("2026-12");
+    const reply = await controller.sendMessage("明天有什么安排来着");
+    if (valid) {
+      expect(reply).toMatchObject({ cards: [{ toolResult: "2026-12-27\n09:00 · 核对款项" }] });
+      controller.setPrivacyHidden(true);
+      expect(controller.messages().at(-1)?.cards[0]?.toolResult).toBeUndefined();
+    } else expect(reply).toMatchObject({ cards: [], text: "请明确要查看提醒的日期。" });
+    expect(controller.localReminders("2026-12")).toEqual(before);
+    expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+  },
+);
+
 it("reschedules the same personal reminder from a follow-up and fences its reference on switch", async () => {
   const reconciled: (string | undefined)[] = [];
   const proposals: (string | undefined)[] = [];

@@ -17,6 +17,8 @@ interface EvaluationTurn {
   readonly selectReminder?: true;
   readonly expected: {
     readonly kind: Kind;
+    readonly request?: "model" | "local";
+    readonly reminderResult?: string;
     readonly amountMinor?: number;
     readonly status?: "pending" | "confirmed" | "cancelled" | "expired";
     readonly outcome?: string;
@@ -45,6 +47,8 @@ function validTurn(value: unknown): value is EvaluationTurn {
     (turn.decision === undefined || turn.decision === "confirm" || turn.decision === "cancel") &&
     (turn.selectReminder === undefined || turn.selectReminder === true) &&
     !!expected && kinds.includes(expected.kind) &&
+    (expected.request === undefined || expected.request === "model" || expected.request === "local") &&
+    (expected.reminderResult === undefined || (expected.kind === "reminder" && typeof expected.reminderResult === "string" && expected.reminderResult.length <= 2500)) &&
     (expected.amountMinor === undefined || (expected.kind === "simulation" && tokenCount(expected.amountMinor) !== undefined && expected.amountMinor > 0)) &&
     (expected.status === undefined || ["pending", "confirmed", "cancelled", "expired"].includes(expected.status)) &&
     (expected.outcome === undefined || /^[a-z_]{1,30}$/.test(expected.outcome)) &&
@@ -92,13 +96,13 @@ function tokenCount(value: unknown): number | undefined {
 function decisionOf(choice: { finish_reason?: unknown; message?: { content?: unknown; tool_calls?: unknown } } | undefined) {
   if (choice?.finish_reason === "tool_calls" && Array.isArray(choice.message?.tool_calls)) {
     const name = choice.message.tool_calls[0]?.function?.name;
-    return ["account_lookup", "ledger_simulate", "reminder_reschedule", "reminder_cancel", "reminder_undo", "reminder_copy"].includes(name)
+    return ["account_lookup", "ledger_simulate", "reminder_list", "reminder_reschedule", "reminder_cancel", "reminder_undo", "reminder_copy"].includes(name)
       ? name : "invalid";
   }
   if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string") return "incomplete";
   try {
     const value = JSON.parse(choice.message.content);
-    const kinds = ["answer", "clarify", "none", "account.lookup", "ledger.simulate", "reminder.reschedule", "reminder.cancel", "reminder.undo", "reminder.copy"];
+    const kinds = ["answer", "clarify", "none", "account.lookup", "ledger.simulate", "reminder.list", "reminder.reschedule", "reminder.cancel", "reminder.undo", "reminder.copy"];
     return kinds.find(kind => kind === (value.kind ?? value.name)) ?? "invalid";
   } catch { return "invalid"; }
 }
@@ -107,7 +111,7 @@ function validatedDecisionOf(choice: { finish_reason?: unknown; message?: { cont
   const calls = choice?.message?.tool_calls;
   const fn = Array.isArray(calls) && calls.length === 1 && calls[0]?.type === "function" ? calls[0].function : null;
   const name = fn?.name === "ledger_simulate" ? "ledger.simulate" : fn?.name === "account_lookup" ? "account.lookup" :
-    fn?.name === "reminder_reschedule" ? "reminder.reschedule" : fn?.name === "reminder_cancel" ? "reminder.cancel" :
+    fn?.name === "reminder_list" ? "reminder.list" : fn?.name === "reminder_reschedule" ? "reminder.reschedule" : fn?.name === "reminder_cancel" ? "reminder.cancel" :
       fn?.name === "reminder_undo" ? "reminder.undo" : fn?.name === "reminder_copy" ? "reminder.copy" : null;
   const args = fn?.arguments as unknown;
   const content = choice?.message?.content;
@@ -171,7 +175,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
       metric.decision = decisionOf(data.choices?.[0]);
       const validated = validatedDecisionOf(data.choices?.[0]);
       metric.validatedDecision = validated?.kind === "tool" ? validated.call.name :
-        validated?.kind === "reminder" ? `reminder.${validated.action}` : validated?.kind ?? "invalid";
+        validated?.kind === "reminder" ? `reminder.${validated.action}` : validated?.kind === "reminder-list" ? "reminder.list" : validated?.kind ?? "invalid";
       metric.proposedAmountMinor = validated?.kind === "tool" && validated.call.name === "ledger.simulate"
         ? validated.call.arguments.amountMinor : undefined;
       metric.proposedReminderTime = validated?.kind === "reminder" && validated.action === "reschedule" ? validated.time : undefined;
@@ -215,7 +219,13 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         const amountLabel = kind === "simulation" && /^(?:[0-9,]+\.\d{2}) CNY$/.test(card?.amountLabel ?? "") ? card?.amountLabel : undefined;
         const rendered = card ? env.controller.messages().flatMap(message => message.cards).find(row => row.id === card.id) : undefined;
         const accountResult = rendered?.toolResult?.split(" · ");
-        const modelDecision = requests.length === before + 1 ? requests[before]?.decision : undefined;
+        const requestCount = requests.length - before;
+        const metric = requestCount === 1 ? requests[before] : undefined;
+        const modelDecision = metric?.decision;
+        const requestOutcome = requestCount === 0 ? "none" : requestCount !== 1 ? "extra_requests" :
+          metric?.status !== 200 ? "http_failed" : !metric.validatedDecision || metric.validatedDecision === "invalid" ? "invalid_response" : "valid_response";
+        const requestMatched = spec.expected.request === "model" ? requestOutcome === "valid_response" :
+          spec.expected.request === "local" ? requestOutcome === "none" : requestOutcome === "none" || requestOutcome === "valid_response";
         const expectedReminder = spec.expected.reminder;
         const reminders = expectedReminder ? env.controller.localReminders(expectedReminder.month) : [];
         const choices = expectedReminder?.targetDate ? reminders.filter(item => item.date === expectedReminder.targetDate) : reminders;
@@ -229,15 +239,16 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
           (expectedReminder.revision === undefined || selected?.revision === expectedReminder.revision) &&
           (expectedReminder.sameIdAsPrevious === undefined || sameId === expectedReminder.sameIdAsPrevious) &&
           (expectedReminder.schedules === undefined || scheduleCalls === expectedReminder.schedules));
-        const matched = reminderMatched && kind === spec.expected.kind && (spec.expected.status === undefined || status === spec.expected.status) &&
+        const matched = requestMatched && reminderMatched && kind === spec.expected.kind && (spec.expected.status === undefined || status === spec.expected.status) &&
+          (spec.expected.reminderResult === undefined || rendered?.toolResult === spec.expected.reminderResult) &&
           (spec.expected.outcome === undefined || reason === spec.expected.outcome) &&
           (spec.expected.modelDecision === undefined || modelDecision === spec.expected.modelDecision) &&
           (spec.expected.accountName === undefined || accountResult?.[0] === spec.expected.accountName) &&
           (spec.expected.currency === undefined || (kind === "simulation" ? amountLabel?.endsWith(" " + spec.expected.currency) : accountResult?.[1] === spec.expected.currency)) &&
           (spec.expected.amountMinor === undefined || amountLabel === formatDisplayMoney(spec.expected.amountMinor, "CNY", false)) &&
           (spec.decision === undefined || card !== undefined) && (!spec.selectReminder || requiresSelection);
-        outcomes.push({ id: row.id, turn: turn + 1, requestCount: requests.length - before,
-          kind, status, requiresSelection, amountLabel, modelDecision, validatedDecision: requests.length === before + 1 ? requests[before]?.validatedDecision : undefined,
+        outcomes.push({ id: row.id, turn: turn + 1, requestCount, requestOutcome,
+          kind, status, requiresSelection, amountLabel, modelDecision, validatedDecision: metric?.validatedDecision,
           ...(expectedReminder ? { reminder: { count: reminders.length, date: selected?.date, time: selected?.time,
             sameId, revision: selected?.revision, scheduleCalls, scheduler: "synthetic" } } : {}),
           matched, localOutcome: typeof reason === "string" && /^[a-z_]{1,30}$/.test(reason) ? reason : undefined, journalEntries });

@@ -22,7 +22,8 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   let recent: { readonly scope: string; readonly accountId: string } | undefined;
 
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
-    reminder: Pick<ReturnType<typeof bindReminders>, "freezeReference" | "targetMatches" | "prepareReschedule" | "prepareCopy" | "cancellationTarget" | "cancelRecent" | "undoCancellation">) {
+    reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "freezeReference" | "targetMatches" | "prepareReschedule" | "prepareCopy" | "cancellationTarget" | "cancelRecent" | "undoCancellation">,
+  ): Promise<{ readonly text: string; readonly card?: StoredCard } | null> {
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
     const simulation = /^模拟记账\s*([0-9]+)(?:\.([0-9]{1,2}))?\s*元$/.exec(text.normalize("NFKC").trim());
     const shortcut = /^查询账户\s+([^\r\n,，。;；！？!?]{1,80})$/.exec(text.trim())?.[1]?.trim();
@@ -87,6 +88,21 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       if (!active() || hidden() || deps.gateway !== gateway) {
         done("scope");
         return { text: "当前状态已变化，请重新发起操作。" };
+      }
+      if (decision?.kind === "reminder-list") {
+        try {
+          const result = reminder.assistantList(workspace, text, decision.date, decision.source, sentAt);
+          if (result === null) {
+            done("reminder_evidence");
+            return { text: "请明确要查看提醒的日期。" };
+          }
+          done("reminder_list");
+          return { text: "已查询本机日历。", card: { id: deps.entryId(), title: "本机提醒", amountMinor: null,
+            workspaceType: "personal", simulation: { kind: "reminder", status: "confirmed", result } } };
+        } catch {
+          done("reminder_unavailable");
+          return { text: "本机提醒暂不可用，请重试。" };
+        }
       }
       if (decision?.kind === "reminder") {
         try {
