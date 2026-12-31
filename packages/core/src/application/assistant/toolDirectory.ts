@@ -18,6 +18,7 @@ export interface ReminderProposalTarget {
   readonly targetDate?: string;
   readonly targetDateSource?: string;
   readonly targetTime?: string;
+  readonly targetTimeSource?: string;
 }
 
 export type AssistantDecision =
@@ -84,17 +85,21 @@ function reminderTarget(args: WireObject, base: number): ReminderProposalTarget 
   const targetDate = stringToken(args.get("targetDate"));
   const targetDateSource = stringToken(args.get("targetDateSource"));
   const targetTime = stringToken(args.get("targetTime"));
+  const targetTimeSource = stringToken(args.get("targetTimeSource"));
   const hasDate = args.has("targetDate");
   const hasDateSource = args.has("targetDateSource");
   const hasTime = args.has("targetTime");
+  const hasTimeSource = args.has("targetTimeSource");
   const hasTitle = targetKind === "explicit";
-  if (args.size !== base + 2 + Number(hasTitle) + Number(hasDate) + Number(hasTime) + Number(hasDateSource) ||
+  if (args.size !== base + 2 + Number(hasTitle) + Number(hasDate) + Number(hasTime) + Number(hasDateSource) + Number(hasTimeSource) ||
       (hasTitle ? typeof targetTitle !== "string" || !targetTitle.trim() || targetTitle.length > 120 : args.has("targetTitle")) ||
       (hasDate && (typeof targetDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate))) ||
       (hasDateSource && (!hasDate || typeof targetDateSource !== "string" || !targetDateSource.trim() || targetDateSource.length > 100)) ||
+      (hasTimeSource && (!hasTime || typeof targetTimeSource !== "string" || !targetTimeSource.trim() || targetTimeSource.length > 100)) ||
       (hasTime && (typeof targetTime !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(targetTime)))) return null;
   return { targetKind, targetSource, ...(typeof targetTitle === "string" ? { targetTitle } : {}),
     ...(typeof targetDateSource === "string" ? { targetDateSource } : {}),
+    ...(typeof targetTimeSource === "string" ? { targetTimeSource } : {}),
     ...(typeof targetDate === "string" ? { targetDate } : {}), ...(typeof targetTime === "string" ? { targetTime } : {}) };
 }
 

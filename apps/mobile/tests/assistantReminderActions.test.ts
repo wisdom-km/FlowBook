@@ -48,6 +48,7 @@ it.each([
   ["json", "2026-12-27", "08:00", "先按明天早上八点核对款项，不过别定闹钟", "clarify"],
   ["native", "2026-12-28", "09:00", "信用卡还款后天也提醒", "active-context"],
   ["json", "2026-12-27", "08:00", "给核对款项定个闹钟，就明天早上八点吧", "distinct"],
+  ["native", "2026-12-28", "08:00", "后天早上八点叫我开会，另起一条。", "action-apart"],
 ] as const)("checks semantic reminder creation with %s date %s time %s: %s", async (transport, date, time, text, outcome) => {
   const { controller } = openEnv({
     async streamChat() { return err(domainError("gateway_failed", "unused")); },
@@ -56,9 +57,10 @@ it.each([
     async *proposeAssistantTool() {
       const name = "reminder.create";
       const args = { date, ...(outcome === "active-context" ? {} : { time }),
-        title: outcome === "active-context" ? "信用卡还款" : "核对款项",
-        source: outcome === "active-context" ? "后天" : "明天早上八点", claim: text,
-        independentSource: outcome === "active-context" ? text : outcome === "distinct" ? "给核对款项定个闹钟" : undefined,
+        title: outcome === "active-context" ? "信用卡还款" : outcome === "action-apart" ? "开会" : "核对款项",
+        source: outcome === "active-context" ? "后天" : outcome === "action-apart" ? "后天早上八点" : "明天早上八点", claim: text,
+        independentSource: outcome === "active-context" ? text : outcome === "distinct" ? "给核对款项定个闹钟" :
+          outcome === "action-apart" ? "另起一条" : undefined,
         commitment: outcome === "clarify" ? "uncertain" : "explicit" };
       if (transport === "native") yield { type: "start", transport, name };
       else yield { type: "start", transport };
@@ -67,11 +69,11 @@ it.each([
     },
   });
   boot(controller);
-  if (outcome === "active-context" || outcome === "distinct") await controller.sendMessage("提醒我明天9点还款");
+  if (outcome === "active-context" || outcome === "distinct" || outcome === "action-apart") await controller.sendMessage("提醒我明天9点还款");
   const before = controller.localReminders("2026-12");
   const reply = await controller.sendMessage(text);
   if (!("cards" in reply)) throw new Error("missing reply");
-  if (outcome !== "direct" && outcome !== "distinct") expect(controller.localReminders("2026-12")).toEqual(before);
+  if (outcome !== "direct" && outcome !== "distinct" && outcome !== "action-apart") expect(controller.localReminders("2026-12")).toEqual(before);
   if (outcome === "active-context") {
     expect(reply.cards[0]).toMatchObject({ simulation: "pending" });
     return;
@@ -87,7 +89,8 @@ it.each([
     return;
   }
   expect(reply.cards).toEqual([]);
-  expect(controller.localReminders("2026-12")).toMatchObject([{ date, time, title: "核对款项" }, ...before]);
+  expect(controller.localReminders("2026-12")).toMatchObject(outcome === "action-apart" ? [...before, { date, time, title: "开会" }] :
+    [{ date, time, title: "核对款项" }, ...before]);
   expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
 });
 

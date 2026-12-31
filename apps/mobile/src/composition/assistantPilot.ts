@@ -101,8 +101,9 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         }
         const { independentSource, title } = decision;
         const recentTitle = frozenReminder.title;
+        const independentWords = independentSource?.replace(decision.source, "").replace(title, "").replace(/[\s\p{P}]/gu, "");
         const independent = independentSource && recentTitle && text.includes(independentSource) &&
-          independentSource.includes(title) && independentSource !== title && !independentSource.includes(decision.source) &&
+          text.indexOf(independentSource) === text.lastIndexOf(independentSource) && independentWords &&
           !title.includes(recentTitle) && !recentTitle.includes(title);
         if ((!frozenReminder.reference || independent) && decision.claim === text && !/[“”「」『』"？?]/u.test(text)) {
           done("reminder_create");
@@ -178,7 +179,6 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             return { text: prepared.text };
           }
           done("reminder_proposal");
-          if ((decision.action === "reschedule" || decision.action === "copy") && decision.targetKind === "explicit") return { text: (await prepared.apply()).text };
           const apply = prepared.apply;
           const id = deps.entryId();
           const needsSelection = decision.targetKind === "reference";
