@@ -19,7 +19,7 @@ interface AiBubbleProps {
   readonly cards: readonly ChatCardModel[];
   readonly hiddenCount: number;
   readonly onPressCard: (id: string) => void;
-  readonly onSimulation?: (id: string, decision: "confirm" | "cancel", kind: ChatCardModel["toolKind"]) => void;
+  readonly onSimulation?: (id: string, decision: "select" | "confirm" | "cancel", kind: ChatCardModel["toolKind"]) => void;
   readonly onLayoutExpand?: () => void;
 }
 
@@ -155,11 +155,16 @@ export function AiBubble(props: AiBubbleProps) {
             {card.simulation === "pending" ? (
               <View style={styles.simulationActions}>
                 <Pressable accessibilityRole="button" onPress={() => props.onSimulation?.(card.id, "cancel", card.toolKind)} style={styles.simulationButton}>
-                  <Text style={{ color: theme.ink }}>取消</Text>
+                  <Text style={{ color: theme.ink }}>{card.reminderCandidate ? "取消选择" : card.reminderAction === "cancel" ? "保留提醒" :
+                    card.reminderAction === "reschedule" ? "保留原时间" : card.reminderAction === "copy" ? "放弃" : "取消"}</Text>
                 </Pressable>
-                <Pressable accessibilityRole="button" onPress={() => props.onSimulation?.(card.id, "confirm", card.toolKind)} style={styles.simulationButton}>
-                  <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{card.toolKind === "reminder" ? "确认" : card.toolKind === "account" ? "确认查看" : "确认模拟"}</Text>
-                </Pressable>
+                {card.reminderCandidate || card.toolKind !== "reminder" || card.toolResult ? (
+                  <Pressable accessibilityRole="button" onPress={() => props.onSimulation?.(card.id, card.reminderCandidate ? "select" : "confirm", card.toolKind)} style={styles.simulationButton}>
+                    <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{card.reminderCandidate ? `选择 ${card.reminderCandidate}` :
+                      card.reminderAction === "cancel" ? "确认取消" : card.reminderAction === "reschedule" ? "确认改期" :
+                        card.reminderAction === "copy" ? "确认复制" : card.toolKind === "account" ? "确认查看" : "确认模拟"}</Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : (
               <Text accessibilityLiveRegion="polite" style={{ color: theme.inkMuted }}>

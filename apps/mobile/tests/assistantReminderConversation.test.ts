@@ -34,6 +34,8 @@ it("reschedules the same personal reminder from a follow-up and fences its refer
   const change = await controller.sendMessage("改到下午三点");
   if (!("cards" in change)) throw new Error("missing reschedule preview");
   expect(controller.localReminders("2026-12")).toEqual([old]);
+  await expect(controller.resolveAssistantReminder(change.cards[0]!.id, "select")).resolves.toBe("pending");
+  expect(controller.localReminders("2026-12")).toEqual([old]);
   await expect(controller.resolveAssistantReminder(change.cards[0]!.id, "confirm")).resolves.toBe("confirmed");
   expect(controller.localReminders("2026-12")).toEqual([{ ...old, time: "15:00", revision: 2 }]);
   expect(proposals).toEqual(["R1"]);
@@ -41,6 +43,7 @@ it("reschedules the same personal reminder from a follow-up and fences its refer
   const duplicate = await controller.sendMessage("后天也提醒");
   if (!("cards" in duplicate)) throw new Error("missing copy preview");
   expect(controller.localReminders("2026-12")).toHaveLength(1);
+  await expect(controller.resolveAssistantReminder(duplicate.cards[0]!.id, "select")).resolves.toBe("pending");
   await expect(controller.resolveAssistantReminder(duplicate.cards[0]!.id, "confirm")).resolves.toBe("confirmed");
   const copy = controller.localReminders("2026-12").find(row => row.date === "2026-12-28")!;
   expect(copy).toMatchObject({ time: "15:00", title: old.title });
@@ -48,6 +51,7 @@ it("reschedules the same personal reminder from a follow-up and fences its refer
   if (!("cards" in cancellation)) throw new Error("missing cancellation card");
   expect(cancellation.cards[0]).toMatchObject({ toolKind: "reminder", simulation: "pending" });
   expect(controller.localReminders("2026-12")).toHaveLength(2);
+  await expect(controller.resolveAssistantReminder(cancellation.cards[0]!.id, "select")).resolves.toBe("pending");
   await expect(controller.resolveAssistantReminder(cancellation.cards[0]!.id, "confirm")).resolves.toBe("confirmed");
   expect(controller.localReminders("2026-12")).toEqual([copy]);
   await controller.sendMessage("我后悔了，把刚才取消的那条恢复一下");
@@ -110,6 +114,7 @@ it.each([
   const preview = await controller.sendMessage(text);
   if (!("cards" in preview)) throw new Error("missing reschedule preview");
   expect(controller.localReminders("2026-12")).toEqual([first]);
+  await expect(controller.resolveAssistantReminder(preview.cards[0]!.id, "select")).resolves.toBe("pending");
   await expect(controller.resolveAssistantReminder(preview.cards[0]!.id, "confirm")).resolves.toBe("confirmed");
   expect(controller.localReminders("2026-12")).toEqual([{ ...first, time, revision: 2 }]);
 });
@@ -145,6 +150,7 @@ it.each([
     return;
   }
   expect(reply.cards[0]).toMatchObject({ toolKind: "reminder", simulation: "pending" });
+  await expect(controller.resolveAssistantReminder(reply.cards[0]!.id, "select")).resolves.toBe("pending");
   await expect(controller.resolveAssistantReminder(reply.cards[0]!.id, "confirm")).resolves.toBe("confirmed");
   expect(controller.localReminders("2026-12")).toEqual([{ ...original, time: "10:00", revision: 2 }]);
 });
@@ -235,7 +241,10 @@ it.each([
   const original = controller.localReminders("2026-12");
   const reply = await controller.sendMessage(text);
   if (!("cards" in reply)) throw new Error("missing reminder preview");
-  expect(reply.cards[0]).toMatchObject({ toolKind: "reminder", simulation: "pending", toolResult: expect.stringContaining("核对款项") });
+  expect(reply.text).toBe("你指的是哪条提醒？请选择对应事项，或取消后补充日期和名称。");
+  expect(reply.cards[0]).toMatchObject({ toolKind: "reminder", simulation: "pending", reminderCandidate: expect.stringContaining("核对款项") });
+  expect(reply.cards[0]?.toolResult).toBeUndefined();
+  await expect(controller.resolveAssistantReminder(reply.cards[0]!.id, "confirm")).resolves.toBe("pending");
   expect(controller.localReminders("2026-12")).toEqual(original);
   await expect(controller.resolveAssistantReminder(reply.cards[0]!.id, "cancel")).resolves.toBe("cancelled");
   expect(controller.localReminders("2026-12")).toEqual(original);
@@ -286,6 +295,7 @@ it.each([
   if (targetKind === "reference") {
     expect(controller.localReminders("2026-12")).toHaveLength(1);
     expect(reply.cards[0]).toMatchObject({ simulation: "pending", toolKind: "reminder" });
+    await expect(controller.resolveAssistantReminder(reply.cards[0]!.id, "select")).resolves.toBe("pending");
     await expect(controller.resolveAssistantReminder(reply.cards[0]!.id, "confirm")).resolves.toBe("confirmed");
   } else expect(reply.cards).toEqual([]);
   expect(controller.localReminders("2026-12")).toMatchObject([

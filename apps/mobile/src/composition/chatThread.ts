@@ -19,7 +19,10 @@ import { draftAccounts, draftMatchesStatement, validDraftDate } from "./assistan
 import type { InvoiceConfirmInput } from "./invoicePost";
 
 export interface StoredCard {
-  readonly simulation?: { status: NonNullable<ChatCardModel["simulation"]>; kind?: "account" | "reminder"; result?: string };
+  readonly simulation?: {
+    status: NonNullable<ChatCardModel["simulation"]>; kind?: "account" | "reminder"; result?: string;
+    reminderCandidate?: string; reminderAction?: ChatCardModel["reminderAction"];
+  };
   readonly suggestedTime?: true;
   readonly needsFutureTime?: true;
   readonly currency?: Workspace["baseCurrency"];
@@ -87,7 +90,9 @@ export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspa
       id: card.id,
       title: card.title,
       ...(card.simulation ? { simulation: card.simulation.status, toolKind: card.simulation.kind,
-        toolResult: hidden && card.simulation.kind ? undefined : card.simulation.result } : {}),
+        reminderAction: card.simulation.reminderAction,
+        reminderCandidate: hidden ? undefined : card.simulation.reminderCandidate,
+        toolResult: (hidden && card.simulation.kind) || card.simulation.reminderCandidate ? undefined : card.simulation.result } : {}),
       amountLabel: card.amountMinor === null ? "" : formatDisplayMoney(card.amountMinor, card.currency ?? currency, hidden, card.direction),
     })),
   });

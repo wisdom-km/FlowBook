@@ -91,6 +91,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     const selected = id && storage ? findReminder(storage, workspace.id, id) : null;
     return {
       reference: id ? "R1" as const : undefined,
+      description: selected ? `${selected.date} ${selected.time} · ${selected.title}` : undefined,
       valid: () => {
         if (!id || recent?.scope !== scope || recent.id !== id || mutationRevision !== revision || !authorize(workspace.id)) return false;
         const current = storage ? findReminder(storage, workspace.id, id) : null;

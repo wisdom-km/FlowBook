@@ -14,6 +14,7 @@ type Kind = typeof kinds[number];
 interface EvaluationTurn {
   readonly text: string;
   readonly decision?: "confirm" | "cancel";
+  readonly selectReminder?: true;
   readonly expected: {
     readonly kind: Kind;
     readonly amountMinor?: number;
@@ -42,6 +43,7 @@ function validTurn(value: unknown): value is EvaluationTurn {
   const reminder = expected?.reminder;
   return typeof turn.text === "string" && turn.text.trim().length > 0 && turn.text.length <= 1000 &&
     (turn.decision === undefined || turn.decision === "confirm" || turn.decision === "cancel") &&
+    (turn.selectReminder === undefined || turn.selectReminder === true) &&
     !!expected && kinds.includes(expected.kind) &&
     (expected.amountMinor === undefined || (expected.kind === "simulation" && tokenCount(expected.amountMinor) !== undefined && expected.amountMinor > 0)) &&
     (expected.status === undefined || ["pending", "confirmed", "cancelled", "expired"].includes(expected.status)) &&
@@ -201,6 +203,8 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         const reply = await env.controller.sendMessage(spec.text);
         const card = "cards" in reply && reply.cards.length === 1 ? reply.cards[0] : undefined;
         const kind = card?.toolKind ?? (card?.simulation ? "simulation" : card ? "legacy" : "none");
+        const requiresSelection = !!card?.reminderCandidate;
+        if (card && requiresSelection && spec.selectReminder) await env.controller.resolveAssistantReminder(card.id, "select");
         const status = card && spec.decision
           ? card.toolKind === "reminder" ? await env.controller.resolveAssistantReminder(card.id, spec.decision)
             : env.controller.resolveAssistantSimulation(card.id, spec.decision) : card?.simulation;
@@ -231,9 +235,9 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
           (spec.expected.accountName === undefined || accountResult?.[0] === spec.expected.accountName) &&
           (spec.expected.currency === undefined || (kind === "simulation" ? amountLabel?.endsWith(" " + spec.expected.currency) : accountResult?.[1] === spec.expected.currency)) &&
           (spec.expected.amountMinor === undefined || amountLabel === formatDisplayMoney(spec.expected.amountMinor, "CNY", false)) &&
-          (spec.decision === undefined || card !== undefined);
+          (spec.decision === undefined || card !== undefined) && (!spec.selectReminder || requiresSelection);
         outcomes.push({ id: row.id, turn: turn + 1, requestCount: requests.length - before,
-          kind, status, amountLabel, modelDecision, validatedDecision: requests.length === before + 1 ? requests[before]?.validatedDecision : undefined,
+          kind, status, requiresSelection, amountLabel, modelDecision, validatedDecision: requests.length === before + 1 ? requests[before]?.validatedDecision : undefined,
           ...(expectedReminder ? { reminder: { count: reminders.length, date: selected?.date, time: selected?.time,
             sameId, revision: selected?.revision, scheduleCalls, scheduler: "synthetic" } } : {}),
           matched, localOutcome: typeof reason === "string" && /^[a-z_]{1,30}$/.test(reason) ? reason : undefined, journalEntries });

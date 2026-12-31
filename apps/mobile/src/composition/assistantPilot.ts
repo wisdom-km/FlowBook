@@ -13,6 +13,7 @@ interface ScopedSimulation {
   readonly state: Simulation;
   readonly read?: () => string | null;
   readonly applyReminder?: () => Promise<{ readonly ok: boolean; readonly text: string }>;
+  readonly reminderSelectionValid?: () => boolean;
   busy?: boolean;
 }
 
@@ -124,15 +125,19 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           if (decision.action !== "cancel" && decision.targetKind === "explicit") return { text: (await prepared.apply()).text };
           const apply = prepared.apply;
           const id = deps.entryId();
-          const state: Simulation = { status: "pending", kind: "reminder", result: prepared.detail };
-          cards.set(id, { scope: initialScope, requestId, state, applyReminder: async () => {
-            if (!active() || hidden() || deps.gateway !== gateway || !frozenReminder.valid()) {
+          const needsSelection = decision.targetKind === "reference";
+          const valid = () => active() && !hidden() && deps.gateway === gateway && frozenReminder.valid();
+          const state: Simulation = { status: "pending", kind: "reminder", result: `${title}：${prepared.detail}`,
+            reminderAction: decision.action, reminderCandidate: needsSelection ? frozenReminder.description : undefined };
+          if (needsSelection && !state.reminderCandidate) return { text: "请提供提醒的日期和事项名称。" };
+          cards.set(id, { scope: initialScope, requestId, state, reminderSelectionValid: valid, applyReminder: async () => {
+            if (!valid()) {
               return { ok: false, text: "提醒已变化，请重新发起操作。" };
             }
             return apply();
           } });
-          return { text: "请核对本机提醒和变更。", card: {
-            id, title, amountMinor: null, workspaceType: "personal", simulation: state,
+          return { text: needsSelection ? "你指的是哪条提醒？请选择对应事项，或取消后补充日期和名称。" : "请核对本机提醒和变更。", card: {
+            id, title: needsSelection ? "选择提醒事项" : title, amountMinor: null, workspaceType: "personal", simulation: state,
           } satisfies StoredCard };
         } catch {
           done("reminder_storage");
@@ -210,12 +215,17 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     return card.state.status;
   }
 
-  async function resolveReminder(id: string, decision: "confirm" | "cancel"): Promise<Simulation["status"]> {
+  async function resolveReminder(id: string, decision: "select" | "confirm" | "cancel"): Promise<Simulation["status"]> {
     const card = cards.get(id);
     if (!card?.applyReminder) return "expired";
     if (card.busy || card.state.status !== "pending") return card.state.status;
     if (card.scope !== scope()) card.state.status = "expired";
     else if (decision === "cancel") card.state.status = "cancelled";
+    else if (decision === "select") {
+      if (!card.reminderSelectionValid?.()) card.state.status = "expired";
+      else delete card.state.reminderCandidate;
+    }
+    else if (card.state.reminderCandidate) return "pending";
     else {
       card.busy = true;
       try {
