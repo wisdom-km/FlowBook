@@ -384,7 +384,7 @@ export function createAppController(deps: AppControllerDeps) {
         reminder: (book, message) => reminders.handleMessage(book, message,
           deps.assistantToolPilot !== false && !!deps.gateway?.proposeAssistantTool, scope),
         scopeValid: () => assistantScope() === scope,
-        tool: () => assistantPilot.handle(workspace, text, sentAt, scope, reminders),
+        tool: timing => assistantPilot.handle(workspace, text, sentAt, scope, reminders, timing),
         onDelta,
       });
     },

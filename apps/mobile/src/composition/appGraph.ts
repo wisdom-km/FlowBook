@@ -50,7 +50,7 @@ function bootFailure(requestId: string, name: string): Error {
   return error;
 }
 
-async function openGateway(logger: AppLogger, requestId: string, rateGate: AiRateLimiter): Promise<AiGatewayPort | null> {
+async function openGateway(logger: AppLogger, requestId: string, rateGate: AiRateLimiter, diagnostics: boolean): Promise<AiGatewayPort | null> {
   try {
     const loaded = await loadAiConfig(createExpoSecretStore());
     if (!loaded.ok) {
@@ -58,7 +58,7 @@ async function openGateway(logger: AppLogger, requestId: string, rateGate: AiRat
       return null;
     }
     return gatewayOrNull(loaded.value, (config) =>
-      createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate }),
+      createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate, assistantProvider: { diagnostics } }),
     );
   } catch (error) {
     const name = error instanceof Error ? error.name : "Error";
@@ -67,7 +67,7 @@ async function openGateway(logger: AppLogger, requestId: string, rateGate: AiRat
   }
 }
 
-export async function createAppGraph(space: AppSpace = "main"): Promise<AppGraph> {
+export async function createAppGraph(space: AppSpace = "main", options?: { readonly assistantTiming?: boolean }): Promise<AppGraph> {
   const nextRequestId = createIdGenerator("req", () => Date.now());
   const nextErrorId = createIdGenerator("err", () => Date.now());
   const nextEntryId = createIdGenerator("ent", () => Date.now());
@@ -104,11 +104,13 @@ export async function createAppGraph(space: AppSpace = "main"): Promise<AppGraph
     const store = testData ? openSqliteLedgerStore(db) : rawStore;
     const fs = testData ? fenceTestFiles(rawFs, testData.filesRoot, active) : rawFs;
     const filesRoot = testData?.filesRoot ?? deviceFilesRoot();
-    const gateway = testPaths ? testGateway : await openGateway(logger, requestId, rateGate);
+    const assistantTiming = !testPaths && options?.assistantTiming === true;
+    const gateway = testPaths ? testGateway : await openGateway(logger, requestId, rateGate, assistantTiming);
     const controller = createAppController({
       store,
       logger,
       gateway,
+      assistantTiming,
       fx: testPaths ? testSettlementFx : createFxRateService({
         store,
         actor,
@@ -130,7 +132,7 @@ export async function createAppGraph(space: AppSpace = "main"): Promise<AppGraph
         filesRoot,
         secrets,
         testOnly: testPaths !== undefined,
-        openGateway: (config) => testPaths ? testGateway : createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate }),
+        openGateway: (config) => testPaths ? testGateway : createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate, assistantProvider: { diagnostics: assistantTiming } }),
         ...(testPaths ? {} : { biometric: createExpoBiometric(), share: createExpoShareAndPick() }),
         openAt: (targetPath) => {
           if (testPaths) throw new Error("TestSpaceRestoreDisabled");

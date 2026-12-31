@@ -158,23 +158,18 @@ function visionInstruction(schema: "personal" | "company", today: string): strin
 export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPort {
   const fetchFn: GatewayFetch =
     options.fetchFn ??
-    ((url, init) => {
-      const headers: Record<string, string> = {};
-      for (const [key, value] of Object.entries(init.headers)) {
-        headers[key] = value;
-      }
-      return globalThis.fetch(url, { method: init.method, headers, body: init.body, signal: init.signal });
-    });
+    ((url, init) => globalThis.fetch(url, { ...init, headers: { ...init.headers } }));
   const now = options.now ?? (() => Date.now());
   const timeoutMs = options.timeoutMs ?? 20_000;
   const gate = options.rateGate ?? createAiRateLimiter({ now });
   const downgrade = new Set<string>();
 
-  async function post(endpoint: ModelEndpoint, body: unknown, signal?: AbortSignal): Promise<Response> {
+  async function post(endpoint: ModelEndpoint, body: unknown, signal?: AbortSignal, beforeFetch?: () => void): Promise<Response> {
     const controller = new AbortController();
     const timer = signal ? undefined : setTimeout(() => controller.abort(), timeoutMs);
     try {
-      return await fetchFn(endpointUrl(endpoint), {
+      const url = endpointUrl(endpoint);
+      const init: GatewayRequestInit = {
         method: "POST",
         headers: {
           authorization: `Bearer ${endpoint.apiKey}`,
@@ -182,7 +177,9 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
         },
         body: JSON.stringify(body),
         signal: signal ?? controller.signal,
-      });
+      };
+      beforeFetch?.();
+      return await fetchFn(url, init);
     } finally {
       clearTimeout(timer);
     }
@@ -200,9 +197,9 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
   const mode = options.chat.assistantToolMode;
   return {
     ...(mode === "native" || mode === "json" ? {
-      proposeAssistantTool: bindOpenAiToolGateway(mode, options.chat.model, (body, signal) => post(options.chat, body, signal),
+      proposeAssistantTool: bindOpenAiToolGateway(mode, options.chat.model, (body, signal, beforeFetch) => post(options.chat, body, signal, beforeFetch),
         requestId => refuseIfRateLimited(gate, options.logger, "chat", requestId) === null,
-        Math.min(timeoutMs, 10_000), options.assistantProvider),
+        Math.min(timeoutMs, 10_000), options.assistantProvider, options.logger),
     } : {}),
     async testModelConnection(request: ModelProbeRequest) {
       return probeModelConnection({ request, logger: options.logger, fetchFn, now });

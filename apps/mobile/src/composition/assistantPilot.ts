@@ -3,7 +3,7 @@ import { readToolStream } from "../adapters/ai/assistantToolStream";
 import { prepareAssistantUtterance } from "./assistantUtterance";
 import { hasAssistantProposalEvidence } from "./assistantProposalEvidence";
 import type { AppControllerDeps } from "./appControllerTypes";
-import type { StoredCard } from "./chatThread";
+import type { AssistantTurnDiagnostic, StoredCard } from "./chatThread";
 import type { bindReminders } from "./reminders";
 
 type Simulation = NonNullable<StoredCard["simulation"]>;
@@ -24,6 +24,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
 
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
     reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "freezeReference" | "targetMatches" | "prepareCreate" | "prepareReschedule" | "prepareCopy" | "prepareSnooze" | "cancellationTarget" | "cancelRecent" | "prepareUndo">,
+    diagnostic?: AssistantTurnDiagnostic,
   ): Promise<{ readonly text: string; readonly card?: StoredCard } | null> {
     const pendingCopy = clarifyCopy;
     clarifyCopy = undefined;
@@ -33,7 +34,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     const gateway = deps.gateway;
     if (!simulation && !shortcut && !gateway?.proposeAssistantTool) return null;
 
-    const requestId = deps.requestId();
+    const requestId = diagnostic?.requestId ?? deps.requestId();
     const route = simulation || shortcut ? "local" : "semantic";
     const started = Date.now();
     function done(reason: string) {
@@ -93,6 +94,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       } catch {
         decision = null;
       }
+      diagnostic?.responseDone();
       if (!active() || hidden() || deps.gateway !== gateway) {
         done("scope");
         return { text: "当前状态已变化，请重新发起操作。" };

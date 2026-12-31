@@ -1,4 +1,5 @@
-import { localDay, normalizeAssistantJson, readAssistantDecision, type AiGatewayPort, type AssistantToolFrame } from "@flowbook/core";
+import { localDay, normalizeAssistantJson, readAssistantDecision, type AiGatewayPort, type AppLogger, type AssistantToolFrame } from "@flowbook/core";
+import { createAssistantTiming, readAssistantResponseBody, writeAssistantTiming } from "./assistantTiming";
 
 type ToolRequest = Parameters<NonNullable<AiGatewayPort["proposeAssistantTool"]>>[0];
 export type AssistantGatewayMode = "native" | "json";
@@ -6,6 +7,7 @@ export type AssistantReasoning = "low" | "off";
 export interface AssistantProviderOptions {
   readonly reasoning?: AssistantReasoning;
   readonly jsonObject?: boolean;
+  readonly diagnostics?: boolean;
 }
 const reminderTargetProperties = {
   targetKind: { type: "string", enum: ["reference", "explicit"] }, targetSource: { type: "string" },
@@ -133,9 +135,10 @@ function nativeAction(value: unknown): { readonly name: string; readonly args: s
 }
 
 export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
-  post: (body: unknown, signal: AbortSignal) => Promise<Response>, allowed: (requestId: string) => boolean,
-  timeoutMs: number, options?: AssistantProviderOptions) {
+  post: (body: unknown, signal: AbortSignal, beforeFetch?: () => void) => Promise<Response>, allowed: (requestId: string) => boolean,
+  timeoutMs: number, options?: AssistantProviderOptions, logger?: AppLogger) {
   return async function* proposeAssistantTool(request: ToolRequest): AsyncGenerator<AssistantToolFrame> {
+    const timing = options?.diagnostics && logger ? createAssistantTiming() : undefined;
     if (!allowed(request.requestId)) return;
     const availableTools = toolScope(request.recentReminderState);
     const body = {
@@ -154,21 +157,31 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let parsed: ProviderResponse | null;
+    let outcome: "parsed" | "http_failed" | "invalid_json" | "timeout" | "transport" = "transport";
+    let failure: "timeout" | "transport" | undefined;
     try {
-      const response = await post(body, controller.signal);
-      if (!response.ok) return;
-      parsed = await response.json() as ProviderResponse | null;
-      if (controller.signal.aborted) {
-        yield { type: "failure", reason: "timeout" };
+      const response = await post(body, controller.signal, timing && (() => timing.mark("prepared")));
+      timing?.mark("headers");
+      if (!response.ok) {
+        outcome = "http_failed";
         return;
       }
+      parsed = timing ? JSON.parse((await readAssistantResponseBody(response, timing.mark)) ?? "") as ProviderResponse | null
+        : await response.json() as ProviderResponse | null;
+      timing?.mark("parsed");
+      outcome = controller.signal.aborted ? "timeout" : "parsed";
+      if (controller.signal.aborted) failure = "timeout";
     } catch (error) {
-      if (controller.signal.aborted || !(error instanceof SyntaxError)) {
-        yield { type: "failure", reason: controller.signal.aborted ? "timeout" : "transport" };
-      }
-      return;
+      outcome = controller.signal.aborted ? "timeout" : error instanceof SyntaxError ? "invalid_json" : "transport";
+      if (outcome !== "invalid_json") failure = outcome;
+      parsed = null;
     } finally {
       clearTimeout(timer);
+      if (timing && logger) writeAssistantTiming(logger, request.requestId, timing.snapshot(), outcome);
+    }
+    if (failure) {
+      yield { type: "failure", reason: failure };
+      return;
     }
     if (!Array.isArray(parsed?.choices) || parsed.choices.length !== 1) return;
     const choice = parsed.choices[0];

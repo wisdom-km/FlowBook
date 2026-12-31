@@ -114,3 +114,7 @@ JSON 兼容通道使用扁平 action 与逐字引文，区分整日查看和具�
 扁平 JSON 的改期或取消提案无原对象引文时，与复制一样先进入不可执行的候选选择。应用从当前个人会话冻结的记录出示候选，核对原话日期、时刻、所提事项和本机可识别的多对象；冲突字段不能降级。选择与确认均检查作用域和修订号，明确目标的单次确认不变。新增格式示例保留原话中的压缩日期。
 
 没有对象引文、但有原日期或原钟点引文的扁平 JSON 提案仍只进入对象选择。引文必须存在于原话，原日期与时刻必须实际匹配冻结记录，含糊时刻和冲突不出卡。选择与确认时复核同一证据。
+
+独立真实评测 JSON 新增 `requests[].timing`。`preparationMs` 从调用 sendMessage 到发出 fetch，`responseHeadersMs` 从 fetch 到响应头可见，`firstBodyChunkMs` 从 fetch 到客户端读到首个非空字节块，`bodyReadMs` 从响应头到读完并解码，`parseMs` 为外层 JSON 解析，`elapsedMs` 从 sendMessage 到评测 fetch 包装器退出。超时保留 `lastCompletedStage` 和已完成分段；不存在的分段省略。每轮 `sendMessageMs` 与 `postResponseLocalMs` 分别测总耗时和包装器退出后网关、控制器与持久化收尾，不包含评测的选卡按钮。首个正文块观测不代表服务端首个生成 Token。HTTP 返回的 `returnedModel` 只在标识字符和长度安全且不含认证密钥时记录。A/B 对两模型使用同一输入、plan/v3 配置、传输和请求上限，分别输出报告。
+
+产品诊断通过装配选项 `createAppGraph("main", { assistantTiming: true })` 显式开启，以同一请求号记录请求分段和工具回执耗时。默认关闭，与真实评测报告分别输出。平台只能读取缓冲正文时不推算首块耗时。产品提示、路由、非流式协议、10 秒上限及禁止重试的行为维持原样。

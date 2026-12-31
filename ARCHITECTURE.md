@@ -192,6 +192,8 @@ D:\FlowBook
 | --- | --- | --- |
 | `reminder_saved` / `reminder_failed` | INFO / WARN | 本机提醒保存、编辑、取消、读写或排程失败（`reason_code`） |
 | `assistant_tool_pilot` | INFO | 个人本地工具预览或结果（`route`、`reason_code`、可选 `duration_ms`） |
+| `assistant_tool_request_timing` | INFO | 移动装配显式开启时记录单次非流式工具请求。字段为 `outcome`、`last_stage`、`elapsed_ms` 和实际取得的 `preparation_ms`、`response_headers_ms`、`first_body_chunk_ms`、`body_read_ms`、`parse_ms`。首块是客户端可观察到的第一个非空正文块。平台仅支持缓冲正文时省略该字段。 |
+| `assistant_tool_turn_timing` | INFO | 同一请求号下，应用返回工具回执后记录 `send_message_ms` 与可取得的 `post_response_local_ms`。单调时钟，跳过未完成的分段；诊断默认关闭。两类事件均不含正文、地址、模型标识或认证数据。 |
 | `entry_saved` / `entry_voided` / `entry_rejected` | INFO / ERROR | 入账、红字冲销、规则拒绝（`entry_kind`, `reason_code`） |
 | `reconcile_done` / `settlement_done` | INFO | 余额校准、多笔核销（`count`） |
 | `account_calibrate_failed` | WARN | 余额校准失败。字段只有 `reason_code` 与 `currency`。找不到账户时 `currency` 为 `UNKNOWN`。不记金额、余额或账户名 |

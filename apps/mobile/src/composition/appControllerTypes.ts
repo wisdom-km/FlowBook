@@ -28,6 +28,7 @@ export interface DevicePorts {
 
 export interface AppControllerDeps {
   readonly assistantToolPilot?: boolean;
+  readonly assistantTiming?: boolean;
   readonly store: AppLedger;
   readonly logger: AppLogger;
   readonly gateway: AiGatewayPort | null;

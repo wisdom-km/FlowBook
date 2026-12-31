@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { normalizeAssistantJson, readAssistantDecision } from "@flowbook/core";
 import { createOpenAiGateway, type GatewayFetch } from "../src/adapters/ai/openAiGateway";
+import { createAssistantTiming, readAssistantResponseBody, type AssistantTiming } from "../src/adapters/ai/assistantTiming";
+import { safeReturnedAssistantModel } from "./assistantEvaluationTiming";
 import { boot, openEnv } from "./phase14ScanFixture";
 import { formatDisplayMoney } from "../src/ui/tokens/moneyFormat";
 import { evaluationActionMatchesCard, evaluationActions, type EvaluationAction } from "./assistantEvaluationAction";
@@ -73,6 +75,8 @@ function validTurn(value: unknown): value is EvaluationTurn {
 }
 interface RequestMetrics {
   durationMs: number;
+  timing?: AssistantTiming;
+  returnedModel?: string;
   status: number | null;
   inputTokens?: number;
   outputTokens?: number;
@@ -147,7 +151,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
     FLOWBOOK_LIVE_CASES: casesPath, FLOWBOOK_LIVE_REPORT: reportPath, FLOWBOOK_LIVE_MAX_REQUESTS: max,
     FLOWBOOK_LIVE_MODE: mode, FLOWBOOK_LIVE_REASONING: reasoning, FLOWBOOK_LIVE_JSON_OBJECT: jsonObject } = process.env;
   const limit = Number(max);
-  if (!baseUrl || !model || !key || model === key || !/^[A-Za-z0-9_./:-]{1,160}$/.test(model) ||
+  if (!baseUrl || !model || !key || !safeReturnedAssistantModel(model, key) ||
       !casesPath || !reportPath || (mode !== "native" && mode !== "json") ||
       (reasoning !== undefined && (mode !== "json" || (reasoning !== "low" && reasoning !== "off"))) ||
       (jsonObject !== undefined && (mode !== "json" || jsonObject !== "YES")) ||
@@ -161,36 +165,29 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
 
   const requests: RequestMetrics[] = [];
   const outcomes: unknown[] = [];
+  let turnStartedAt: number | undefined;
   const fetchFn: GatewayFetch = async (url, init) => {
     if (url !== endpoint || requests.length >= limit) throw new Error("request refused by evaluation guard");
-    const started = performance.now();
+    const timing = createAssistantTiming(undefined, turnStartedAt);
     const metric: RequestMetrics = { status: null, durationMs: 0 };
     requests.push(metric);
     const signal = AbortSignal.any([init.signal, AbortSignal.timeout(10_000)]);
+    const requestInit = { ...init, signal, redirect: "error" as const };
+    const started = performance.now();
+    timing.mark("prepared");
     try {
-      const response = await fetch(endpoint, { ...init, signal, redirect: "error" });
+      const response = await fetch(endpoint, requestInit);
+      timing.mark("headers");
       metric.status = response.status;
       if (!response.ok) {
         await response.body?.cancel();
         return new Response(null, { status: response.status });
       }
-      const reader = response.body?.getReader();
-      if (!reader) return new Response(null, { status: 502 });
-      const decoder = new TextDecoder();
-      let body = "";
-      let bytes = 0;
-      while (true) {
-        const part = await reader.read();
-        if (part.done) break;
-        bytes += part.value.byteLength;
-        if (bytes > 256_000) {
-          await reader.cancel();
-          return new Response(null, { status: 502 });
-        }
-        body += decoder.decode(part.value, { stream: true });
-      }
-      body += decoder.decode();
+      const body = await readAssistantResponseBody(response, timing.mark, 256_000);
+      if (body === null) return new Response(null, { status: 502 });
       const data = JSON.parse(body);
+      timing.mark("parsed");
+      metric.returnedModel = safeReturnedAssistantModel(data.model, key);
       metric.inputTokens = tokenCount(data.usage?.prompt_tokens);
       metric.outputTokens = tokenCount(data.usage?.completion_tokens);
       metric.decision = decisionOf(data.choices?.[0]);
@@ -212,6 +209,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
       throw new Error("live request failed");
     } finally {
       metric.durationMs = Math.round(performance.now() - started);
+      metric.timing = timing.snapshot();
     }
   };
   const logger = { info() {}, warn() {}, error() {} };
@@ -240,12 +238,16 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         const before = requests.length;
         const schedulesBefore = schedules;
         const firstLog = env.lines.length;
+        turnStartedAt = performance.now();
         const reply = await env.controller.sendMessage(spec.text);
+        const sendMessageMs = Math.round(performance.now() - turnStartedAt);
+        turnStartedAt = undefined;
         const card = "cards" in reply && reply.cards.length === 1 ? reply.cards[0] : undefined;
         const kind = card?.toolKind ?? (card?.simulation ? "simulation" : card ? "legacy" : "none");
         const requiresSelection = !!card?.reminderCandidate;
         const requestCount = requests.length - before;
         const metric = requestCount === 1 ? requests[before] : undefined;
+        const postResponseLocalMs = metric?.timing ? Math.max(0, sendMessageMs - metric.timing.elapsedMs) : undefined;
         const actualAction = metric?.validatedDecision?.replace(/_selection$/, "");
         const actionMatched = spec.expected.action === undefined ||
           (actualAction === spec.expected.action && (!card || evaluationActionMatchesCard(spec.expected.action, actualAction, card)));
@@ -295,7 +297,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
           (spec.expected.currency === undefined || (kind === "simulation" ? amountLabel?.endsWith(" " + spec.expected.currency) : accountResult?.[1] === spec.expected.currency)) &&
           (spec.expected.amountMinor === undefined || amountLabel === formatDisplayMoney(spec.expected.amountMinor, "CNY", false)) &&
           (spec.decision === undefined || buttonAction === spec.decision) && (!spec.selectReminder || (requiresSelection && buttonAction !== undefined));
-        outcomes.push({ id: row.id, turn: turn + 1, requestCount, requestOutcome,
+        outcomes.push({ id: row.id, turn: turn + 1, requestCount, requestOutcome, sendMessageMs, postResponseLocalMs,
           kind, status, requiresSelection, actualAction, actionMatched, buttonAction, modelDecision, validatedDecision: metric?.validatedDecision, amountLabel,
           simulatedAlarmFired: spec.simulateAlarmFired === true,
           ...(expectedReminder ? { reminder: { count: reminders.length, date: selected?.date, time: selected?.time,

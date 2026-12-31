@@ -98,6 +98,11 @@ export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspa
   });
 }
 
+export interface AssistantTurnDiagnostic {
+  readonly requestId: string;
+  readonly responseDone: () => void;
+}
+
 export async function sendAssistantMessage(input: {
   readonly deps: AppControllerDeps;
   readonly workspace: Workspace;
@@ -108,11 +113,12 @@ export async function sendAssistantMessage(input: {
   readonly text: string;
   readonly selection: ChatSelection;
   readonly reminder?: (workspace: Workspace, text: string) => Promise<{ card?: StoredCard | null; text?: string } | undefined>;
-  readonly tool?: () => Promise<{ readonly text: string; readonly card?: StoredCard } | null>;
+  readonly tool?: (diagnostic?: AssistantTurnDiagnostic) => Promise<{ readonly text: string; readonly card?: StoredCard } | null>;
   readonly scopeValid?: () => boolean;
   readonly onDelta?: (delta: StreamDelta) => void;
 }): Promise<ChatMessageModel | ScreenFailure> {
   const { deps, workspace } = input;
+  const started = deps.assistantTiming ? performance.now() : undefined;
   const requestId = deps.requestId();
   const history = (input.threads.get(workspace.id) ?? []).filter((turn) => !turn.degraded).map((turn) => ({ role: turn.role, text: turn.text }));
   const thread = [...(input.threads.get(workspace.id) ?? [])];
@@ -149,10 +155,21 @@ export async function sendAssistantMessage(input: {
       cards: reminder ? [reminder] : [], alert: null, degraded: false, thinking: null, thoughtSeconds: 0,
     });
   }
-  const tool = await input.tool?.();
+  let responseAt: number | undefined;
+  const tool = await input.tool?.(started === undefined ? undefined : {
+    requestId, responseDone() { responseAt = performance.now(); },
+  });
   if (tool) {
-    return show({ id: deps.entryId(), role: "assistant", text: tool.text, cards: tool.card ? [tool.card] : [],
+    const rendered = await show({ id: deps.entryId(), role: "assistant", text: tool.text, cards: tool.card ? [tool.card] : [],
       alert: null, degraded: false, thinking: null, thoughtSeconds: 0 });
+    if (started !== undefined) {
+      const end = performance.now();
+      deps.logger.info("assistant_tool_turn_timing", requestId, "mobile.assistant", {
+        send_message_ms: Math.round(end - started),
+        ...(responseAt === undefined ? {} : { post_response_local_ms: Math.round(end - responseAt) }),
+      });
+    }
+    return rendered;
   }
   const storedGear = await thinkGearOf(deps);
   const gear = storedGear === "mid" ? "medium" : storedGear;
