@@ -133,8 +133,12 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           workspaceType: "personal", simulation: state } };
       }
       if (decision?.kind === "reminder-list") {
+        if (decision.querySource !== request.utterance) {
+          done("reminder_list_scope");
+          return { text: "请明确是否要查看整天的提醒。你也可以在日历打开指定事项。" };
+        }
         try {
-          const result = reminder.assistantList(workspace, text, decision.date, decision.source, sentAt, decision.offsetDays);
+          const result = reminder.assistantList(workspace, text, decision.date, decision.source, sentAt, decision.offsetDays, decision.targetTitle);
           if (result === null) {
             done("reminder_evidence");
             return { text: "请明确要查看提醒的日期。" };
@@ -158,13 +162,13 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             return { text: "没有匹配到单一提醒。请核对事项、日期和时间。" };
           }
           const target = decision.action === "copy" && decision.targetTitle ? { ...decision, targetKind: "explicit" as const } : decision;
-          if (target.action !== "undo" && !reminder.targetMatches(workspace, initialScope, text, target, sentAt, target.action === "cancel")) {
+          if (target.action !== "undo" && !reminder.targetMatches(workspace, initialScope, text, target, sentAt, target.action)) {
             done("reminder_target");
             if (target.action === "copy" && target.targetKind === "explicit" && frozenReminder.title && target.targetTitle !== frozenReminder.title &&
                 text.includes(target.targetSource) && target.targetTitle && target.targetSource.includes(target.targetTitle)) {
               const originalEvidence = { ...target, targetKind: "reference" as const, targetTitle: undefined };
               const prepare = () => reminder.prepareCopy(workspace, initialScope, text, target.date, target.source, sentAt, true);
-              if (reminder.targetMatches(workspace, initialScope, text, originalEvidence, sentAt) && prepare().ok) {
+              if (reminder.targetMatches(workspace, initialScope, text, originalEvidence, sentAt, "copy") && prepare().ok) {
                 const valid = () => active() && !hidden() && deps.gateway === gateway && frozenReminder.valid();
                 clarifyCopy = title => {
                   if (!valid() || !frozenReminder.matchesTitle(title)) return null;

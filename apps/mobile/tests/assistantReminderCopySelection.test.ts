@@ -14,13 +14,15 @@ const cases = [
   { label: "multiple same-day reminders have the selected name", transport: "json", outcome: "ambiguous", ambiguous: true },
   { label: "reference with a separate exact title needs only one confirmation", transport: "json", outcome: "direct" },
   { label: "compact copy computes both dates from the user's quotes", transport: "json", outcome: "compact" },
+  { label: "compact copy recomputes a date quoted with its grammatical context", transport: "json", outcome: "compact", dateQuote: "明天的" },
+  { label: "compact copy preserves the original clock when the quote only says to keep it", transport: "json", outcome: "compact", timeQuote: "时间一样" },
   { label: "compact copy rejects ambiguous new date evidence", transport: "json", outcome: "reject", compact: true, source: "今天或后天" },
 ] as const;
 
 it.each(cases)("$label", async (test: {
-  transport: "native" | "json"; outcome: string; title?: string; targetDate?: string; date?: string; ambiguous?: boolean; compact?: boolean; source?: string;
+  transport: "native" | "json"; outcome: string; title?: string; targetDate?: string; date?: string; ambiguous?: boolean; compact?: boolean; source?: string; dateQuote?: string; timeQuote?: string;
 }) => {
-  const { transport, outcome, title = originalTitle, targetDate, date = "2026-12-28", ambiguous, source = "后天" } = test;
+  const { transport, outcome, title = originalTitle, targetDate, date = "2026-12-28", ambiguous, source = "后天", dateQuote = "明天" } = test;
   const compact = test.compact || outcome === "compact";
   const named = `明天的${title}`;
   const schedules: (string | undefined)[] = [];
@@ -32,7 +34,7 @@ it.each(cases)("$label", async (test: {
     async *proposeAssistantTool() {
       requests++;
       const name = "reminder.copy";
-      const args = compact ? { reference: "R1", source, targetTitle: title, targetDateSource: "明天" } :
+      const args = compact ? { reference: "R1", source, targetTitle: title, targetDateSource: dateQuote, targetTimeSource: test.timeQuote } :
         { reference: "R1", date, source, targetKind: outcome === "direct" ? "reference" : "explicit",
         targetSource: outcome === "direct" ? title : named, targetTitle: outcome === "direct" ? title : named,
         targetDate, targetDateSource: targetDate ? "明天" : undefined };

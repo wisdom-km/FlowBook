@@ -4,6 +4,49 @@ import { boot, openEnv } from "./phase14ScanFixture";
 import { join } from "node:path";
 import { openNodeSqlExecutor } from "./nodeSqlExecutor";
 
+it.each([
+  ["核对款项", "后天别再提醒我核对款项，原来的留着", "2026-12-28", "后天"],
+  ["还款", "把明天的信用卡还款也排在后天", "2026-12-27", "明天"],
+])("does not substitute a calendar listing when a proposal refers to an existing named reminder: %s", async (title, text, date, source) => {
+  const { controller } = openEnv({
+    async streamChat() { return err(domainError("gateway_failed", "unused")); },
+    async extractVision() { return err(domainError("gateway_failed", "unused")); },
+    async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
+    async *proposeAssistantTool() {
+      yield { type: "start", transport: "json" };
+      yield { type: "chunk", index: 0, text: JSON.stringify({ name: "reminder.list", arguments: { date, source, scope: "day", querySource: source } }) };
+      yield { type: "complete" };
+    },
+  });
+  boot(controller);
+  await controller.sendMessage(`提醒我明天9点${title}`);
+  const before = controller.localReminders("2026-12");
+  const reply = await controller.sendMessage(text);
+  expect(reply).toMatchObject({ cards: [] });
+  expect(controller.localReminders("2026-12")).toEqual(before);
+});
+
+it("lists only the exact named reminder when asked for its time", async () => {
+  const { controller } = openEnv({
+    async streamChat() { return err(domainError("gateway_failed", "unused")); },
+    async extractVision() { return err(domainError("gateway_failed", "unused")); },
+    async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
+    async *proposeAssistantTool(request) {
+      yield { type: "start", transport: "json" };
+      yield { type: "chunk", index: 0, text: JSON.stringify({ name: "reminder.list", arguments: {
+        date: "2026-12-27", source: "明天", scope: "item", querySource: request.text, targetTitle: "核对款项",
+      } }) };
+      yield { type: "complete" };
+    },
+  });
+  boot(controller);
+  await controller.sendMessage("提醒我明天10点开会");
+  await controller.sendMessage("提醒我明天9点核对款项");
+  await expect(controller.sendMessage("明天核对款项几点提醒我？")).resolves.toMatchObject({
+    cards: [{ toolResult: "2026-12-27\n09:00 · 核对款项" }],
+  });
+});
+
 it.each(["native", "json"] as const)("runs the five-turn reminder journey from a compact local date through %s", async transport => {
   const turns = [
     { text: "明早九点叫我查到账", name: "reminder.create", fields: { date: "2026-12-27", time: "09:00", title: "查到账",
@@ -176,9 +219,9 @@ it.each([
       async streamChat() { return err(domainError("gateway_failed", "unused")); },
       async extractVision() { return err(domainError("gateway_failed", "unused")); },
       async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
-      async *proposeAssistantTool() {
+      async *proposeAssistantTool(request) {
         const name = "reminder.list";
-        const args = { date, source, offsetDays };
+        const args = { date, source, offsetDays, scope: "day", querySource: request.text };
         if (transport === "native") yield { type: "start", transport, name };
         else yield { type: "start", transport };
         yield { type: "chunk", index: 0, text: JSON.stringify(transport === "native" ? args : { name, arguments: args }) };

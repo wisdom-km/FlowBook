@@ -78,6 +78,7 @@ interface RequestMetrics {
   proposedAmountMinor?: number;
   proposedReminderTime?: string;
   proposedTargetDate?: string;
+  hasTargetTimeSource?: boolean;
   failure?: "timeout" | "transport";
 }
 
@@ -194,6 +195,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         ? validated.call.arguments.amountMinor : undefined;
       metric.proposedReminderTime = validated?.kind === "reminder" && validated.action === "reschedule" ? validated.time : undefined;
       metric.proposedTargetDate = validated?.kind === "reminder" && validated.action !== "undo" ? validated.targetDate : undefined;
+      metric.hasTargetTimeSource = validated?.kind === "reminder" && validated.action !== "undo" ? !!validated.targetTimeSource : undefined;
       return new Response(body, { status: response.status });
     } catch {
       metric.failure = signal.aborted ? "timeout" : "transport";

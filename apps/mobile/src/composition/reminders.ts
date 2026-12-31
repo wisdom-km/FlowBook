@@ -131,8 +131,8 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     };
   }
 
-  function assistantList(workspace: Workspace, text: string, date: string, source: string, sentAt: string, offsetDays?: number) {
-    if (!text.includes(source)) return null;
+  function assistantList(workspace: Workspace, text: string, date: string, source: string, sentAt: string, offsetDays?: number, title?: string) {
+    if (!text.includes(source) || (title && !text.includes(title))) return null;
     const day = new Date(sentAt);
     const parsed = parseReminderRequest(`提醒我${source} 核对日期`, day, true);
     const evidence = parsed?.title === "核对日期" ? parsed.date : undefined;
@@ -143,7 +143,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     } else if (evidence === undefined) return null;
     const storage = db();
     if (!storage || !authorize(workspace.id)) return null;
-    const reminders = queryReminders(storage, workspace.id, date.slice(0, 7)).filter(row => row.date === date);
+    const reminders = queryReminders(storage, workspace.id, date.slice(0, 7)).filter(row => row.date === date && (title === undefined || row.title === title));
     if (!reminders.length) return `${date} 没有本机提醒。`;
     const rows = reminders.slice(0, 12).map(row => `${row.time} · ${row.title}`);
     if (reminders.length > rows.length) rows.push(`另有 ${reminders.length - rows.length} 条，请打开日历查看。`);
@@ -151,7 +151,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
   }
 
   function targetMatches(workspace: Workspace, scope: string, text: string, target: ReminderProposalTarget, sentAt: string,
-    useCancellationDate = false): boolean {
+    action: "copy" | "cancel" | "reschedule" | "snooze"): boolean {
     const storage = db();
     if (!storage || recent?.scope !== scope || !authorize(workspace.id) || !text.includes(target.targetSource)) return false;
     const original = findReminder(storage, workspace.id, recent.id);
@@ -161,17 +161,18 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     if (explicit && (targetTitle !== original.title || !targetSource.includes(targetTitle))) return false;
     const datePattern = /今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g;
     const quotedDates = targetSource.normalize("NFKC").match(datePattern);
-    const date = quotedDates ?? (useCancellationDate && !explicit && targetDate && !targetDateSource
+    const date = quotedDates ?? (action === "cancel" && !explicit && targetDate && !targetDateSource
       ? text.normalize("NFKC").match(datePattern) : null) ?? [];
     if (targetDateSource) {
-      const evidence = parseReminderRequest(`提醒我${targetDateSource} 核对日期`, new Date(sentAt), true);
-      if (!text.includes(targetDateSource) || evidence?.date !== original.date || evidence.title !== "核对日期") return false;
+      const evidence = reminderDatesIn(targetDateSource, sentAt);
+      if (!text.includes(targetDateSource) || evidence.length !== 1 || evidence[0] !== original.date ||
+          !matchesClaimedReminderTime(targetDateSource, original.date, original.time, new Date(sentAt))) return false;
     }
     if (date.length > 1 || (targetDate && (targetDate !== original.date || (!targetDateSource && date.length !== 1)))) return false;
     if ((explicit || targetDate) && date[0] && parseReminderRequest(`提醒我${date[0]} 核对日期`, new Date(sentAt), true)?.date !== original.date) return false;
     if (targetTime && targetTime !== original.time) return false;
     if (targetTimeSource && !text.includes(targetTimeSource)) return false;
-    if ((explicit || targetTime || targetTimeSource) && !matchesClaimedReminderTime(targetTimeSource ?? targetSource, original.date, original.time, new Date(sentAt), !!(targetTime || targetTimeSource))) return false;
+    if ((explicit || targetTime || targetTimeSource) && !matchesClaimedReminderTime(targetTimeSource ?? targetSource, original.date, original.time, new Date(sentAt), !!targetTime || (action !== "copy" && !!targetTimeSource))) return false;
     if (!explicit) return true;
     return countReminderTargets(storage, workspace.id, targetSource, date.length || targetDateSource ? original.date : undefined, targetTime) === 1;
   }

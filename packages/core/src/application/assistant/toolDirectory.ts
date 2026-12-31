@@ -23,7 +23,7 @@ export interface ReminderProposalTarget {
 
 export type AssistantDecision =
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
-  | { readonly kind: "reminder-list"; readonly date: string; readonly source: string; readonly offsetDays?: number }
+  | { readonly kind: "reminder-list"; readonly date: string; readonly source: string; readonly querySource: string; readonly offsetDays?: number; readonly targetTitle?: string }
   | { readonly kind: "reminder-create"; readonly date: string; readonly time?: string; readonly title: string; readonly source: string;
     readonly claim: string; readonly commitment: "explicit" | "uncertain"; readonly independentSource?: string }
   | ({ readonly kind: "reminder"; readonly action: "reschedule"; readonly reference: "R1"; readonly time: string; readonly source: string } & ReminderProposalTarget)
@@ -203,10 +203,17 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
   if (name === "reminder.list") {
     const date = stringToken(args.get("date"));
     const offset = args.get("offsetDays");
-    if (args.size !== (args.has("offsetDays") ? 3 : 2) || typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-    if (!args.has("offsetDays")) return { kind: "reminder-list", date, source };
+    const title = stringToken(args.get("targetTitle"));
+    const scope = stringToken(args.get("scope"));
+    const querySource = stringToken(args.get("querySource"));
+    if (args.size !== 4 + Number(args.has("offsetDays")) + Number(scope === "item") ||
+        (scope !== "day" && scope !== "item") || typeof querySource !== "string" || !querySource.trim() || querySource.length > 2000 ||
+        typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        (scope === "item" ? typeof title !== "string" || !title.trim() || title.length > 120 : args.has("targetTitle"))) return null;
+    const target = typeof title === "string" ? { targetTitle: title } : {};
+    if (!args.has("offsetDays")) return { kind: "reminder-list", date, source, querySource, ...target };
     return typeof offset === "string" && /^(?:[0-9]|[12][0-9]|3[01])$/.test(offset)
-      ? { kind: "reminder-list", date, source, offsetDays: Number(offset) } : null;
+      ? { kind: "reminder-list", date, source, querySource, offsetDays: Number(offset), ...target } : null;
   }
   if (name === "reminder.reschedule") {
     const ref = stringToken(args.get("reference"));
