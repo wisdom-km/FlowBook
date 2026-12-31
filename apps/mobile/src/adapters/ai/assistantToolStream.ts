@@ -1,6 +1,8 @@
 import { readAssistantDecision, type AssistantDecision, type AssistantToolFrame } from "@flowbook/core";
 
-export async function readToolStream(frames: AsyncIterable<AssistantToolFrame>): Promise<AssistantDecision | null> {
+export async function readToolStream(frames: AsyncIterable<AssistantToolFrame>): Promise<AssistantDecision | {
+  readonly kind: "transport-failure"; readonly reason: "timeout" | "transport";
+} | null> {
   let start: Extract<AssistantToolFrame, { type: "start" }> | undefined;
   let chunks = 0;
   let text = "";
@@ -8,6 +10,7 @@ export async function readToolStream(frames: AsyncIterable<AssistantToolFrame>):
   try {
     for await (const frame of frames) {
       if (finished) return null;
+      if (frame.type === "failure") return start ? null : { kind: "transport-failure", reason: frame.reason };
       if (frame.type === "start") {
         if (start || (frame.transport !== "native" && frame.transport !== "json")) return null;
         start = frame;

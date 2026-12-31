@@ -52,7 +52,7 @@ const sharedInstruction = [
   "reminder.create(date,title,source,claim,commitment,time?,independentSource?)：claim=完整 utterance，title=事项，source=日期时刻。只在明确新增单项时 commitment=explicit。已有上下文时独立新增必须引用指令片段 independentSource，事项与指令可位于不同分句。复制不可用新增，条件、疑问或撤回则澄清。",
   "变更通用必填字段：reference、source、targetKind、targetSource。reference 只可复制 recentReminderReference，它只是最近候选。你负责提取话语证据，应用负责匹配本机记录。不要猜对象或判断它是否在日历里。",
   '话语任意位置给出原事项名时，targetKind=explicit，即使同时有指代。targetTitle 引用完整事项名并保留修饰语。只有未命名才用 reference。targetSource 仅引用原事项或指代；原日期与时刻单独引用 targetDateSource、targetTimeSource（对应 targetDate、targetTime）。',
-  "reminder.reschedule 另填 time（新时刻），source 仅引用新时刻。reminder.copy 另填 date（新日期），source 引用含新日期的片段。原值、目的值顺序不限。",
+  "reminder.reschedule 另填 time（新时刻），source 仅引用新时刻。reminder.copy 只需另填 date（新日期）；source 引用新日期。已有 active 引用时应用自行沿用原事项及时刻，不要询问或编造原值。原值、目的值顺序不限。",
   "reminder.cancel 和 reminder.snooze 只用变更通用字段，source 引用请求。稍后只指已响提醒延后 5 分钟；其他间隔澄清。reminder.undo 仅需 reference 与 source。",
   "日期 YYYY-MM-DD，时刻 HH:mm。确认没有明确最终动作时输出 none；无法划分目标或多个候选时澄清。",
 ].join("\n");
@@ -86,22 +86,41 @@ function nativeAction(value: unknown): { readonly name: string; readonly args: s
 }
 
 export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
-  post: (body: unknown) => Promise<Response>, allowed: (requestId: string) => boolean, reasoning?: AssistantReasoning) {
+  post: (body: unknown, signal: AbortSignal) => Promise<Response>, allowed: (requestId: string) => boolean,
+  timeoutMs: number, reasoning?: AssistantReasoning) {
   return async function* proposeAssistantTool(request: ToolRequest): AsyncGenerator<AssistantToolFrame> {
     if (!allowed(request.requestId)) return;
-    const response = await post({
+    const body = {
       model, stream: false, max_tokens: 2048,
       ...(reasoning === "low" ? { reasoning_effort: "low" } :
         reasoning === "off" ? { thinking: { type: "disabled" } } : {}),
       messages: [{ role: "system", content: mode === "native" ? nativeInstruction : jsonInstruction }, { role: "user", content: JSON.stringify({
         utterance: request.text, accountReferences: request.accountReferences,
         recentAccountReference: request.recentAccountReference, recentReminderReference: request.recentReminderReference,
+        recentReminderState: request.recentReminderState,
         sentAt: request.sentAt, timeZone: request.timeZone,
       }) }],
       ...(mode === "native" ? { tools, tool_choice: "auto" } : {}),
-    });
-    if (!response.ok) return;
-    const parsed = await response.json() as ProviderResponse | null;
+    };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let parsed: ProviderResponse | null;
+    try {
+      const response = await post(body, controller.signal);
+      if (!response.ok) return;
+      parsed = await response.json() as ProviderResponse | null;
+      if (controller.signal.aborted) {
+        yield { type: "failure", reason: "timeout" };
+        return;
+      }
+    } catch (error) {
+      if (controller.signal.aborted || !(error instanceof SyntaxError)) {
+        yield { type: "failure", reason: controller.signal.aborted ? "timeout" : "transport" };
+      }
+      return;
+    } finally {
+      clearTimeout(timer);
+    }
     if (!Array.isArray(parsed?.choices) || parsed.choices.length !== 1) return;
     const choice = parsed.choices[0];
     if (!choice?.message) return;

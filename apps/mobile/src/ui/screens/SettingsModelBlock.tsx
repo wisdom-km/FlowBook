@@ -22,7 +22,7 @@ const GEARS: readonly { id: ThinkGear; label: string }[] = [
   { id: "mid", label: "中档" },
   { id: "high", label: "高档" },
 ];
-const TOOL_MODES = [{ id: "off", label: "关闭" }, { id: "native", label: "原生工具" }, { id: "json", label: "结构化 JSON" }] as const;
+const TOOL_MODES = [{ id: "off", label: "关闭" }, { id: "native", label: "原生工具" }, { id: "json", label: "JSON 兼容" }] as const;
 
 export function SettingsModelBlock(props: SettingsModelBlockProps) {
   const theme = useAppTheme();
@@ -116,7 +116,7 @@ export function SettingsModelBlock(props: SettingsModelBlockProps) {
             <FlowTextField label="模型 ID" value={chatModel} onChangeText={setChatModel} placeholder="模型名" />
             <Text style={{ color: theme.ink }}>个人助手工具通道</Text>
             <SegmentedControl options={TOOL_MODES} value={assistantToolMode} onChange={setAssistantToolMode} itemMinHeight={MIN_TOUCH_TARGET} />
-            {assistantToolMode !== "off" && <Text style={{ color: theme.inkMuted }}>保存后，个人对话会将脱敏文本发给所配置的模型。请选择服务商已确认支持的通道。</Text>}
+            {assistantToolMode !== "off" && <Text style={{ color: theme.inkMuted }}>保存后，个人对话会将脱敏文本发给所配置的模型。服务商支持时优先选原生工具，其他兼容服务可选 JSON。</Text>}
             <FlowTextField label="密钥" value={chatKey} onChangeText={setChatKey} secure={!showChatKey} placeholder={chatOn ? "已保存，留空则沿用" : "密钥"} />
             <Pressable accessibilityRole="button" onPress={() => setShowChatKey((value) => !value)} style={styles.hit}><Text style={{ color: theme.primary }}>{showChatKey ? "隐藏" : "显示"}</Text></Pressable>
             <View style={styles.actions}>

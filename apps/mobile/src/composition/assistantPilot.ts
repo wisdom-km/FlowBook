@@ -80,7 +80,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         decision = await readToolStream(gateway.proposeAssistantTool({
           requestId, text: request.utterance, accountReferences: [...references.keys()],
           recentAccountReference: request.recentAccountReference, sentAt, timeZone: context.timeZone,
-          recentReminderReference: frozenReminder.reference,
+          recentReminderReference: frozenReminder.reference, recentReminderState: frozenReminder.state,
         }));
       } catch {
         decision = null;
@@ -88,6 +88,11 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       if (!active() || hidden() || deps.gateway !== gateway) {
         done("scope");
         return { text: "当前状态已变化，请重新发起操作。" };
+      }
+      if (decision?.kind === "transport-failure") {
+        done(decision.reason === "timeout" ? "timeout" : "transport");
+        return { text: decision.reason === "timeout" ? "助手请求超时，这次没有执行操作。请重试，或在日历中查看和编辑提醒。" :
+          "这次未能连接助手服务，没有执行操作。请检查连接后再试。" };
       }
       if (decision?.kind === "reminder-create") {
         if (decision.claim !== request.utterance || decision.commitment !== "explicit") {

@@ -170,9 +170,9 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
   const gate = options.rateGate ?? createAiRateLimiter({ now });
   const downgrade = new Set<string>();
 
-  async function post(endpoint: ModelEndpoint, body: unknown): Promise<Response> {
+  async function post(endpoint: ModelEndpoint, body: unknown, signal?: AbortSignal): Promise<Response> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = signal ? undefined : setTimeout(() => controller.abort(), timeoutMs);
     try {
       return await fetchFn(endpointUrl(endpoint), {
         method: "POST",
@@ -181,7 +181,7 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
           "content-type": "application/json",
         },
         body: JSON.stringify(body),
-        signal: controller.signal,
+        signal: signal ?? controller.signal,
       });
     } finally {
       clearTimeout(timer);
@@ -201,8 +201,9 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
   const mode = options.chat.assistantToolMode;
   return {
     ...(mode === "native" || mode === "json" ? {
-      proposeAssistantTool: bindOpenAiToolGateway(mode, options.chat.model, body => post(options.chat, body),
-        requestId => refuseIfRateLimited(gate, options.logger, "chat", requestId) === null, options.assistantToolReasoning),
+      proposeAssistantTool: bindOpenAiToolGateway(mode, options.chat.model, (body, signal) => post(options.chat, body, signal),
+        requestId => refuseIfRateLimited(gate, options.logger, "chat", requestId) === null,
+        Math.min(timeoutMs, 10_000), options.assistantToolReasoning),
     } : {}),
     async testModelConnection(request: ModelProbeRequest) {
       return probeModelConnection({ request, logger: options.logger, fetchFn, now });

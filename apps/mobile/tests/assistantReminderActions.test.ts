@@ -4,6 +4,51 @@ import { boot, openEnv } from "./phase14ScanFixture";
 import { join } from "node:path";
 import { openNodeSqlExecutor } from "./nodeSqlExecutor";
 
+it.each(["native", "json"] as const)("runs the five-turn reminder journey from a compact local date through %s", async transport => {
+  const turns = [
+    { text: "明早九点叫我查到账", name: "reminder.create", fields: { date: "2026-12-27", time: "09:00", title: "查到账",
+      source: "明早九点", claim: "明早九点叫我查到账", commitment: "explicit" } },
+    { text: "改到下午三点", name: "reminder.reschedule", fields: { time: "15:00", source: "下午三点", targetSource: "改到", targetKind: "reference", reference: "R1" } },
+    { text: "后天也提醒", name: "reminder.copy", fields: { date: "2026-12-28", source: "后天", targetSource: "也提醒", targetKind: "reference", reference: "R1" } },
+    { text: "取消明天的", name: "reminder.cancel", fields: { source: "取消明天的", targetSource: "明天的", targetKind: "reference", reference: "R1" } },
+    { text: "撤销", name: "reminder.undo", fields: { source: "撤销", reference: "R1" } },
+  ];
+  const schedules: (string | undefined)[] = [];
+  const states: (string | undefined)[] = [];
+  const { controller } = openEnv({
+    async streamChat() { return err(domainError("gateway_failed", "unused")); },
+    async extractVision() { return err(domainError("gateway_failed", "unused")); },
+    async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
+    async *proposeAssistantTool(request) {
+      states.push(request.recentReminderState);
+      const { name, fields } = turns.find(turn => turn.text === request.text)!;
+      if (transport === "native") yield { type: "start", transport, name };
+      else yield { type: "start", transport };
+      yield { type: "chunk", index: 0, text: JSON.stringify(transport === "native" ? fields : { name, arguments: fields }) };
+      yield { type: "complete" };
+    },
+  }, { reminderAlarms: { async reconcile(id) { schedules.push(id); return "exact"; }, async exactSettings() {}, async allowNotifications() {} } });
+  boot(controller);
+  await controller.sendMessage(turns[0]!.text);
+  const [original] = controller.localReminders("2026-12");
+  expect(original).toMatchObject({ title: "查到账", date: "2026-12-27", time: "09:00", revision: 1 });
+  for (const { text, name } of turns.slice(1)) {
+    const before = controller.localReminders("2026-12");
+    const reply = await controller.sendMessage(text);
+    if (!("cards" in reply)) throw new Error("missing change proposal");
+    expect(controller.localReminders("2026-12")).toEqual(before);
+    const id = reply.cards[0]!.id;
+    if (name !== "reminder.undo") await expect(controller.resolveAssistantReminder(id, "select")).resolves.toBe("pending");
+    await expect(controller.resolveAssistantReminder(id, "confirm")).resolves.toBe("confirmed");
+  }
+  const [restored, copy] = controller.localReminders("2026-12");
+  expect(restored).toMatchObject({ ...original, time: "15:00", revision: 3 });
+  expect(copy).toMatchObject({ title: "查到账", date: "2026-12-28", time: "15:00", revision: 1 });
+  expect(schedules).toEqual([original!.id, original!.id, copy!.id, undefined, original!.id]);
+  expect(states).toEqual([undefined, "active", "active", "active", "cancelled"]);
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+});
+
 it("snoozes only the selected reminder that already fired, retaining its calendar time", async () => {
   let schedules = 0;
   const { dir, controller } = openEnv({

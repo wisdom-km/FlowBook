@@ -22,6 +22,34 @@ it.each([undefined, "low", "off"] as const)("applies assistant reasoning only wh
   expect(requests[0]?.thinking).toEqual(reasoning === "off" ? { type: "disabled" } : undefined);
 });
 
+it.each(["headers", "body"] as const)("stops a slow %s with a specific message and no retry", async waitAt => {
+  let requests = 0;
+  const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: "json" }, vision: endpoint,
+    timeoutMs: 20, fetchFn: async (_url, init) => {
+      requests++;
+      const abort = new DOMException("aborted", "AbortError");
+      if (waitAt === "headers") {
+        return new Promise<Response>((_, reject) => init.signal.addEventListener("abort", () => reject(abort), { once: true }));
+      }
+      return new Response(new ReadableStream({
+        start(stream) {
+          const fallback = setTimeout(() => stream.close(), 150);
+          init.signal.addEventListener("abort", () => { clearTimeout(fallback); stream.error(abort); }, { once: true });
+        },
+      }));
+    } });
+  const { controller } = openEnv(gateway);
+  boot(controller);
+  await controller.sendMessage("提醒我明天9点核对款项");
+  const before = controller.localReminders("2026-12");
+  await expect(controller.sendMessage("那条稍后再叫我")).resolves.toMatchObject({
+    text: "助手请求超时，这次没有执行操作。请重试，或在日历中查看和编辑提醒。", cards: [],
+  });
+  expect(requests).toBe(1);
+  expect(controller.localReminders("2026-12")).toEqual(before);
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+});
+
 it.each(["native", "json"] as const)("runs the semantic controller through the %s provider HTTP adapter without any network", async mode => {
   const evidence: { call: unknown; directory: unknown; reply: unknown }[] = [];
   const gateway = createOpenAiGateway({

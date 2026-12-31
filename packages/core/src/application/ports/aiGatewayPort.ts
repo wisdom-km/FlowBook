@@ -71,6 +71,7 @@ export interface AiGatewayPort {
     readonly accountReferences?: readonly string[];
     readonly recentAccountReference?: string;
     readonly recentReminderReference?: string;
+    readonly recentReminderState?: "active" | "fired" | "cancelled";
     readonly sentAt?: string;
     readonly timeZone?: string;
   }): AsyncIterable<AssistantToolFrame>;
@@ -80,6 +81,7 @@ export interface AiGatewayPort {
 }
 
 export type AssistantToolFrame =
+  | { readonly type: "failure"; readonly reason: "timeout" | "transport" }
   | { readonly type: "start"; readonly transport: "native" | "json"; readonly name?: string }
   | { readonly type: "chunk"; readonly index: number; readonly text: string }
   | { readonly type: "complete" };
