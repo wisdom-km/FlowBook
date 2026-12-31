@@ -25,7 +25,7 @@ it.each(["json", "native"] as const)("reads an exact local account on the first 
   const { gateway, seen } = fixture([{ queryKind: "balances", accountRef: "A1" }], mode);
   const { controller } = openBooks("2026-12-31T08:00:00Z", gateway);
   const receipt = await controller.sendMessage("现金户余额");
-  expect(receipt).toMatchObject({ cards: [], financeRead: { rows: [{ label: "现金户", parts: ["5,000.00 CNY"] }] } });
+  expect(receipt).toMatchObject({ cards: [], financeRead: { rows: [{ label: "现金户", parts: ["5,000.00 CNY", "•••• 1234"] }] } });
   expect(seen[0]?.text).not.toContain("现金户");
   expect(seen[0]?.accountReferences).toEqual(["A1"]);
   expect("text" in receipt && receipt.text).not.toContain("5,000");
@@ -123,8 +123,68 @@ it("keeps duplicate account names ambiguous and resolves a unique spoken tail lo
       name: "现金户", cardLast4: tail, groupKind: "liquid", includeInNetWorth: true, openingBalanceMinor: 258, currency: "CNY" })));
   }
   expect(await controller.sendMessage("现金户余额")).not.toHaveProperty("financeRead");
-  expect(await controller.sendMessage("尾号五八零一那张")).toMatchObject({ financeRead: { rows: [{ parts: ["2.58 CNY"] }] } });
+  expect(await controller.sendMessage("尾号五八零一那张")).toMatchObject({ financeRead: { rows: [{ parts: ["2.58 CNY", "•••• 5801"] }] } });
   expect(seen[1]?.text).not.toMatch(/五八零一|5801/);
   expect(await controller.sendMessage("现金户尾号9999余额")).not.toHaveProperty("financeRead");
   expect(seen[2]?.text).not.toContain("9999");
+});
+
+it("grounds duplicate account clarification, two subsequent tails and a combined follow-up", async () => {
+  const { gateway, seen } = fixture([
+    { queryKind: "balances" },
+    { queryKind: "balances", accountRef: "A1" },
+    { queryKind: "balances", accountRef: "A1" },
+    { queryKind: "balances", accountRef: "A1", secondAccountRef: "A2", continuation: "previous" },
+  ]);
+  const { controller, actor, store } = openBooks(undefined, gateway);
+  for (const [id, tail, amount] of [["blue-a", "5801", 42198], ["blue-b", "1307", 318693]] as const) {
+    must(store.createAccount(actor, account({ id, workspaceId: "ws-p", name: "青禾银行", cardLast4: tail,
+      groupKind: "liquid", includeInNetWorth: true, openingBalanceMinor: amount, currency: "CNY" })));
+  }
+  expect(await controller.sendMessage("青禾银行还有多少钱")).not.toHaveProperty("financeRead");
+  expect(await controller.sendMessage("尾号五八零一那张")).toMatchObject({ financeRead: { facts: ["分币种合计 421.98 CNY"] } });
+  expect(seen[1]?.recentFinanceQuery).toMatchObject({ queryKind: "balances", pendingAccount: true });
+  expect(await controller.sendMessage("另一张尾号1307呢")).toMatchObject({ financeRead: { facts: ["分币种合计 3,186.93 CNY"] } });
+  expect(await controller.sendMessage("这两张卡合起来呢")).toMatchObject({ financeRead: { facts: ["分币种合计 3,608.91 CNY"] } });
+  expect(seen[3]?.recentFinanceQuery).toMatchObject({ accountReferences: ["A1", "A2"] });
+  expect(JSON.stringify(seen)).not.toMatch(/青禾银行|5801|1307|42198|318693/);
+});
+
+it("advances a relative month across the year boundary and resets category explicitly", async () => {
+  const { gateway } = fixture([
+    { queryKind: "subscriptions", period: "current_month" },
+    { queryKind: "subscriptions", period: "next_month", continuation: "previous" },
+    { queryKind: "bills", period: "current_month", categoryTitle: "餐饮" },
+    { queryKind: "bills", period: "current_month", categoryScope: "all", continuation: "previous" },
+  ]);
+  const { actor, controller, store } = openBooks("2026-12-20T08:00:00Z", gateway);
+  must(store.saveRecurringRule(actor, rule({ id: "january", name: "一月样本", amountMinor: 12000, nextRunDate: "2027-01-20" })));
+  must(store.saveCategory(actor, { id: "food", workspaceId: "ws-p", name: "餐饮", kind: "expense", iconKey: null, archivedAt: null }));
+  await controller.sendMessage("本月订阅的计划扣款总额是多少");
+  expect(await controller.sendMessage("下一月呢")).toMatchObject({
+    financeRead: { source: expect.stringContaining("2027-01-01"), facts: expect.arrayContaining(["期间计划 120.00 CNY"]) },
+  });
+  expect(await controller.sendMessage("只看这个月餐饮的消费")).toMatchObject({
+    financeRead: { source: expect.stringContaining("餐饮") },
+  });
+  expect(await controller.sendMessage("回到这个月，所有分类一起看")).toMatchObject({
+    financeRead: { source: expect.stringContaining("全部分类") },
+  });
+});
+
+it("redacts each tail in a multi-account request and presents masked identity locally", async () => {
+  const { gateway, seen } = fixture([
+    { queryKind: "balances", accountRef: "A1", secondAccountRef: "A2" },
+    { queryKind: "account_identity", accountRef: "A1" },
+  ]);
+  const { controller } = openBooks(undefined, gateway);
+  expect(await controller.sendMessage("我的两张卡尾号分别是1234和五六七八，合计余额有多少")).toMatchObject({
+    financeRead: { facts: ["分币种合计 6,000.00 CNY"],
+      rows: expect.arrayContaining([expect.objectContaining({ parts: ["1,000.00 CNY", "•••• 5678"] })]) },
+  });
+  expect(seen[0]?.text).toContain("A1和A2");
+  expect(seen[0]?.text).not.toMatch(/1234|五六七八/);
+  expect(await controller.sendMessage("现金户是什么币种")).toMatchObject({
+    cards: [], financeRead: { title: "个人账户身份", rows: [{ label: "现金户", parts: ["CNY"] }] },
+  });
 });

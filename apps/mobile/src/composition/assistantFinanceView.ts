@@ -7,17 +7,22 @@ const cycles: Record<BillingCycle, string> = { weekly: "每周", monthly: "每�
 const amount = (value: number, currency: Parameters<typeof formatDisplayMoney>[1]) => formatDisplayMoney(value, currency, false);
 type ReadResult = Exclude<ReturnType<typeof readAssistantFinance>, { kind: "unavailable" }>;
 
-export function renderFinanceRead(result: ReadResult): FinanceReadView {
+export function renderFinanceRead(result: ReadResult, tailOf: (id: string) => string | null): FinanceReadView {
   const paging = { page: result.page, pageCount: Math.max(1, Math.ceil(result.count / result.pageSize)) };
   if (result.kind === "balances") {
     return { ...paging, title: "个人账户余额", source: `本机账本 · 截至 ${result.asOf}`,
       facts: result.groups.map(group => `分币种合计 ${amount(group.amountMinor, group.currency)}`),
-      rows: result.rows.map(row => ({ id: row.id, label: row.name, detail: "account",
-        parts: [`${row.groupKind === "liability" ? "欠款 " : ""}${amount(row.amountMinor, row.currency)}`] })),
+      rows: result.rows.map(row => {
+        const tail = tailOf(row.id);
+        const balance = `${row.groupKind === "liability" ? "欠款 " : ""}${amount(row.amountMinor, row.currency)}`;
+        return { id: row.id, label: row.name, detail: "account",
+          parts: tail ? [balance, `•••• ${tail}`] : [balance] };
+      }),
     };
   }
   if (result.kind === "bills") {
-    return { ...paging, title: "个人账单", source: `本机已入账流水 · ${result.start} 至 ${result.end}`,
+    return { ...paging, title: "个人账单", source: [`本机已入账流水 · ${result.start} 至 ${result.end}`, result.category ?? "全部分类",
+      result.accountNames?.join("、") ?? "全部账户"].join(" · "),
       facts: [
         `支出 ${amount(result.expenseMinor, result.currency)}`,
         `退款 ${amount(result.refundMinor, result.currency)}`,

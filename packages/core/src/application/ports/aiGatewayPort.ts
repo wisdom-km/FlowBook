@@ -71,7 +71,12 @@ export interface AiGatewayPort {
     readonly text: string;
     readonly accountReferences?: readonly string[];
     readonly recentAccountReference?: string;
-    readonly recentFinanceQuery?: { readonly queryKind: FinanceQueryKind; readonly period?: FinancePeriod };
+    readonly recentFinanceQuery?: {
+      readonly queryKind: FinanceQueryKind;
+      readonly period?: FinancePeriod;
+      readonly pendingAccount?: true;
+      readonly accountReferences?: readonly string[];
+    };
     readonly recentReminderReference?: string;
     readonly recentReminderState?: "active" | "fired" | "cancelled";
     readonly sentAt?: string;

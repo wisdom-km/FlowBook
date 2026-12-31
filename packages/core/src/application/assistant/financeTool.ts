@@ -2,7 +2,7 @@ import { SUPPORTED_CURRENCIES, type CurrencyCode } from "../../domain/money";
 import { parseIsoDate } from "../../domain/recurring";
 import { stringToken, type WireObject } from "./assistantWire";
 
-export type FinanceQueryKind = "balances" | "bills" | "subscriptions";
+export type FinanceQueryKind = "balances" | "bills" | "subscriptions" | "account_identity";
 export type FinancePeriod = "current_month" | "previous_month" | "next_month" | "current_year" | "range";
 
 export interface FinanceProposal {
@@ -14,6 +14,7 @@ export interface FinanceProposal {
   readonly accountTitle?: string;
   readonly scope?: "all";
   readonly categoryTitle?: string;
+  readonly categoryScope?: "all";
   readonly subscriptionTitle?: string;
   readonly currency?: CurrencyCode;
   readonly period?: FinancePeriod;
@@ -26,12 +27,12 @@ export interface FinanceProposal {
 }
 
 export const financeWireKeys = [
-  "source", "queryKind", "accountRef", "secondAccountRef", "accountTitle", "scope", "categoryTitle", "subscriptionTitle",
+  "source", "queryKind", "accountRef", "secondAccountRef", "accountTitle", "scope", "categoryTitle", "categoryScope", "subscriptionTitle",
   "currency", "period", "month", "periodSource", "startDate", "endDate", "continuation", "page",
 ] as const;
 
 function isQueryKind(value: unknown): value is FinanceQueryKind {
-  return value === "balances" || value === "bills" || value === "subscriptions";
+  return value === "balances" || value === "bills" || value === "subscriptions" || value === "account_identity";
 }
 
 function isPeriod(value: unknown): value is FinancePeriod {
@@ -49,7 +50,7 @@ export function readFinanceProposal(args: WireObject, source: string): FinancePr
     if (typeof decoded !== "string" || !decoded.trim() || decoded.length > (key === "source" ? 2000 : 120)) return null;
     fields[key] = decoded;
   }
-  const { queryKind, accountRef, secondAccountRef, accountTitle, scope, categoryTitle, subscriptionTitle, currency,
+  const { queryKind, accountRef, secondAccountRef, accountTitle, scope, categoryTitle, categoryScope, subscriptionTitle, currency,
     period, month, periodSource, startDate, endDate, continuation } = fields;
   const rawPage = args.get("page");
   const page = typeof rawPage === "string" && /^[1-9]\d{0,3}$/.test(rawPage) ? Number(rawPage) : undefined;
@@ -63,9 +64,10 @@ export function readFinanceProposal(args: WireObject, source: string): FinancePr
       ((startDate || endDate) && period !== "range") ||
       (period === "range" && (startDate || endDate || !month) &&
         (!startDate || !endDate || !parseIsoDate(startDate).ok || !parseIsoDate(endDate).ok || !!month)) ||
-      (categoryTitle && queryKind !== "bills") || (subscriptionTitle && queryKind !== "subscriptions") ||
-      (queryKind === "balances" && (period || month || periodSource))) return null;
+      ((categoryTitle || categoryScope) && queryKind !== "bills") ||
+      (categoryScope && (categoryScope !== "all" || !!categoryTitle)) || (subscriptionTitle && queryKind !== "subscriptions") ||
+      ((queryKind === "balances" || queryKind === "account_identity") && (period || month || periodSource))) return null;
   return { kind: "finance-read", queryKind, source, accountRef, secondAccountRef, accountTitle,
-    scope: scope === "all" ? scope : undefined, categoryTitle, subscriptionTitle, currency: code,
+    scope: scope === "all" ? scope : undefined, categoryTitle, categoryScope: categoryScope === "all" ? categoryScope : undefined, subscriptionTitle, currency: code,
     period: isPeriod(period) ? period : undefined, month, periodSource, startDate, endDate, continuation: continuation === "previous" ? continuation : undefined, page };
 }

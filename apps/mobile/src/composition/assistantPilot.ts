@@ -1,22 +1,12 @@
 import { createAssistantToolExecution, type AssistantToolCall, type Workspace } from "@flowbook/core";
 import { readToolStream } from "../adapters/ai/assistantToolStream";
 import { bindAssistantFinance } from "./assistantFinanceTurn";
+import { resolveAssistantCard, type ScopedSimulation } from "./assistantPilotCards";
 import { prepareAssistantUtterance } from "./assistantUtterance";
 import { hasAssistantProposalEvidence } from "./assistantProposalEvidence";
 import type { AppControllerDeps } from "./appControllerTypes";
 import type { AssistantTurnDiagnostic, AssistantTurnReply, StoredCard } from "./chatThread";
 import type { bindReminders } from "./reminders";
-
-type Simulation = NonNullable<StoredCard["simulation"]>;
-interface ScopedSimulation {
-  readonly scope: string;
-  readonly requestId: string;
-  readonly state: Simulation;
-  readonly read?: () => string | null;
-  readonly applyReminder?: () => Promise<{ readonly ok: boolean; readonly text: string }>;
-  readonly reminderSelectionValid?: () => boolean;
-  busy?: boolean;
-}
 
 export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string, hidden: () => boolean) {
   const finance = bindAssistantFinance(deps);
@@ -82,7 +72,11 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       call = { name: "account.lookup", arguments: { reference: "A1" } };
     } else {
       if (!gateway?.proposeAssistantTool) return { text: "当前账本没有匹配账户，请核对名称。" };
-      const request = prepareAssistantUtterance(text, list(), recent?.scope === initialScope ? recent.accountId : undefined, finance.tailOf);
+      const previous = finance.recent(initialScope);
+      const awaitingAccount = finance.awaitingAccount(initialScope);
+      finance.clear();
+      const request = prepareAssistantUtterance(text, list(), recent?.scope === initialScope ? recent.accountId : undefined,
+        finance.tailOf, previous?.recentAccounts);
       if (!request) {
         done("privacy_review");
         return { text: "请移除敏感资料或改用本机账户页面，再试一次。" };
@@ -95,7 +89,10 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         decision = await readToolStream(gateway.proposeAssistantTool({
           requestId, text: request.utterance, accountReferences: [...references.keys()],
           recentAccountReference: request.recentAccountReference, sentAt, timeZone: context.timeZone,
-          recentFinanceQuery: finance.recent(initialScope),
+          recentFinanceQuery: previous || awaitingAccount ? {
+            queryKind: previous?.query.kind ?? "balances", period: previous?.period, pendingAccount: awaitingAccount ? true : undefined,
+            accountReferences: request.priorReferences,
+          } : undefined,
           recentReminderReference: frozenReminder.reference, recentReminderState: frozenReminder.state,
         }));
       } catch {
@@ -106,8 +103,14 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         done("scope");
         return { text: "当前状态已变化，请重新发起操作。" };
       }
+      if (request.ambiguousAccount && (decision?.kind === "finance-read" || decision?.kind === "clarify" ||
+          (decision?.kind === "tool" && decision.call.name === "account.lookup"))) {
+        finance.accountClarification(initialScope);
+        done("finance_clarify");
+        return { text: "当前个人账本有多个同名账户，请补充卡片尾号。" };
+      }
       if (decision?.kind === "finance-read") {
-        const result = finance.read(decision, request.utterance, workspace, initialScope, references, list(), sentAt);
+        const result = finance.read(decision, request.utterance, workspace, initialScope, references, list(), sentAt, previous);
         done(result.financeRead ? "finance_read" : "finance_clarify");
         return result;
       }
@@ -137,7 +140,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           return { text: (await prepared.apply()).text };
         }
         const id = deps.entryId();
-        const state: Simulation = { kind: "reminder", status: "pending", reminderAction: "create", result: prepared.detail };
+        const state: ScopedSimulation["state"] = { kind: "reminder", status: "pending", reminderAction: "create", result: prepared.detail };
         cards.set(id, { scope: initialScope, requestId, state, applyReminder: async () => {
           return active() && !hidden() && deps.gateway === gateway ? prepared.apply()
             : { ok: false, text: "当前状态已变化，请重新发起操作。" };
@@ -188,7 +191,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           return { text: "请明确一条原提醒及需要变更的日期和时间。" };
         }
         const id = deps.entryId();
-        const state: Simulation = { kind: "reminder", status: "pending", reminderAction: action,
+        const state: ScopedSimulation["state"] = { kind: "reminder", status: "pending", reminderAction: action,
           reminderCandidate: candidate, result: prepared.detail };
         cards.set(id, { scope: initialScope, requestId, state,
           reminderSelectionValid: () => inScope() && prepare()?.ok === true,
@@ -225,7 +228,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
                   const prepared = prepare();
                   if (!prepared.ok) return null;
                   const id = deps.entryId();
-                  const state: Simulation = { kind: "reminder", status: "pending", reminderAction: "copy", result: prepared.detail };
+                  const state: ScopedSimulation["state"] = { kind: "reminder", status: "pending", reminderAction: "copy", result: prepared.detail };
                   cards.set(id, { scope: initialScope, requestId, state, applyReminder: async () => {
                     const current = valid() ? prepare() : null;
                     return current?.ok ? current.apply() : { ok: false, text: "提醒已变化，请重新发起操作。" };
@@ -241,7 +244,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             const prepared = reminder.prepareUndo(workspace, initialScope, text, decision.source);
             if (!prepared) return { text: "没有可撤销的提醒取消。" };
             const id = deps.entryId();
-            const state: Simulation = { kind: "reminder", status: "pending", reminderAction: "undo", result: prepared.detail };
+            const state: ScopedSimulation["state"] = { kind: "reminder", status: "pending", reminderAction: "undo", result: prepared.detail };
             cards.set(id, { scope: initialScope, requestId, state, applyReminder: async () => {
               return active() && !hidden() && deps.gateway === gateway && frozenReminder.valid() ? prepared.apply()
                 : { ok: false, text: "当前状态已变化，请重新发起操作。" };
@@ -276,7 +279,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           const id = deps.entryId();
           const needsSelection = decision.targetKind === "reference" && !(decision.action === "copy" && decision.targetTitle);
           const valid = () => active() && !hidden() && deps.gateway === gateway && frozenReminder.valid();
-          const state: Simulation = { status: "pending", kind: "reminder", result: `${title}：${prepared.detail}`,
+          const state: ScopedSimulation["state"] = { status: "pending", kind: "reminder", result: `${title}：${prepared.detail}`,
             reminderAction: decision.action, reminderCandidate: needsSelection ? frozenReminder.description : undefined };
           if (needsSelection && !state.reminderCandidate) return { text: "请提供提醒的日期和事项名称。" };
           cards.set(id, { scope: initialScope, requestId, state, reminderSelectionValid: valid, applyReminder: async () => {
@@ -293,7 +296,6 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           return { text: "无法核对提醒状态，请在日历查看。" };
         }
       }
-      if (decision?.kind !== "tool") finance.clear();
       if (decision && decision.kind !== "tool") {
         done(decision.kind);
         if (decision.kind === "clarify" && (!decision.reason || decision.reason === "intent")) {
@@ -321,7 +323,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     const id = deps.entryId();
     if (semantic && call.name === "account.lookup") {
       const target = call;
-      const state: Simulation = { status: "pending", kind: "account" };
+      const state: ScopedSimulation["state"] = { status: "pending", kind: "account" };
       cards.set(id, { scope: initialScope, requestId, state, read: () => {
         if (hidden() || deps.gateway !== gateway) return null;
         const result = runner.execute(id, target);
@@ -341,33 +343,14 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       return { text: `${receipt.account.name} · ${receipt.account.currency} · 当前个人账本` };
     }
     if (receipt.status !== "preview") return { text: "请核对账户或模拟金额。" };
-    const state: Simulation = { status: "pending" };
+    const state: ScopedSimulation["state"] = { status: "pending" };
     cards.set(id, { scope: initialScope, requestId, state });
     return { text: "这是模拟操作，确认后会显示演练结果。", card: {
       id, title: "模拟记账", amountMinor: receipt.amountMinor, currency: "CNY", workspaceType: "personal", simulation: state,
     } satisfies StoredCard };
   }
 
-  function resolve(id: string, decision: "confirm" | "cancel"): Simulation["status"] {
-    const card = cards.get(id);
-    if (!card) return "expired";
-    if (card.applyReminder) return card.state.status;
-    if (card.state.status !== "pending") return card.state.status;
-    if (card.scope !== scope()) card.state.status = "expired";
-    else if (decision === "cancel") card.state.status = "cancelled";
-    else if (!card.read) card.state.status = "confirmed";
-    else {
-      const result = card.read();
-      if (result) card.state.result = result;
-      card.state.status = result ? "confirmed" : "expired";
-    }
-    deps.logger.info("assistant_tool_pilot", card.requestId, "mobile.assistant", {
-      route: "simulation", reason_code: card.state.status,
-    });
-    return card.state.status;
-  }
-
-  async function resolveReminder(id: string, decision: "select" | "confirm" | "cancel"): Promise<Simulation["status"]> {
+  async function resolveReminder(id: string, decision: "select" | "confirm" | "cancel"): Promise<ScopedSimulation["state"]["status"]> {
     const card = cards.get(id);
     if (!card?.applyReminder) return "expired";
     if (card.busy || card.state.status !== "pending") return card.state.status;
@@ -396,5 +379,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     return card.state.status;
   }
 
-  return { handle, resolve, resolveReminder };
+  return { handle, resolveReminder,
+    resolve: (id: string, decision: "confirm" | "cancel") => resolveAssistantCard(cards, scope(), deps.logger, id, decision),
+  };
 }

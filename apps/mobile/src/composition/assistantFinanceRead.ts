@@ -109,7 +109,8 @@ function bills(env: FinanceEnv, accounts: readonly Account[], query: Extract<Ass
   const summary = summarizePersonalPeriod(flows, { mode: "custom_range", year: 0, month: 0, quarter: 0,
     startDate: range.start, endDate: range.end });
   rows.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
-  return { kind: "bills" as const, ...range, ...pageOf(rows, page), ...summary, currency: workspace.baseCurrency,
+  return { kind: "bills" as const, ...range, ...pageOf(rows, page), ...summary, currency: workspace.baseCurrency, category: query.categoryId ? names.get(query.categoryId) : undefined,
+    accountNames: query.accountIds ? accounts.map(account => account.name) : undefined,
     refundMinor: subtractMinor(summary.expenseMinor, summary.netExpenseMinor),
     categories: summary.categories.map(row => ({ ...row, name: names.get(row.categoryId) ?? "未分类" })) };
 }

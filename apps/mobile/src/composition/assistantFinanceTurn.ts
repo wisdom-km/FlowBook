@@ -12,6 +12,7 @@ interface Completed {
   readonly scope: string;
   readonly query: AssistantFinanceQuery;
   readonly period?: FinancePeriod;
+  readonly recentAccounts: readonly string[];
 }
 
 function monthIndex(value: string): number {
@@ -26,15 +27,21 @@ function monthsIn(text: string, defaultYear: string): readonly string[] {
 
 function financeRange(decision: FinanceProposal, text: string, today: string, previous?: AssistantFinanceQuery) {
   const year = today.slice(0, 4);
-  const months = [...new Set(monthsIn(text.normalize("NFKC"), year))];
+  const normalized = text.normalize("NFKC");
+  const relativeMonths = /(?:上|下)(?:一|个)?(?:个)?月|本月|(?:这|当)个月/g;
+  const offsets = [...new Set([...normalized.matchAll(relativeMonths)].map(([phrase]) =>
+    phrase!.startsWith("上") ? -1 : phrase!.startsWith("下") ? 1 : 0))];
+  const months = [...new Set(monthsIn(normalized.replace(relativeMonths, " "), year))];
   if (decision.startDate && decision.endDate) {
     if (!text.includes(decision.startDate) || !text.includes(decision.endDate)) return null;
     return { start: decision.startDate, end: decision.endDate };
   }
-  if (months.length > 1) return null;
+  if (months.length > 1 || offsets.length > 1 || (months.length && offsets.length)) return null;
   const base = selectionFor(today, decision.period === "current_year" ? "year" : "month");
   const shift = decision.period === "previous_month" ? -1 : decision.period === "next_month" ? 1 : 0;
-  const relative = periodDateRange(shift ? shiftPersonalPeriod(base, shift) : base);
+  if (offsets.length && decision.period && (decision.period === "current_year" || decision.period === "range" || offsets[0] !== shift)) return null;
+  const offset = offsets[0] ?? shift;
+  const relative = periodDateRange(offset ? shiftPersonalPeriod(base, offset) : base);
   const quote = decision.periodSource;
   if (quote && !text.includes(quote)) return null;
   const explicit = months[0] ?? (decision.month && text.includes(decision.month) ? decision.month : undefined);
@@ -47,12 +54,12 @@ function financeRange(decision: FinanceProposal, text: string, today: string, pr
     if (!quote || !decision.period || decision.period === "range" || decision.period === "current_year" ||
         !parseIsoDate(decision.month + "-01").ok || relative.startDate.slice(0, 7) !== decision.month) return null;
   }
-  if (!decision.period && previous && previous.kind !== "balances") return { start: previous.start, end: previous.end };
+  if (!decision.period && !offsets.length && previous && previous.kind !== "balances") return { start: previous.start, end: previous.end };
   return { start: relative.startDate, end: relative.endDate };
 }
 
 function accountIdsFor(decision: FinanceProposal, text: string, refs: ReadonlyMap<string, string>, accounts: readonly Account[],
-  previous?: AssistantFinanceQuery) {
+  previousAccounts: readonly string[]) {
   if (text.includes("【同名账户待核对】") || text.includes("【尾号待核对】")) return null;
   const mentioned = new Set(text.match(/\bA[1-9]\d{0,3}\b/g) ?? []);
   const proposed = [decision.accountRef, decision.secondAccountRef].filter((ref): ref is string => ref !== undefined);
@@ -60,7 +67,7 @@ function accountIdsFor(decision: FinanceProposal, text: string, refs: ReadonlyMa
   if (proposed.length) {
     const candidates = proposed.map(ref => refs.get(ref));
     if (candidates.some((id, index) => !id || !accounts.some(account => account.id === id) ||
-      (!mentioned.has(proposed[index]!) && !previous?.accountIds?.includes(id)))) return null;
+      (!mentioned.has(proposed[index]!) && !previousAccounts.includes(id)))) return null;
     return candidates as string[];
   }
   if (decision.accountTitle) {
@@ -72,25 +79,38 @@ function accountIdsFor(decision: FinanceProposal, text: string, refs: ReadonlyMa
 }
 
 export function bindAssistantFinance(deps: AppControllerDeps) {
+  const tailOf = (id: string) => {
+    const profile = deps.store.readAccountProfile(deps.actor, id);
+    return profile.ok ? profile.value.cardLast4 : null;
+  };
   let last: Completed | undefined;
+  let pendingAccountScope: string | undefined;
   return {
-    clear() { last = undefined; },
-    tailOf(id: string) {
-      const profile = deps.store.readAccountProfile(deps.actor, id);
-      return profile.ok ? profile.value.cardLast4 : null;
-    },
+    clear() { last = undefined; pendingAccountScope = undefined; },
+    accountClarification(scope: string) { pendingAccountScope = scope; last = undefined; },
+    awaitingAccount(scope: string): boolean { return pendingAccountScope === scope; },
+    tailOf,
     recent(scope: string) {
-      return last?.scope === scope ? { queryKind: last.query.kind, period: last.period } : undefined;
+      return last?.scope === scope ? last : undefined;
     },
     read(decision: FinanceProposal, text: string, workspace: Workspace, scope: string,
-      refs: ReadonlyMap<string, string>, accounts: readonly Account[], sentAt: string): AssistantTurnReply {
-      const previous = last;
+      refs: ReadonlyMap<string, string>, accounts: readonly Account[], sentAt: string, previous: Completed | undefined): AssistantTurnReply {
       last = undefined;
+      pendingAccountScope = undefined;
       if (decision.source !== text) return { text: "请明确本次要查询的账户、日期或范围。" };
       const earlier = decision.continuation && previous?.scope === scope && previous.query.kind === decision.queryKind ? previous.query : undefined;
-      if (decision.continuation && !earlier) return { text: "没有可承接的同账本查询，请重新指定查询内容。" };
-      const resolved = accountIdsFor(decision, text, refs, accounts, earlier);
+      const resolved = accountIdsFor(decision, text, refs, accounts, earlier ? previous!.recentAccounts : []);
       if (resolved === null) return { text: "请核对账户名称或补充卡片尾号。" };
+      if (decision.queryKind === "account_identity") {
+        const account = resolved?.length === 1 ? accounts.find(row => row.id === resolved[0]) : undefined;
+        return account ? { text: "已核对本机账户。", financeRead: {
+          title: "个人账户身份", source: "当前个人账本", facts: [], page: 1, pageCount: 1,
+          rows: [{ id: account.id, label: account.name, parts: [account.currency], detail: "account" }],
+        } } : { text: "请指定单个账户或卡片尾号。" };
+      }
+      if (decision.continuation && !earlier && (decision.queryKind !== "balances" || !resolved?.length)) {
+        return { text: "没有可承接的同账本查询，请重新指定查询内容。" };
+      }
       const accountIds = decision.scope === "all" ? undefined : resolved ?? earlier?.accountIds;
       if (decision.queryKind === "balances" && !accountIds && decision.scope !== "all") {
         return { text: "请指定一张卡或补充尾号。需要合看时可明确查询全部个人账户。" };
@@ -106,12 +126,16 @@ export function bindAssistantFinance(deps: AppControllerDeps) {
         if (!range) return { text: "请明确需要查询的月份或起止日期。" };
         if (decision.queryKind === "bills") {
           const listed = decision.categoryTitle ? deps.store.listCategories(deps.actor, workspace.id) : undefined;
-          const matching = listed?.ok ? listed.value.filter(category => category.name === decision.categoryTitle) : [];
-          if (decision.categoryTitle && (!text.includes(decision.categoryTitle) || matching.length !== 1)) {
-            return { text: "请核对要筛选的账单分类。" };
+          const available = listed?.ok ? listed.value : [];
+          const matching = available.filter(category => category.name === decision.categoryTitle);
+          if (decision.categoryTitle && (matching.length !== 1 ||
+              (!text.includes(decision.categoryTitle) && (earlier?.kind !== "bills" || earlier.categoryId !== matching[0]?.id)))) {
+            const choices = [...new Set(available.map(category => category.name))].slice(0, 8);
+            return { text: choices.length ? `请用本机的完整分类名重新指定账单。可选：${choices.join("、")}。` : "请核对要筛选的账单分类。" };
           }
           query = { kind: "bills", ...range, accountIds, currency, page,
-            categoryId: matching[0]?.id ?? (earlier?.kind === "bills" ? earlier.categoryId : undefined) };
+            categoryId: decision.categoryScope === "all" ? undefined
+              : matching[0]?.id ?? (earlier?.kind === "bills" ? earlier.categoryId : undefined) };
         } else {
           if (decision.subscriptionTitle && !text.includes(decision.subscriptionTitle)) return { text: "请提供完整订阅名称。" };
           query = { kind: "subscriptions", ...range, accountIds, currency, page,
@@ -125,8 +149,11 @@ export function bindAssistantFinance(deps: AppControllerDeps) {
         return { text: "本机账本读取失败，请重试。" };
       }
       if (result.kind === "unavailable") return { text: "无法核对当前个人账本的查询范围。请确认后重试。" };
-      last = { scope, query, period: decision.period };
-      return { text: "已读取本机账本。", financeRead: renderFinanceRead(result) };
+      const recentAccounts = query.kind === "balances" && query.accountIds
+        ? [...new Set([...query.accountIds, ...(previous?.query.kind === "balances" ? previous.recentAccounts : [])])].slice(0, 2)
+        : query.accountIds ?? [];
+      last = { scope, query, period: decision.period, recentAccounts };
+      return { text: "已读取本机账本。", financeRead: renderFinanceRead(result, tailOf) };
     },
   };
 }
