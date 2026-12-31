@@ -194,8 +194,7 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
     requestId: string,
     fields: AiLog,
   ): void {
-    const logger = options.logger;
-    logger[level](event, requestId, MODULE, aiFields(fields));
+    options.logger[level](event, requestId, MODULE, aiFields(fields));
   }
 
   const mode = options.chat.assistantToolMode;
