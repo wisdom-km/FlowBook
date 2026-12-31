@@ -169,7 +169,8 @@ describe("phase 9 ui v3 contract", () => {
     expect(home).toContain("messages.length, tailId, live.length, liveThinking.length, pending");
     const thread = source("src/composition/chatThread.ts");
     expect(thread).toContain("liveRates");
-    expect(thread).toContain('accrualPeriod: todayOf(deps.now()).slice(0, 7)');
+    expect(thread).toContain("const today = financeDay(deps.now(), workspace.type)");
+    expect(thread).toContain('accrualPeriod: today.slice(0, 7)');
   });
 
   it("keeps the review fixes for the mark, shares, bubble, touch targets, and dock", () => {
