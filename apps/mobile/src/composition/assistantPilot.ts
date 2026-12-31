@@ -22,7 +22,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   let recent: { readonly scope: string; readonly accountId: string } | undefined;
 
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
-    reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "freezeReference" | "targetMatches" | "prepareCreate" | "prepareReschedule" | "prepareCopy" | "prepareSnooze" | "cancellationTarget" | "cancelRecent" | "undoCancellation">,
+    reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "freezeReference" | "targetMatches" | "prepareCreate" | "prepareReschedule" | "prepareCopy" | "prepareSnooze" | "cancellationTarget" | "cancelRecent" | "prepareUndo">,
   ): Promise<{ readonly text: string; readonly card?: StoredCard } | null> {
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
     const simulation = /^模拟记账\s*([0-9]+)(?:\.([0-9]{1,2}))?\s*元$/.exec(text.normalize("NFKC").trim());
@@ -99,7 +99,12 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           done("reminder_evidence");
           return { text: "请核对提醒的日期、时间和事项，填写明确的未来时间。" };
         }
-        if (decision.claim === text && !/[“”「」『』"？?]/u.test(text)) {
+        const { independentSource, title } = decision;
+        const recentTitle = frozenReminder.title;
+        const independent = independentSource && recentTitle && text.includes(independentSource) &&
+          independentSource.includes(title) && independentSource !== title && !independentSource.includes(decision.source) &&
+          !title.includes(recentTitle) && !recentTitle.includes(title);
+        if ((!frozenReminder.reference || independent) && decision.claim === text && !/[“”「」『』"？?]/u.test(text)) {
           done("reminder_create");
           return { text: (await prepared.apply()).text };
         }
@@ -139,8 +144,17 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             return { text: "没有匹配到单一提醒。请核对事项、日期和时间。" };
           }
           if (decision.action === "undo") {
+            const prepared = reminder.prepareUndo(workspace, initialScope, text, decision.source);
+            if (!prepared) return { text: "没有可撤销的提醒取消。" };
+            const id = deps.entryId();
+            const state: Simulation = { kind: "reminder", status: "pending", reminderAction: "undo", result: prepared.detail };
+            cards.set(id, { scope: initialScope, requestId, state, applyReminder: async () => {
+              return active() && !hidden() && deps.gateway === gateway && frozenReminder.valid() ? prepared.apply()
+                : { ok: false, text: "当前状态已变化，请重新发起操作。" };
+            } });
             done("reminder_proposal");
-            return { text: await reminder.undoCancellation(workspace, initialScope, text, decision.source) };
+            return { text: "请核对要恢复的提醒。", card: { id, title: "恢复提醒", amountMinor: null,
+              workspaceType: "personal", simulation: state } };
           }
           const title = { cancel: "取消提醒", copy: "复制提醒", reschedule: "改期提醒", snooze: "稍后提醒" }[decision.action];
           let prepared;

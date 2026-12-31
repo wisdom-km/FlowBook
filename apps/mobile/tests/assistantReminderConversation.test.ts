@@ -12,7 +12,7 @@ it("reschedules the same personal reminder from a follow-up and fences its refer
     async *proposeAssistantTool(request) {
       proposals.push(request.recentReminderReference);
       yield { type: "start", transport: "json" };
-      const proposal = request.text === "撤销" || request.text === "我后悔了，把刚才取消的那条恢复一下"
+      const proposal = request.text === "撤销" || request.text === "我后悔了，把刚才取消的那条恢复一下" || request.text === "我说的是别取消核对款项提醒，留着"
         ? { name: "reminder.undo", arguments: { reference: "R1", source: request.text } }
         : request.text === "后天也提醒"
           ? { name: "reminder.copy", arguments: { reference: "R1", source: "后天", date: "2026-12-28" } }
@@ -54,14 +54,22 @@ it("reschedules the same personal reminder from a follow-up and fences its refer
   await expect(controller.resolveAssistantReminder(cancellation.cards[0]!.id, "select")).resolves.toBe("pending");
   await expect(controller.resolveAssistantReminder(cancellation.cards[0]!.id, "confirm")).resolves.toBe("confirmed");
   expect(controller.localReminders("2026-12")).toEqual([copy]);
-  await controller.sendMessage("我后悔了，把刚才取消的那条恢复一下");
+  const wrongUndo = await controller.sendMessage("我说的是别取消核对款项提醒，留着");
+  expect(controller.localReminders("2026-12")).toEqual([copy]);
+  if (!("cards" in wrongUndo)) throw new Error("missing undo reply");
+  await expect(controller.resolveAssistantReminder(wrongUndo.cards[0]!.id, "cancel")).resolves.toBe("cancelled");
+  const undo = await controller.sendMessage("我后悔了，把刚才取消的那条恢复一下");
+  if (!("cards" in undo)) throw new Error("missing undo preview");
+  expect(undo.cards[0]).toMatchObject({ simulation: "pending", toolResult: expect.stringContaining("核对款项") });
+  expect(controller.localReminders("2026-12")).toEqual([copy]);
+  await expect(controller.resolveAssistantReminder(undo.cards[0]!.id, "confirm")).resolves.toBe("confirmed");
   expect(controller.localReminders("2026-12")).toEqual([{ ...old, time: "15:00", revision: 3 }, copy]);
   await controller.sendMessage("撤销");
   expect(reconciled).toEqual([old.id, old.id, copy.id, undefined, old.id]);
   switchTo(controller, companyId);
   switchTo(controller, personalId);
   await controller.sendMessage("改到下午三点");
-  expect(proposals).toEqual(["R1", "R1", "R1", "R1", "R1", undefined]);
+  expect(proposals).toEqual(["R1", "R1", "R1", "R1", "R1", "R1", undefined]);
   expect(controller.localReminders("2026-12")).toEqual([{ ...old, time: "15:00", revision: 3 }, copy]);
   expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
 });

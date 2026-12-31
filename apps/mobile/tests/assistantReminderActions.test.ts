@@ -46,6 +46,8 @@ it.each([
   ["native", "2026-12-27", "10:00", "给核对款项定个闹钟，就明天早上八点吧", "reject"],
   ["json", "2026-12-27", "08:00", "她说“给核对款项定个闹钟，就明天早上八点吧”", "preview"],
   ["json", "2026-12-27", "08:00", "先按明天早上八点核对款项，不过别定闹钟", "clarify"],
+  ["native", "2026-12-28", "09:00", "信用卡还款后天也提醒", "active-context"],
+  ["json", "2026-12-27", "08:00", "给核对款项定个闹钟，就明天早上八点吧", "distinct"],
 ] as const)("checks semantic reminder creation with %s date %s time %s: %s", async (transport, date, time, text, outcome) => {
   const { controller } = openEnv({
     async streamChat() { return err(domainError("gateway_failed", "unused")); },
@@ -53,7 +55,10 @@ it.each([
     async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
     async *proposeAssistantTool() {
       const name = "reminder.create";
-      const args = { date, time, title: "核对款项", source: "明天早上八点", claim: text,
+      const args = { date, ...(outcome === "active-context" ? {} : { time }),
+        title: outcome === "active-context" ? "信用卡还款" : "核对款项",
+        source: outcome === "active-context" ? "后天" : "明天早上八点", claim: text,
+        independentSource: outcome === "active-context" ? text : outcome === "distinct" ? "给核对款项定个闹钟" : undefined,
         commitment: outcome === "clarify" ? "uncertain" : "explicit" };
       if (transport === "native") yield { type: "start", transport, name };
       else yield { type: "start", transport };
@@ -62,9 +67,15 @@ it.each([
     },
   });
   boot(controller);
+  if (outcome === "active-context" || outcome === "distinct") await controller.sendMessage("提醒我明天9点还款");
+  const before = controller.localReminders("2026-12");
   const reply = await controller.sendMessage(text);
   if (!("cards" in reply)) throw new Error("missing reply");
-  if (outcome !== "direct") expect(controller.localReminders("2026-12")).toEqual([]);
+  if (outcome !== "direct" && outcome !== "distinct") expect(controller.localReminders("2026-12")).toEqual(before);
+  if (outcome === "active-context") {
+    expect(reply.cards[0]).toMatchObject({ simulation: "pending" });
+    return;
+  }
   if (outcome === "reject" || outcome === "clarify") {
     expect(reply.cards).toEqual([]);
     return;
@@ -76,7 +87,7 @@ it.each([
     return;
   }
   expect(reply.cards).toEqual([]);
-  expect(controller.localReminders("2026-12")).toMatchObject([{ date, time, title: "核对款项" }]);
+  expect(controller.localReminders("2026-12")).toMatchObject([{ date, time, title: "核对款项" }, ...before]);
   expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
 });
 
