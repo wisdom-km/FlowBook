@@ -16,6 +16,11 @@ export function localDay(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+export function expandCompactDayPart(text: string): string {
+  return text.normalize("NFKC").replace(/([今明])([早晨晚])(?=\s*[0-9零一二两三四五六七八九十])/gu,
+    (_, day: string, period: string) => `${day}天${period === "晚" ? "晚上" : "早上"}`);
+}
+
 export function reminderTime(fields: ReminderFields): number | null {
   if (!fields.title.trim() || fields.title.trim().length > 120 ||
       !/^\d{4}-\d{2}-\d{2}$/.test(fields.date) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(fields.time)) return null;

@@ -1,13 +1,13 @@
 import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
 import {
-  isLocalReminderCategory, isReminderRequest, localDay, parseReminderRequest, reminderTime,
+  expandCompactDayPart, isLocalReminderCategory, isReminderRequest, localDay, parseReminderRequest, reminderTime,
   type LocalReminderCategory, type ReminderFields, type ReminderProposalTarget, type Workspace,
 } from "@flowbook/core";
 import {
   countReminderTargets, deleteLocalReminder, findReminder, queryReminders, saveLocalReminder, snoozeLocalReminder, type LocalReminder,
 } from "../adapters/sqlite/localReminders";
 import type { AppControllerDeps } from "./appControllerTypes";
-import { expandCompactDayPart, hasRescheduleTimeEvidence, matchesClaimedReminderTime, reminderDatesIn } from "./reminderTimeEvidence";
+import { hasRescheduleTimeEvidence, matchesClaimedReminderTime, reminderDatesIn } from "./reminderTimeEvidence";
 
 export type AlarmStatus = "exact" | "approximate" | "blocked" | "unavailable";
 export interface ReminderAlarmPort {

@@ -1,4 +1,4 @@
-import { localDay, readAssistantDecision, type AiGatewayPort, type AssistantToolFrame } from "@flowbook/core";
+import { localDay, normalizeAssistantJson, readAssistantDecision, type AiGatewayPort, type AssistantToolFrame } from "@flowbook/core";
 
 type ToolRequest = Parameters<NonNullable<AiGatewayPort["proposeAssistantTool"]>>[0];
 export type AssistantGatewayMode = "native" | "json";
@@ -94,24 +94,20 @@ function nativeInstruction(state: ToolRequest["recentReminderState"]) {
 
 function jsonInstruction(state: ToolRequest["recentReminderState"]) {
   const lines = [
-    '按整个 utterance 的最终意图，只输出一个 JSON。明确否定、撤回、假设、引述或要求保留不变时，不为该事项提议操作。无请求 {"kind":"none"}，问答 {"kind":"answer"}，不确定 {"kind":"clarify"}。',
-    '工具格式 {"name":"点分工具名","arguments":{...}}。只抽取证据，应用核对对象。引文逐字取自 utterance，日期参考 calendar，时刻 HH:mm。省略未明说的可选项（?）。',
-    "account.lookup(reference,source) 只用已给引用；ledger.simulate(amountMinor,source,superseded?) 仅演练，整数分，superseded 是被更正金额引文。",
-    "reminder.list(date,source,scope,querySource,offsetDays?,targetTitle?) 仅用户要求查看；日期引文 source，完整话语 querySource。scope 为 day 或 item，item 须附事项全名。",
-    "reminder.create(date,title,source,claim,commitment,time?,independentSource?) 只建独立事项。source 引用日期和钟点，title 引用事项，claim 为完整话语。明确才填 explicit，有近期项时另引独立新增指令。",
+    '只输出一层 JSON，用 action 标明用户最终意图。否定、撤回、假设、引述或要求保留不变，用 {"action":"none"}。问答用 answer，判断不清用 clarify。引文逐字取自 utterance，省略未给出的可选项（?）。应用核算日期和时刻。',
+    'account.lookup(reference,source) 使用已有账户引用；ledger.simulate(amountMinor,source,superseded?) 只演练，整数分，被更正金额取 superseded 引文。',
+    'reminder.list_day(source,offsetDays?) 查看整天；reminder.list_item(source,targetTitle,offsetDays?) 查看指定事项。source 引用日期，offsetDays 仅日期无法直接读取时给距今天的日数。',
+    'reminder.create(source,title,claim,commitment,independentSource?) 仅建独立事项。source 引用日期和钟点，claim 为完整原话，commitment 明确则 explicit，否则 uncertain。已有事项时另引独立新增指令。',
   ];
-  if (state === undefined) {
-    lines.push('新增示例 {"name":"reminder.create","arguments":{"date":"2031-06-16","time":"19:00","title":"浇水","source":"明晚七点","claim":"明晚七点叫我浇水","commitment":"explicit"}}。实际以用户的日期和原话为准。');
-  }
   if (state === "active" || state === "fired") {
     lines.push(
-      "复制是同一事项加在另一天，原项原时刻保留；事项不同不能当成复制。改期是替换时刻；取消是移除原项。提到哪个事项就引哪个全名，保留所有事项修饰语，日期和钟点分开。",
-      '复制 {"name":"reminder.copy","arguments":{"reference":"R1","source":"后天","targetTitle":"交水费","targetDateSource":"明天"}}。source 仅目的日期引文；只指代时用 targetSource 代替 targetTitle。缺原对象引文则两者均省略，由用户选择。只在用户明示原日期或原钟点时附 targetDateSource 或 targetTimeSource；应用复算，不输出日期值。',
-      '改期 reminder.reschedule(reference,time,source,targetKind,targetSource,targetTitle?)，source 引用新时间。取消 reminder.cancel(reference,source,targetKind,targetSource,targetTitle?)，source 引用取消要求。具名用 explicit 并附全名，未具名用 reference。原值有明示才附成对的 targetDate/targetDateSource 或 targetTime/targetTimeSource。',
+      '复制在另一天增加同一事项，保留原项原时刻。事项不同不能当成复制。改期替换时刻，取消移除原项。保留事项全名的修饰语，日期和钟点单独引证。',
+      '复制 {"action":"reminder.copy","source":"后天","targetTitle":"交水费","targetDateSource":"明天"}。source 仅新日期。未命名时用 targetSource 引用指代；原目标完全没引文可省略两者，由用户选。仅原话明确给出原日或原钟点时填 targetDateSource 或 targetTimeSource。',
+      'reminder.reschedule(source,targetTitle 或 targetSource,targetDateSource?,targetTimeSource?) 中 source 是新钟点引文。reminder.cancel 使用同样字段，source 是取消要求。无需抄近期引用。',
     );
     if (state === "fired") lines.push("reminder.snooze 同取消字段，仅已响提醒延后五分钟。");
   }
-  if (state === "cancelled") lines.push("reminder.undo(reference,source) 恢复刚取消的事项，source 引用恢复指令。");
+  if (state === "cancelled") lines.push("reminder.undo(source) 恢复刚取消的事项，source 引用恢复要求。");
   return lines.join("\n");
 }
 
@@ -182,12 +178,17 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
       yield { type: "chunk", index: 0, text: call.args };
     } else if (choice.finish_reason === "stop" && (calls == null || (Array.isArray(calls) && calls.length === 0)) &&
         typeof choice.message.content === "string") {
+      const content = mode === "json" ? normalizeAssistantJson(choice.message.content, {
+        utterance: request.text, sentAt: request.sentAt, recentReminderReference: request.recentReminderReference,
+        recentReminderState: request.recentReminderState,
+      }) : choice.message.content;
+      if (content === null) return;
       if (mode === "native") {
-        const reply = readAssistantDecision({ transport: "json", finished: true, text: choice.message.content });
+        const reply = readAssistantDecision({ transport: "json", finished: true, text: content });
         if (reply?.kind !== "answer" && reply?.kind !== "none" && reply?.kind !== "clarify") return;
       }
       yield { type: "start", transport: "json" };
-      yield { type: "chunk", index: 0, text: choice.message.content };
+      yield { type: "chunk", index: 0, text: content };
     } else {
       return;
     }

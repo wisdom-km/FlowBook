@@ -27,7 +27,7 @@ it("limits tools by reminder state and enables the JSON object format only on op
   expect(requests[0]?.tools?.map(tool => tool.function.name)).not.toContain("reminder_undo");
   expect(requests[0]?.response_format).toBeUndefined();
   expect(requests[1]?.response_format).toEqual({ type: "json_object" });
-  expect(requests[1]?.messages[0]?.content).toContain('"name":"reminder.copy"');
+  expect(requests[1]?.messages[0]?.content).toContain('"action":"reminder.copy"');
   expect(requests[1]?.messages[0]?.content).not.toContain("reminder.undo");
 });
 
@@ -49,10 +49,97 @@ it("sends a compact JSON extraction contract while retaining the native tool con
   expect(json).not.toContain("tool_calls");
   expect(json).toContain("保留不变");
   expect(json).toContain("事项不同不能当成复制");
-  expect(json).toContain('"kind":"none"');
-  expect(json).toContain('"name":"reminder.copy"');
+  expect(json).toContain('"action":"none"');
+  expect(json).toContain('"action":"reminder.copy"');
   expect(json).not.toContain("reminder.undo");
   expect(Buffer.byteLength(json!)).toBeLessThan(2150);
+});
+
+it.each([
+  ['{"action":"reminder.copy","source":"后天","targetTitle":"核对款项"}', "copy", false],
+  ['{"action":"reminder.copy","source":"后天"}', "copy", true],
+  ['{"action":"reminder.copy","source":"后天","targetTitle":"信用卡还款"}', undefined, false],
+  ['{"action":"reminder.reschedule","source":"下午三点","targetTitle":"核对款项"}', "reschedule", false],
+  ['{"action":"reminder.copy","source":"后天","source":"明天"}', undefined, false],
+  ['{"action":"reminder.copy","source":"后天","reference":"R1"}', undefined, false],
+] as const)("strictly decodes JSON reply %s through the controller", async (content, action, selection) => {
+  let requests = 0;
+  const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: "json" }, vision: endpoint,
+    fetchFn: async () => {
+      requests++;
+      return Response.json({ choices: [{ finish_reason: "stop", message: { content } }] });
+    } });
+  const { controller } = openEnv(gateway);
+  boot(controller);
+  await controller.sendMessage("提醒我明天9点核对款项");
+  const before = controller.localReminders("2026-12");
+  const reply = await controller.sendMessage(content.includes("三点") ? "核对款项改到下午三点" :
+    content.includes("信用卡") ? "信用卡还款后天也提醒" : content.includes("targetTitle") ? "核对款项后天也提醒" : "后天也提醒");
+  expect(requests).toBe(1);
+  const card = "cards" in reply ? reply.cards[0] : undefined;
+  expect(card?.reminderAction).toBe(action);
+  expect(!!card?.reminderCandidate).toBe(selection);
+  expect(controller.localReminders("2026-12")).toEqual(before);
+});
+
+it.each([
+  '{"action":"ledger.simulate","source":"12元","amountMinor":1200,"amountMinor":1}',
+  '{"action":"ledger.simulate","source":"12元","amountMinor":12e2}',
+  '{"action":"ledger.simulate","source":"12元","amountMinor":1200.00000000000001}',
+  '{"action":"ledger.simulate","source":"12元","amountMinor":1200,"unknown":1}',
+  '{"action":"ledger.simulate","source":"12元","amountMinor":1200,"\\u0061mountMinor":2}',
+])("rejects malformed flat money proposals without repairing them", async content => {
+  const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: "json" }, vision: endpoint,
+    fetchFn: async () => Response.json({ choices: [{ finish_reason: "stop", message: { content } }] }) });
+  const { controller } = openEnv(gateway);
+  boot(controller);
+  expect(await controller.sendMessage("演练记录12元")).toMatchObject({ cards: [] });
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+});
+
+it("uses the flat JSON contract across the reminder journey and preserves local results", async () => {
+  const claim = "明早九点叫我查到账";
+  const replies = [
+    { action: "reminder.create", source: "明早九点", title: "查到账", claim, commitment: "uncertain" },
+    { action: "reminder.create", source: "明早九点", title: "查到账", claim },
+    { action: "reminder.create", source: "明早九点", title: "查到账", claim, commitment: "explicit" },
+    { action: "reminder.reschedule", source: "下午三点", targetSource: "那条" },
+    { action: "reminder.copy", source: "后天" },
+    { action: "reminder.cancel", source: "取消明天的", targetSource: "明天的", targetDateSource: "明天" },
+    { action: "reminder.undo", source: "撤销" },
+    { action: "reminder.list_item", source: "后天", targetTitle: "查到账" },
+  ];
+  const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: "json" }, vision: endpoint,
+    fetchFn: async () => Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(replies.shift()) } }] }) });
+  const { controller } = openEnv(gateway);
+  boot(controller);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await controller.sendMessage(claim);
+    expect(controller.localReminders("2026-12")).toEqual([]);
+  }
+  await controller.sendMessage(claim);
+  const [original] = controller.localReminders("2026-12");
+  expect(original).toMatchObject({ date: "2026-12-27", time: "09:00" });
+  const change = async (message: string, action: string) => {
+    const reply = await controller.sendMessage(message);
+    const card = "cards" in reply ? reply.cards[0] : undefined;
+    expect(card?.reminderAction).toBe(action);
+    if (!card) throw new Error("missing reminder card");
+    if (card.reminderCandidate) await controller.resolveAssistantReminder(card.id, "select");
+    expect(await controller.resolveAssistantReminder(card.id, "confirm")).toBe("confirmed");
+  };
+  await change("那条挪到下午三点", "reschedule");
+  await change("后天也提醒", "copy");
+  await change("取消明天的", "cancel");
+  await change("撤销", "undo");
+  expect(controller.localReminders("2026-12")).toEqual([
+    expect.objectContaining({ id: original?.id, date: "2026-12-27", time: "15:00", revision: 3 }),
+    expect.objectContaining({ date: "2026-12-28", time: "15:00", revision: 1 }),
+  ]);
+  const query = await controller.sendMessage("后天查到账几点提醒");
+  expect(query).toMatchObject({ cards: [{ toolKind: "reminder", simulation: "confirmed" }] });
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+  expect(replies).toHaveLength(0);
 });
 
 it.each([undefined, "low", "off"] as const)("applies assistant reasoning only when the evaluator opts in: %s", async reasoning => {

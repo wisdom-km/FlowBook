@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { readAssistantDecision } from "@flowbook/core";
+import { normalizeAssistantJson, readAssistantDecision } from "@flowbook/core";
 import { createOpenAiGateway, type GatewayFetch } from "../src/adapters/ai/openAiGateway";
 import { boot, openEnv } from "./phase14ScanFixture";
 import { formatDisplayMoney } from "../src/ui/tokens/moneyFormat";
@@ -114,11 +114,14 @@ function decisionOf(choice: { finish_reason?: unknown; message?: { content?: unk
   try {
     const value = JSON.parse(choice.message.content);
     const kinds = ["answer", "clarify", "none", "account.lookup", "ledger.simulate", "reminder.create", "reminder.list", "reminder.reschedule", "reminder.cancel", "reminder.undo", "reminder.copy", "reminder.snooze"];
-    return kinds.find(kind => kind === (value.kind ?? value.name)) ?? "invalid";
+    const action = value.action ?? value.kind ?? value.name;
+    if (action === "reminder.list_day" || action === "reminder.list_item") return "reminder.list";
+    return kinds.find(kind => kind === action) ?? "invalid";
   } catch { return "invalid"; }
 }
 
-function validatedDecisionOf(mode: "native" | "json", choice: { finish_reason?: unknown; message?: { content?: unknown; tool_calls?: unknown } } | undefined) {
+function validatedDecisionOf(mode: "native" | "json", choice: { finish_reason?: unknown; message?: { content?: unknown; tool_calls?: unknown } } | undefined,
+  context: Parameters<typeof normalizeAssistantJson>[1]) {
   const calls = choice?.message?.tool_calls;
   const fn = Array.isArray(calls) && calls.length === 1 && calls[0]?.type === "function" ? calls[0].function : null;
   const name = fn?.name === "ledger_simulate" ? "ledger.simulate" : fn?.name === "account_lookup" ? "account.lookup" :
@@ -126,7 +129,8 @@ function validatedDecisionOf(mode: "native" | "json", choice: { finish_reason?: 
       fn?.name === "reminder_reschedule" ? "reminder.reschedule" : fn?.name === "reminder_cancel" ? "reminder.cancel" :
       fn?.name === "reminder_undo" ? "reminder.undo" : fn?.name === "reminder_copy" ? "reminder.copy" : fn?.name === "reminder_snooze" ? "reminder.snooze" : null;
   const args = fn?.arguments as unknown;
-  const content = choice?.message?.content;
+  const raw = choice?.message?.content;
+  const content = mode === "json" && typeof raw === "string" ? normalizeAssistantJson(raw, context) : raw;
   const decision = mode === "native" && name && typeof args === "string" && choice?.finish_reason === "tool_calls"
     ? readAssistantDecision({ transport: "native", finished: true, calls: [{ name, arguments: args }] })
     : typeof content === "string" && choice?.finish_reason === "stop" &&
@@ -190,7 +194,8 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
       metric.inputTokens = tokenCount(data.usage?.prompt_tokens);
       metric.outputTokens = tokenCount(data.usage?.completion_tokens);
       metric.decision = decisionOf(data.choices?.[0]);
-      const validated = validatedDecisionOf(mode, data.choices?.[0]);
+      const sent = JSON.parse(JSON.parse(init.body).messages[1].content);
+      const validated = validatedDecisionOf(mode, data.choices?.[0], sent);
       metric.validatedDecision = validated?.kind === "tool" ? validated.call.name :
         validated?.kind === "reminder" ? `reminder.${validated.action}` : validated?.kind === "reminder-list" ? "reminder.list" :
           validated?.kind === "reminder-create" ? "reminder.create" :

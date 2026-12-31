@@ -14,6 +14,7 @@ export { REASON, domainError, err, ok } from "./domain/result";
 export type { DomainError, ReasonCode, Result } from "./domain/result";
 export { APP_VERSION, DB_SCHEMA_VERSION } from "./version";
 export { createAssistantToolExecution } from "./application/assistant/toolExecution";
+export { normalizeAssistantJson } from "./application/assistant/compactAssistantJson";
 export { readAssistantDecision, readAssistantToolReply, type AssistantDecision, type AssistantToolCall, type ReminderProposalTarget } from "./application/assistant/toolDirectory";
 export { createAiRateLimiter } from "./application/assistant/aiRateLimiter";
 export type { AiRateLimiter, AiRateLimiterOptions } from "./application/assistant/aiRateLimiter";
@@ -257,4 +258,4 @@ export type { BillImportAccounts, BillImportInput, SnapshotPort } from "./applic
 
 export type { AccountActivityTotals } from "./application/ports/ledgerStore";
 export { postPricedSettlement, type PricedSettlementInput } from "./application/useCases/postPricedSettlement";
-export { isLocalReminderCategory, isReminderRequest, localDay, localReminderCategories, parseReminderRequest, reminderTime, type LocalReminderCategory, type ReminderFields } from "./domain/localReminder";
+export { expandCompactDayPart, isLocalReminderCategory, isReminderRequest, localDay, localReminderCategories, parseReminderRequest, reminderTime, type LocalReminderCategory, type ReminderFields } from "./domain/localReminder";
