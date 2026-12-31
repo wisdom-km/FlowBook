@@ -220,7 +220,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           done("reminder_proposal");
           const apply = prepared.apply;
           const id = deps.entryId();
-          const needsSelection = target.targetKind === "reference";
+          const needsSelection = decision.targetKind === "reference" && !(decision.action === "copy" && decision.targetTitle);
           const valid = () => active() && !hidden() && deps.gateway === gateway && frozenReminder.valid();
           const state: Simulation = { status: "pending", kind: "reminder", result: `${title}：${prepared.detail}`,
             reminderAction: decision.action, reminderCandidate: needsSelection ? frozenReminder.description : undefined };

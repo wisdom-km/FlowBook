@@ -66,6 +66,7 @@ it.each(["native", "json"] as const)("runs the semantic controller through the %
       expect(body.tool_choice).toBe(mode === "native" ? "auto" : undefined);
       const request = JSON.parse(body.messages[1].content);
       expect(body.messages[0].content).toContain("修正");
+      expect(request.calendar).toEqual({ today: "2026-12-26", tomorrow: "2026-12-27", dayAfterTomorrow: "2026-12-28" });
       expect(body.messages[0].content).toContain(mode === "native" ? "reminder_cancel" : "reminder.cancel");
       expect(body.messages[0].content).not.toContain(mode === "native" ? "reminder.cancel" : "reminder_cancel");
       if (mode === "native") expect(body.messages[0].content).toContain("真实 tool_calls");
