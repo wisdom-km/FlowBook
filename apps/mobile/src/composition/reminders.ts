@@ -183,8 +183,8 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     const storage = db();
     const original = storage ? findReminder(storage, workspace.id, recent.id) : null;
     if (!original) return { ok: false as const, text: "找不到最近的提醒，请从日历打开。" };
-    const dates = text.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g) ?? [];
-    if (dates.length > 1 || (dates[0] && parseReminderRequest(`提醒我${dates[0]} 核对日期`, new Date(sentAt), true)?.date !== original.date)) {
+    const dates = reminderDatesIn(text, sentAt);
+    if (dates.length > 1 || (dates.length === 1 && dates[0] !== original.date)) {
       return { ok: false as const, text: "请核对原提醒的日期与时刻。" };
     }
     if (!hasRescheduleTimeEvidence(text, source, original.date, original.time, time, new Date(deps.now()))) return { ok: false as const, text: "请明确新时间。" };
@@ -234,12 +234,11 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     if (!storage || recent?.scope !== scope || !authorize(workspace.id) ||
         !text.includes(source)) return null;
     const original = findReminder(storage, workspace.id, recent.id);
-    const dates = text.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g) ?? [];
-    const date = dates[0] ? parseReminderRequest(`提醒我${dates[0]} 核对日期`, new Date(sentAt), true)?.date : undefined;
-    if (!original || dates.length > 1 || (dates.length && date !== original.date) ||
+    const dates = reminderDatesIn(text, sentAt);
+    if (!original || dates.length > 1 || (dates.length === 1 && dates[0] !== original.date) ||
         !matchesClaimedReminderTime(text, original.date, original.time, new Date(sentAt))) return null;
     if (queryReminders(storage, workspace.id, original.date.slice(0, 7)).filter(item => item.date === original.date).length > 1 &&
-        date && targetKind === "reference") return null;
+        dates[0] && targetKind === "reference") return null;
     return original;
   }
 
