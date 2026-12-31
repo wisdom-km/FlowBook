@@ -32,7 +32,7 @@ export function readMoneyMentions(source: string) {
     `(?<![${numeral}.点+-])([+-]?(?:[0-9]+(?:,[0-9]+)*(?:\\.[0-9]+)?|[${numerals}]+(?:点[${numerals}]+)?))\\s*(元|块)((?:\\s*[${numeral}]+(?:角|毛|分)?)+)?`, "g",
   );
   const fractionDigit = "[0-9零〇一二两三四五六七八九]";
-  const fractionalUnits = new RegExp(`^(${fractionDigit})(?:角|毛)(?:(${fractionDigit})分?)?$|^(${fractionDigit})分$`);
+  const fractionalUnits = new RegExp(`^(${fractionDigit})(?:角|毛)(?:(?:零|〇|0)?(${fractionDigit})分?)?$|^(?:零|〇|0)?(${fractionDigit})分$`);
   const singleDigit = new RegExp(`^${fractionDigit}$`);
   const part = (value: string | undefined) => value === undefined ? 0 : /^\d$/.test(value) ? Number(value) : digit(value);
   return [...source.normalize("NFKC").matchAll(amount)].map(match => {

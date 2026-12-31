@@ -1,3 +1,4 @@
+import { AssistantAmountCorrection } from "../components/AssistantAmountCorrection";
 import { ScreenTopBar } from "../components/ScreenTopBar";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -31,8 +32,8 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmVoid, setConfirmVoid] = useState(false);
   const hidden = props.controller.privacyHidden();
-  function reload(): void {
-    const next = props.controller.entryDetail(props.entryId);
+  function reload(entryId = props.entryId): void {
+    const next = props.controller.entryDetail(entryId);
     setModel(next);
     if (next.ok) {
       setDescription(next.description);
@@ -98,7 +99,7 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
             });
             setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
             if (saved.posted) {
-              reload();
+              reload(model.entryId);
               props.onChange();
             }
           }}
@@ -111,11 +112,13 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
             const saved = props.controller.restoreSuggestion(model.entryId);
             setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
             if (saved.posted) {
-              reload();
+              reload(model.entryId);
               props.onChange();
             }
           }}
         />
+        {model.canCorrectAssistantAmount ? <AssistantAmountCorrection entry={model} controller={props.controller} disabled={blocked || hidden}
+          onSaved={entryId => { reload(entryId); props.onChange(); }} /> : null}
         <Text style={[styles.label, { color: theme.ink }]}>发起退款 / AA 冲抵</Text>
         <TextInput value={refundText} onChangeText={setRefundText} editable={!blocked} keyboardType="decimal-pad" placeholder="退款金额" placeholderTextColor={theme.inkSubtle} style={field} />
         <SecondaryButton
@@ -147,7 +150,7 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
             setConfirmVoid(false);
             setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
             if (saved.posted) {
-              reload();
+              reload(model.entryId);
               props.onChange();
             }
           }}

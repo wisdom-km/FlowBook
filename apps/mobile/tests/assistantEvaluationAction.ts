@@ -1,7 +1,7 @@
 import type { ChatCardModel } from "../src/ui/model/core5Models";
 
 export const evaluationActions = [
-  "finance.read", "account.lookup", "ledger.simulate", "reminder.create", "reminder.list",
+  "ledger.post", "finance.read", "account.lookup", "ledger.simulate", "reminder.create", "reminder.list",
   "reminder.reschedule", "reminder.copy", "reminder.cancel", "reminder.undo", "reminder.snooze",
 ] as const;
 

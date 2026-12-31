@@ -54,9 +54,11 @@ it("sends a compact JSON extraction contract while retaining the native tool con
   expect(json).not.toContain("reminder.undo");
   expect(native).toContain("finance_read");
   expect(json).toContain("finance.read");
-  const reminderContract = json!.split("\n").slice(0, -1).join("\n");
+  expect(json).toContain("ledger.post");
+  expect(native).toContain("ledger_post");
+  const reminderContract = json!.split("\n").slice(0, -2).join("\n");
   expect(Buffer.byteLength(reminderContract)).toBeLessThan(2150);
-  expect(Buffer.byteLength(json!)).toBeLessThan(2750);
+  expect(Buffer.byteLength(json!)).toBeLessThan(3400);
 });
 
 it.each([undefined, "low", "off"] as const)("applies assistant reasoning only when the evaluator opts in: %s", async reasoning => {
@@ -114,7 +116,7 @@ it.each(["native", "json"] as const)("runs the semantic controller through the %
       expect(body.stream).toBe(false);
       expect(body.messages).toHaveLength(2);
       expect(body.tools?.map((tool: {function: {name: string}}) => tool.function.name)).toEqual(
-        mode === "native" ? ["reminder_create", "reminder_list", "account_lookup", "ledger_simulate", "finance_read"] : undefined);
+        mode === "native" ? ["reminder_create", "reminder_list", "account_lookup", "ledger_simulate", "finance_read", "ledger_post"] : undefined);
       expect(body.tool_choice).toBe(mode === "native" ? "auto" : undefined);
       const request = JSON.parse(body.messages[1].content);
       expect(body.messages[0].content).toContain("最终意图");

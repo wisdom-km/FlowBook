@@ -169,12 +169,12 @@ export function AiBubble(props: AiBubbleProps) {
             {card.simulation === "pending" ? (
               <View style={styles.simulationActions}>
                 <Pressable accessibilityRole="button" onPress={() => props.onSimulation?.(card.id, "cancel", card.toolKind)} style={styles.simulationButton}>
-                  <Text style={{ color: theme.ink }}>{card.reminderCandidate ? "取消选择" : card.reminderAction === "cancel" ? "保留提醒" :
+                  <Text style={{ color: theme.ink }}>{card.toolKind === "posting" ? "保留原记录" : card.reminderCandidate ? "取消选择" : card.reminderAction === "cancel" ? "保留提醒" :
                     card.reminderAction === "reschedule" ? "保留原时间" : card.reminderAction === "copy" ? "放弃" : "取消"}</Text>
                 </Pressable>
                 {card.reminderCandidate || card.toolKind !== "reminder" || card.toolResult ? (
                   <Pressable accessibilityRole="button" onPress={() => props.onSimulation?.(card.id, card.reminderCandidate ? "select" : "confirm", card.toolKind)} style={styles.simulationButton}>
-                    <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{card.reminderCandidate ? `选择 ${card.reminderCandidate}` :
+                    <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{card.toolKind === "posting" ? "仍记另一笔" : card.reminderCandidate ? `选择 ${card.reminderCandidate}` :
                       card.reminderAction === "cancel" ? "确认取消" : card.reminderAction === "reschedule" ? "确认改期" :
                         card.reminderAction === "copy" ? "确认复制" : card.reminderAction === "create" ? "确认保存提醒" :
                           card.reminderAction === "snooze" ? "确认 5 分钟后再响" :
@@ -188,9 +188,17 @@ export function AiBubble(props: AiBubbleProps) {
                 {card.toolKind === "reminder" ?
                   { confirmed: card.toolResult ?? "提醒已更新。", cancelled: "已保留原提醒。", expired: "提醒请求已失效。" }[card.simulation] : card.toolKind === "account"
                   ? { confirmed: card.toolResult ?? "账户结果已隐藏。", cancelled: "已取消读取。", expired: "查看请求已失效。" }[card.simulation]
+                  : card.toolKind === "posting" ? { confirmed: card.toolResult ?? "已另记一笔。", cancelled: "已保留原记录。",
+                    expired: "交易待核对卡已失效。" }[card.simulation]
                   : { confirmed: "已确认模拟，流水保持原样。", cancelled: "已取消模拟。", expired: "模拟已失效，请重新发起。" }[card.simulation]}
               </Text>
             )}
+            {card.postingEntryId && props.onFinanceDetail ? (
+              <Pressable accessibilityRole="button" style={styles.simulationButton}
+                onPress={() => props.onFinanceDetail?.("entry", card.postingEntryId!)}>
+                <Text style={{ color: theme.primary }}>查看新流水</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : <Pressable key={card.id} accessibilityRole="button" onPress={() => props.onPressCard(card.id)} style={[styles.card, { borderColor: theme.border }]}>
           <Text style={[styles.cardTitle, { color: theme.ink }]}>{card.title}</Text>

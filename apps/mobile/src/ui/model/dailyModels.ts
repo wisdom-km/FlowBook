@@ -55,6 +55,7 @@ export interface EntryLineModel {
 }
 
 export interface EntryDetailModel {
+  readonly canCorrectAssistantAmount?: true;
   readonly ok: true;
   readonly entryId: string;
   readonly description: string;

@@ -178,12 +178,11 @@ export async function deleteChatSession(
   return { ok: true };
 }
 
-function savedTurn(role: string, text: string, extra?: { readonly thinking?: string; readonly thoughtSeconds?: number }): ChatTurn {
+function savedTurn(role: string, text: string, extra?: { readonly thinking?: string; readonly thoughtSeconds?: number; readonly postingEntryId?: string }): ChatTurn {
   const thinking = extra?.thinking?.trim() ?? "";
-  if (thinking.length === 0) {
-    return { role, text };
-  }
-  return { role, text, thinking, thoughtSeconds: extra?.thoughtSeconds ?? 0 };
+  const reference = role === "assistant" && extra?.postingEntryId ? { postingEntryId: extra.postingEntryId } : {};
+  if (thinking.length === 0) return { role, text, ...reference };
+  return { role, text, thinking, thoughtSeconds: extra?.thoughtSeconds ?? 0, ...reference };
 }
 
 export async function recordChatTurn(
@@ -192,7 +191,7 @@ export async function recordChatTurn(
   workspaceId: string,
   role: string,
   text: string,
-  extra?: { readonly thinking?: string; readonly thoughtSeconds?: number; readonly sessionId?: string; readonly valid?: () => boolean },
+  extra?: { readonly thinking?: string; readonly thoughtSeconds?: number; readonly sessionId?: string; readonly postingEntryId?: string; readonly valid?: () => boolean },
 ): Promise<void> {
   const device = deps.device;
   if (device === undefined) {

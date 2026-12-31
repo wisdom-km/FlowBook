@@ -13,3 +13,13 @@ export interface FinanceReadView {
 }
 
 export type FinanceDetailHandler = (kind: "account" | "entry", id: string) => void;
+
+export interface PostingReceipt {
+  readonly entryId: string;
+  readonly amountMinor: number;
+  readonly currency: "CNY";
+  readonly direction: "income" | "expense";
+  readonly txDate: string;
+  readonly replayed: boolean;
+  readonly status: "posted" | "voided";
+}

@@ -1,6 +1,6 @@
 import { LEDGER_MODULE, type CommandContext } from "../commandContext";
 import { loadEntry, postBalancedPair, postJournalEntry } from "../postJournalEntry";
-import type { LedgerStore } from "../ports/ledgerStore";
+import type { LedgerStore, LedgerTx } from "../ports/ledgerStore";
 import { runCommand } from "../runCommand";
 import { buildStandardDraft } from "../standardDraft";
 import { lockActualSettlement } from "../../domain/fxLock";
@@ -128,48 +128,54 @@ export function voidEntry(
   ctx: CommandContext,
   input: VoidEntryInput,
 ): Result<JournalEntry, DomainError> {
-  return runCommand(store, ctx, "void", (tx) => {
-    const original = loadEntry(tx, ctx, input.workspaceId, input.entryId);
-    if (!original.ok) {
-      return original;
-    }
-    if (original.value.approvalStatus === "voided" || original.value.entryKind === "void") {
-      return err(domainError(REASON.alreadyVoided, "原分录已冲销，禁止再次抹除。见 PRD.md 第 7 节。"));
-    }
-    if (original.value.lockedAt !== null) {
-      return err(domainError(REASON.periodLocked, "已封账分录禁止修改。见 PRD.md 第 7 节。"));
-    }
-    const lines = tx.listEntryLines(ctx.actor, original.value.id);
-    if (!lines.ok) {
-      return lines;
-    }
-    const reversed = lines.value.map((line) => ({
-      ...line,
-      id: `${input.voidEntryId}:${line.id}`,
-      direction: line.direction === "debit" ? "credit" : "debit",
-    })) satisfies DraftEntry["lines"];
-    const posted = postJournalEntry(tx, ctx, {
-      id: input.voidEntryId,
-      workspaceId: original.value.workspaceId,
-      entryKind: "void",
-      txDate: original.value.txDate,
-      accrualPeriod: original.value.accrualPeriod,
-      description: original.value.description,
-      categoryId: null,
-      categoryKind: null,
-      source: null,
-      linkedEntryId: null,
-      parentEntryId: original.value.id,
-      lines: reversed,
-    });
-    if (!posted.ok) {
-      return posted;
-    }
-    tx.updateEntry({ ...original.value, approvalStatus: "voided" });
-    return posted;
-  }, () => {
+  return runCommand(store, ctx, "void", tx => voidEntryInTransaction(tx, ctx, input), () => {
     ctx.logger.info("entry_voided", ctx.requestId, LEDGER_MODULE, { entry_kind: "void" });
   });
+}
+
+export function voidEntryInTransaction(
+  tx: LedgerTx,
+  ctx: CommandContext,
+  input: VoidEntryInput,
+): Result<JournalEntry, DomainError> {
+  const original = loadEntry(tx, ctx, input.workspaceId, input.entryId);
+  if (!original.ok) {
+    return original;
+  }
+  if (original.value.approvalStatus === "voided" || original.value.entryKind === "void") {
+    return err(domainError(REASON.alreadyVoided, "原分录已冲销，禁止再次抹除。见 PRD.md 第 7 节。"));
+  }
+  if (original.value.lockedAt !== null) {
+    return err(domainError(REASON.periodLocked, "已封账分录禁止修改。见 PRD.md 第 7 节。"));
+  }
+  const lines = tx.listEntryLines(ctx.actor, original.value.id);
+  if (!lines.ok) {
+    return lines;
+  }
+  const reversed = lines.value.map((line) => ({
+    ...line,
+    id: `${input.voidEntryId}:${line.id}`,
+    direction: line.direction === "debit" ? "credit" : "debit",
+  })) satisfies DraftEntry["lines"];
+  const posted = postJournalEntry(tx, ctx, {
+    id: input.voidEntryId,
+    workspaceId: original.value.workspaceId,
+    entryKind: "void",
+    txDate: original.value.txDate,
+    accrualPeriod: original.value.accrualPeriod,
+    description: original.value.description,
+    categoryId: null,
+    categoryKind: null,
+    source: null,
+    linkedEntryId: null,
+    parentEntryId: original.value.id,
+    lines: reversed,
+  });
+  if (!posted.ok) {
+    return posted;
+  }
+  tx.updateEntry({ ...original.value, approvalStatus: "voided" });
+  return posted;
 }
 
 export function lockAccrualPeriod(

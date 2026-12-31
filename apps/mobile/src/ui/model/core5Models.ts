@@ -1,4 +1,4 @@
-import type { FinanceReadView } from "./financeReadView";
+import type { FinanceReadView, PostingReceipt } from "./financeReadView";
 import type { FinancialReminderAction } from "./dailyModels";
 import type { PersonalCalendarKind } from "./personalCalendar";
 import {
@@ -114,13 +114,15 @@ export interface ChatCardModel {
   readonly title: string;
   readonly amountLabel: string;
   readonly simulation?: "pending" | "confirmed" | "cancelled" | "expired";
-  readonly toolKind?: "account" | "reminder";
+  readonly postingEntryId?: string;
+  readonly toolKind?: "account" | "reminder" | "posting";
   readonly toolResult?: string;
   readonly reminderCandidate?: string;
   readonly reminderAction?: "cancel" | "copy" | "reschedule" | "create" | "snooze" | "undo";
 }
 
 export interface ChatMessageModel {
+  readonly postingReceipt?: PostingReceipt;
   readonly financeRead?: FinanceReadView;
   readonly financialReminder?: FinancialReminderAction;
   readonly id: string;
@@ -364,6 +366,7 @@ export function foldedCards<T extends { readonly id: string; readonly title: str
 }
 
 export function chatMessage(input: {
+  readonly postingReceipt?: PostingReceipt;
   readonly financeRead?: FinanceReadView;
   readonly id: string;
   readonly financialReminder?: FinancialReminderAction;
@@ -378,6 +381,7 @@ export function chatMessage(input: {
   const folded = foldedCards(input.cards, false);
   return {
     id: input.id,
+    ...(input.postingReceipt ? { postingReceipt: input.postingReceipt } : {}),
     ...(input.financeRead ? { financeRead: input.financeRead } : {}),
     ...(input.financialReminder ? { financialReminder: input.financialReminder } : {}),
     role: input.role,

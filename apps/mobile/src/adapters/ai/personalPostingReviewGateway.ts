@@ -1,0 +1,38 @@
+import { readPersonalPostingReview, type AiGatewayPort, type AppLogger, type ModelEndpoint } from "@flowbook/core";
+import type { ProviderResponse } from "./openAiToolGateway";
+
+export function bindPersonalPostingReview(endpoint: ModelEndpoint,
+  post: (body: unknown, signal: AbortSignal) => Promise<Response>, allowed: (requestId: string) => boolean,
+  lowReasoning: boolean, logger?: AppLogger): NonNullable<AiGatewayPort["verifyPersonalPosting"]> {
+  return async ({ requestId, text, remainingMs }) => {
+    if (remainingMs <= 0 || !allowed(requestId)) return null;
+    const started = performance.now();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), remainingMs);
+    let reason = "invalid_review";
+    try {
+      const reply = await post({
+        model: endpoint.model, stream: false, max_tokens: 768,
+        ...(lowReasoning ? { reasoning_effort: "low" } : {}),
+        messages: [
+          { role: "system", content: '独立判断用户最后明确要求的软件行为。只有已发生、单笔、人民币、明确要求记入本机个人账本，才答 {"verdict":"allow","direction":"income或expense","intent":"record","settlement":"occurred","scope":"single","currency":"CNY"}。金额可用元或块表示。计划、咨询、条件、转述、撤回、否定、更正、合并多笔、仅演练或意图不明均答 {"verdict":"deny"}。输出一条 JSON。你看不到其他决策，也不能执行。' },
+          { role: "user", content: JSON.stringify({ utterance: text }) },
+        ],
+      }, controller.signal);
+      if (!reply.ok || controller.signal.aborted) return null;
+      const response = await reply.json() as ProviderResponse;
+      const choice = response.choices?.length === 1 ? response.choices[0] : undefined;
+      if (controller.signal.aborted || choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string" ||
+          (choice.message.tool_calls && choice.message.tool_calls.length > 0)) return null;
+      const result = readPersonalPostingReview(choice.message.content);
+      reason = result?.verdict ?? "invalid_review";
+      return result;
+    } catch {
+      reason = controller.signal.aborted ? "timeout" : "transport";
+      return null;
+    } finally {
+      clearTimeout(timeout);
+      logger?.info("assistant_posting_review", requestId, "mobile.assistant", { reason_code: reason, duration_ms: Math.round(performance.now() - started) });
+    }
+  };
+}

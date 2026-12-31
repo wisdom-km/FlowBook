@@ -1,3 +1,4 @@
+import { personalPostingWireKeys } from "./personalPostingTool";
 import { financeWireKeys } from "./financeTool";
 import { expandCompactDayPart, localDay, parseReminderRequest } from "../../domain/localReminder";
 import { readWireObject, stringToken, type WireObject } from "./assistantWire";
@@ -13,6 +14,7 @@ const passive = new Set(["none", "answer", "clarify"]);
 const argumentsByAction = {
   "finance.read": financeWireKeys,
   "account.lookup": ["reference", "source"],
+  "ledger.post": personalPostingWireKeys,
   "ledger.simulate": ["amountMinor", "source", "superseded"],
   "reminder.create": ["source", "title", "claim", "commitment", "independentSource"],
   "reminder.list_day": ["source", "offsetDays"],
@@ -68,7 +70,7 @@ export function normalizeAssistantJson(text: string, context: JsonRequestContext
   if (passive.has(action)) {
     if (fields.size === 1) return JSON.stringify({ kind: action });
     const reason = stringToken(fields.get("reason"));
-    return action === "clarify" && fields.size === 2 && (reason === "intent" || reason === "account" || reason === "amount")
+    return action === "clarify" && fields.size === 2 && (reason === "intent" || reason === "account" || reason === "amount" || reason === "posting_change")
       ? JSON.stringify({ kind: action, reason }) : null;
   }
   if (!Object.hasOwn(argumentsByAction, action)) return null;

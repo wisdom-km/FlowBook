@@ -1,3 +1,4 @@
+import { ASSISTANT_PERSONAL_SOURCE } from "@flowbook/core";
 import {
   entryDebitBase,
   summarizeDayFlow,
@@ -232,6 +233,7 @@ export function readEntryDetail(
   }
   return {
     ok: true,
+    ...(entry.source === ASSISTANT_PERSONAL_SOURCE ? { canCorrectAssistantAmount: true as const } : {}),
     entryId: entry.id,
     description: entry.description,
     categoryId: entry.categoryId,

@@ -7,7 +7,7 @@ import type { PendingCard } from "./appLedger";
 import { readAssets, type AssetRefresh } from "./assetRead";
 import { type AppControllerDeps } from "./appControllerTypes";
 import { createChatSelection } from "./chatHistory";
-import { removeThreadCard, presentTurn, sendAssistantMessage, storedTurns, type StoredTurn } from "./chatThread";
+import { removeThreadCard, presentThread, sendAssistantMessage, storedTurns, type StoredTurn } from "./chatThread";
 import { calendarQuery, companyFilter, dueCount, personalFilter, shiftMonth, todayOf, totalsMatch } from "./controllerSupport";
 import { bindDaily } from "./dailyBooks";
 import { bindReceiptScan } from "./receiptScanOps";
@@ -87,7 +87,7 @@ export function createAppController(deps: AppControllerDeps) {
   boot();
   const scans = bindReceiptScan({ deps, threads, suggestions, current, chats });
   const settlements = bindInvoiceSettlement(deps, current, suggestions);
-  const daily = bindDaily(deps, current, workspaces);
+  const daily = bindDaily(deps, current, workspaces, () => hidden);
   const confirmCard = bindCardConfirmation({
     deps, current, workspaces, suggestions, confirmedCards, forgetCard, remember: daily.remember, settlements,
   });
@@ -274,7 +274,7 @@ export function createAppController(deps: AppControllerDeps) {
       if (workspace === null) {
         return [];
       }
-      return (threads.get(workspace.id) ?? []).map((turn) => presentTurn(turn, hidden, workspace.baseCurrency));
+      return presentThread(threads.get(workspace.id) ?? [], hidden, workspace, deps);
     },
     suggestion(cardId: string): InvoiceConfirmInput | null {
       return suggestions.get(cardId) ?? null;

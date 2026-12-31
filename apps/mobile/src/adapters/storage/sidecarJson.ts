@@ -11,6 +11,7 @@ function decodeText(bytes: Uint8Array): string {
 }
 
 export interface ChatTurn {
+  readonly postingEntryId?: string;
   readonly role: string;
   readonly text: string;
   readonly thinking?: string;
@@ -134,6 +135,7 @@ function parseSessions(json: string): SessionFile | null {
       const thoughtSeconds = typeof cell.thoughtSeconds === "number" ? cell.thoughtSeconds : undefined;
       turns.push({
         role: cell.role,
+        ...(cell.role === "assistant" && typeof cell.postingEntryId === "string" && /^[A-Za-z0-9:_-]{1,120}$/.test(cell.postingEntryId) ? { postingEntryId: cell.postingEntryId } : {}),
         text: cell.text,
         ...(thinking !== undefined ? { thinking } : {}),
         ...(thoughtSeconds !== undefined ? { thoughtSeconds } : {}),

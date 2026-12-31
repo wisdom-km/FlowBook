@@ -1,5 +1,6 @@
 import { createAssistantToolExecution, type AssistantToolCall, type Workspace } from "@flowbook/core";
 import { readToolStream } from "../adapters/ai/assistantToolStream";
+import { executePersonalPosting, presentPersonalPosting } from "./assistantPostingTurn";
 import { bindAssistantFinance } from "./assistantFinanceTurn";
 import { resolveAssistantCard, type ScopedSimulation } from "./assistantPilotCards";
 import { isTransitionAccount } from "./manualEntryChoices";
@@ -103,6 +104,18 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       if (!active() || hidden() || deps.gateway !== gateway) {
         done("scope");
         return { text: "当前状态已变化，请重新发起操作。" };
+      }
+      if (decision?.kind === "personal-posting") {
+        try {
+          return await presentPersonalPosting(
+            executePersonalPosting(deps, workspace, decision, request.utterance, references, sentAt, requestId,
+              () => active() && !hidden() && deps.gateway === gateway, 10_000 - (Date.now() - started)),
+            cards, deps.entryId, initialScope, requestId, done,
+          );
+        } catch {
+          done("posting_storage");
+          return { text: "无法确认记账结果，请先查看本机流水。" };
+        }
       }
       if (request.ambiguousAccount && (decision?.kind === "finance-read" || decision?.kind === "clarify" ||
           (decision?.kind === "tool" && decision.call.name === "account.lookup"))) {
@@ -303,6 +316,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           return manualReminder("请补充要办理的事项。也可以手动设置财务提醒。");
         }
         return { text: decision.kind !== "clarify" ? "这次没有执行操作。" :
+          decision.reason === "posting_change" ? "请打开对应记账回执或流水详情，再更正金额或撤销。" :
           decision.reason === "amount" ? "请明确一笔金额和币种，例如 12.50 元。" :
           decision.reason === "account" ? "请明确要查看的账户。" : "请补充要办理的事项、账户或金额。" };
       }

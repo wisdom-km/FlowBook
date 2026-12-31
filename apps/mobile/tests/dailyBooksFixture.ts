@@ -76,7 +76,7 @@ export function rule(input: Pick<RecurringRule, "id" | "name" | "amountMinor"> &
   };
 }
 
-export function openBooks(now = NOW, gateway: AiGatewayPort | null = null): { store: SqliteLedgerStore; actor: ActorContext; controller: AppController } {
+export function openBooks(now = NOW, gateway: AiGatewayPort | null = null): { store: SqliteLedgerStore; actor: ActorContext; controller: AppController; restartController(): AppController } {
   const dir = mkdtempSync(path.join(tmpdir(), "flowbook-4b1-"));
   const store = openSqliteLedgerStore(openNodeSqlExecutor(path.join(dir, "ledger.db")));
   opened.push({ store, dir });
@@ -100,7 +100,7 @@ export function openBooks(now = NOW, gateway: AiGatewayPort | null = null): { st
   }
   let request = 0;
   let entry = 0;
-  const controller = createAppController({
+  const restartController = () => createAppController({
     store,
     logger: logger(),
     gateway,
@@ -111,7 +111,7 @@ export function openBooks(now = NOW, gateway: AiGatewayPort | null = null): { st
     requestId: () => `req-${request += 1}`,
     entryId: () => `ent-${entry += 1}`,
   });
-  return { store, actor, controller };
+  return { store, actor, controller: restartController(), restartController };
 }
 
 afterEach(() => {

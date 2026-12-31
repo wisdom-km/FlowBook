@@ -1,3 +1,4 @@
+import { readPersonalPostingProposal, type PersonalPostingProposal } from "./personalPostingTool";
 import { readFinanceProposal, type FinanceProposal } from "./financeTool";
 import { readWireObject, stringToken, type WireObject } from "./assistantWire";
 
@@ -28,6 +29,7 @@ type SelectionEvidence = Pick<ReminderProposalTarget, "targetDateSource" | "targ
 
 export type AssistantDecision =
   | FinanceProposal
+  | PersonalPostingProposal
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
   | { readonly kind: "reminder-list"; readonly date: string; readonly source: string; readonly querySource: string; readonly offsetDays?: number; readonly targetTitle?: string }
   | ({ readonly kind: "reminder-edit-selection"; readonly action: "cancel"; readonly reference: "R1"; readonly source: string } & SelectionEvidence)
@@ -41,7 +43,7 @@ export type AssistantDecision =
   | { readonly kind: "reminder"; readonly action: "undo"; readonly reference: "R1"; readonly source: string }
   | ({ readonly kind: "reminder"; readonly action: "copy"; readonly reference: "R1"; readonly date?: string; readonly source: string } & ReminderProposalTarget)
   | { readonly kind: "answer" | "none" }
-  | { readonly kind: "clarify"; readonly reason?: "amount" | "account" | "intent" };
+  | { readonly kind: "clarify"; readonly reason?: "amount" | "account" | "intent" | "posting_change" };
 
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -154,7 +156,7 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
     const fields = readWireObject(reply.text, true);
     const kind = stringToken(fields?.get("kind"));
     const reason = stringToken(fields?.get("reason"));
-    const hasReason = reason === "amount" || reason === "account" || reason === "intent";
+    const hasReason = reason === "amount" || reason === "account" || reason === "intent" || reason === "posting_change";
     if (kind === "clarify" && hasReason && fields?.size === 2) return { kind, reason };
     if ((kind === "answer" || kind === "clarify" || kind === "none") &&
         (fields?.size === 1 || (fields?.size === 2 && typeof stringToken(fields.get("text")) === "string"))) return { kind };
@@ -166,6 +168,7 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
   const source = stringToken(args?.get("source"));
   const superseded = stringToken(args?.get("superseded"));
   if (!args || typeof source !== "string" || !source.trim() || source.length > 2000) return null;
+  if (name === "ledger.post") return readPersonalPostingProposal(args, source);
   if (name === "finance.read") return readFinanceProposal(args, source);
   if (name === "reminder.create") {
     const date = stringToken(args.get("date"));

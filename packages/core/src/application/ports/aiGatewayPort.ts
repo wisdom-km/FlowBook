@@ -1,3 +1,4 @@
+import type { PersonalPostingReview } from "../assistant/personalPostingTool";
 import type { FinancePeriod, FinanceQueryKind } from "../assistant/financeTool";
 import type { DomainError, Result } from "../../domain/result";
 
@@ -66,6 +67,11 @@ export interface ModelProbeSuccess {
 }
 
 export interface AiGatewayPort {
+  verifyPersonalPosting?(request: {
+    readonly requestId: string;
+    readonly text: string;
+    readonly remainingMs: number;
+  }): Promise<PersonalPostingReview | null>;
   proposeAssistantTool?(request: {
     readonly requestId: string;
     readonly text: string;

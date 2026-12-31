@@ -52,8 +52,31 @@ const financeFixtures = new Map([
   ["合成订阅折算核验", { queryKind: "subscriptions", period: "current_year" }],
 ]);
 
+const labPostings = new Map([
+  ["今天用A1实际付了12.50元合成午餐，帮我记账", { direction: "expense", directionSource: "实际付了", amountMinor: 1250,
+    amountSource: "12.50元", description: "合成午餐" }],
+  ["今天A1实际收到50.75元合成咨询费，帮我记账", { direction: "income", directionSource: "实际收到", amountMinor: 5075,
+    amountSource: "50.75元", description: "合成咨询费" }],
+  ["合成午餐今天用A1实际付了12.50元，也帮我记账", { direction: "expense", directionSource: "实际付了", amountMinor: 1250,
+    amountSource: "12.50元", description: "合成午餐" }],
+] as const);
+
 export const testGateway: AiGatewayPort = {
+  async verifyPersonalPosting({ text }) {
+    const fixture = labPostings.get(text as Parameters<typeof labPostings.get>[0]);
+    return fixture ? { verdict: "allow", direction: fixture.direction, scope: "single", settlement: "occurred", intent: "record", currency: "CNY" }
+      : { verdict: "deny" };
+  },
   async *proposeAssistantTool(request) {
+    const posting = labPostings.get(request.text as Parameters<typeof labPostings.get>[0]);
+    if (posting) {
+      yield { type: "start", transport: "json" };
+      yield { type: "chunk", index: 0, text: JSON.stringify({ name: "ledger.post", arguments: {
+        ...posting, source: request.text, currency: "CNY", accountRef: "A1", commitment: "explicit", settlement: "occurred", scope: "single",
+      } }) };
+      yield { type: "complete" };
+      return;
+    }
     const finance = financeFixtures.get(request.text);
     if (finance) {
       yield { type: "start", transport: "json" };

@@ -1,3 +1,4 @@
+import { bindPersonalPostingReview } from "./personalPostingReviewGateway";
 import { localDay, normalizeAssistantJson, readAssistantDecision, supportsArkKimiLowReasoning,
   type AiGatewayPort, type AppLogger, type AssistantToolFrame, type ModelEndpoint } from "@flowbook/core";
 import { readAssistantJsonSse } from "./assistantJsonSse";
@@ -23,6 +24,8 @@ const reminderTargetProperties = {
 };
 const reminderTargetRequired = ["targetKind", "targetSource"];
 const financeInstruction = "finance.read(queryKind,source,accountRef?,secondAccountRef?,accountTitle?,scope?,period?,month?,periodSource?,startDate?,endDate?,categoryTitle?,categoryScope?,subscriptionTitle?,currency?,continuation?,page?)。本机只读：balances 是时点余额，不能带期间。bills 是期间消费、收入、退款或净支出。subscriptions 是订阅计划和估算。account_identity 核对币种。source=完整原话；A 引用指定账户，scope=all 表示全账户。类别与事项逐字；全部分类用 categoryScope=all。相对月份只给 period=current_month/previous_month/next_month；全年用 current_year。明确月份仅给 month=YYYY-MM 和逐字 periodSource；range 仅用于明确起止日期。追问 continuation=previous；pendingAccount 后有 A 引用则查余额；合计用近期两个引用。";
+
+const postingInstruction = "ledger.post 仅用于用户明确要求记录已发生的单笔人民币收支。字段 source=完整原话，direction=income/expense，directionSource 与 amountSource 逐字，amountMinor=整数分，currency=CNY，accountRef=原话已有的A引用，description=原话中的简短事项，commitment=explicit，settlement=occurred，scope=single；明确日期时同时给 date=YYYY-MM-DD、dateSource=原话，未说日期两项都省略。条件、撤回、计划、演练、多笔不能走该工具。要更正或撤销已入账分录用 clarify / reason=posting_change。";
 
 const tools = [
   { type: "function", function: { name: "reminder_snooze", description: "用户要求已响事项稍后再响时，提议延后 5 分钟。用户要求其他间隔时澄清。",
@@ -57,6 +60,13 @@ const tools = [
         month: { type: "string" }, periodSource: { type: "string" }, startDate: { type: "string" }, endDate: { type: "string" },
         categoryTitle: { type: "string" }, categoryScope: { const: "all" }, subscriptionTitle: { type: "string" }, currency: { type: "string" },
         continuation: { const: "previous" }, page: { type: "integer", minimum: 1, maximum: 9999 } } } } },
+  { type: "function", function: { name: "ledger_post", description: "单笔已发生且用户明确授权记录的人民币收支，软件有独立写入核验。",
+    parameters: { type: "object", additionalProperties: false,
+      required: ["source", "direction", "directionSource", "amountMinor", "amountSource", "currency", "accountRef", "description", "commitment", "settlement", "scope"],
+      properties: { source: { type: "string" }, direction: { enum: ["income", "expense"] }, directionSource: { type: "string" },
+        amountMinor: { type: "integer", minimum: 1 }, amountSource: { type: "string" }, currency: { const: "CNY" },
+        accountRef: { type: "string" }, date: { type: "string" }, dateSource: { type: "string" }, description: { type: "string" },
+        commitment: { enum: ["explicit", "uncertain"] }, settlement: { enum: ["occurred", "uncertain"] }, scope: { enum: ["single", "uncertain"] } } } } },
   { type: "function", function: { name: "reminder_reschedule", description: "用户明确修改近期提醒时刻时提出改期。",
     parameters: { type: "object", properties: { reference: { type: "string" }, time: { type: "string" }, source: { type: "string" }, ...reminderTargetProperties },
       required: ["reference", "time", "source", ...reminderTargetRequired], additionalProperties: false } } },
@@ -77,7 +87,7 @@ const tools = [
     }, required: ["reference", "source"], oneOf: [{ required: ["targetTitle"] }, { required: ["targetSource"] }], additionalProperties: false } } },
 ];
 function toolScope(state: ToolRequest["recentReminderState"]) {
-  const enabled = new Set(["account_lookup", "ledger_simulate", "reminder_list", "reminder_create", "finance_read"]);
+  const enabled = new Set(["account_lookup", "ledger_simulate", "reminder_list", "reminder_create", "finance_read", "ledger_post"]);
   if (state === "active" || state === "fired") {
     enabled.add("reminder_copy").add("reminder_reschedule").add("reminder_cancel");
     if (state === "fired") enabled.add("reminder_snooze");
@@ -105,7 +115,7 @@ function nativeInstruction(state: ToolRequest["recentReminderState"]) {
   }
   if (state === "cancelled") lines.push("reminder.undo(reference,source) 恢复刚取消的事项，source 引用恢复指令。");
   return ["需要工具时必须发出一个真实 tool_calls。content 仅用于无工具类别 JSON。",
-    ...[...lines, financeInstruction].map(line => line.replace(/\b(account|ledger|reminder|finance)\./g, "$1_"))].join("\n");
+    ...[...lines, financeInstruction, postingInstruction].map(line => line.replace(/\b(account|ledger|reminder|finance)\./g, "$1_"))].join("\n");
 }
 
 function jsonInstruction(state: ToolRequest["recentReminderState"]) {
@@ -127,7 +137,7 @@ function jsonInstruction(state: ToolRequest["recentReminderState"]) {
     if (state === "fired") lines.push("reminder.snooze 同取消字段，仅已响提醒延后五分钟。");
   }
   if (state === "cancelled") lines.push("reminder.undo(source) 恢复刚取消的事项，source 引用恢复要求。");
-  return [...lines, financeInstruction].join("\n");
+  return [...lines, financeInstruction, postingInstruction].join("\n");
 }
 
 type RequestOutcome = "parsed" | "http_failed" | "invalid_json" | "timeout" | "transport";
@@ -140,7 +150,7 @@ export interface ProviderResponse {
     readonly message?: { readonly content?: unknown; readonly tool_calls?: readonly unknown[] };
   }[];
 }
-const providerNames = new Map([["finance_read", "finance.read"], ["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_snooze", "reminder.snooze"], ["reminder_create", "reminder.create"], ["reminder_list", "reminder.list"], ["reminder_reschedule", "reminder.reschedule"],
+const providerNames = new Map([["ledger_post", "ledger.post"], ["finance_read", "finance.read"], ["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_snooze", "reminder.snooze"], ["reminder_create", "reminder.create"], ["reminder_list", "reminder.list"], ["reminder_reschedule", "reminder.reschedule"],
   ["reminder_cancel", "reminder.cancel"], ["reminder_undo", "reminder.undo"], ["reminder_copy", "reminder.copy"]]);
 
 function nativeAction(value: unknown): { readonly name: string; readonly args: string } | null {
@@ -159,7 +169,7 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
   const streaming = endpoint.assistantToolMode === "json-stream";
   const reasoning = options?.reasoning ??
     (endpoint.assistantToolReasoning === "low" && supportsArkKimiLowReasoning(endpoint) ? "low" : undefined);
-  return async function* proposeAssistantTool(request: ToolRequest): AsyncGenerator<AssistantToolFrame> {
+  async function* proposeAssistantTool(request: ToolRequest): AsyncGenerator<AssistantToolFrame> {
     const timing = options?.diagnostics && logger ? createAssistantTiming() : undefined;
     if (!allowed(request.requestId)) return;
     const mark = (stage: AssistantTimingStage) => {
@@ -256,6 +266,7 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
     }
     yield { type: "complete" };
   };
+  return { proposeAssistantTool, verifyPersonalPosting: bindPersonalPostingReview(endpoint, post, allowed, reasoning === "low", logger) };
 }
 
 function reminderCalendar(sentAt?: string) {
