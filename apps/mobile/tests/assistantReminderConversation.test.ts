@@ -282,8 +282,8 @@ it.each([
 });
 
 it.each([
-  ["后天同一时间再叫我一回，原来的留着", "reference", "同一时间", undefined],
-  ["核对款项这事后天也提醒一次", "explicit", "核对款项这事", "核对款项"],
+  ["后天同一时间再叫我一回，原来的留着", "reference", "同一时间", undefined, undefined],
+  ["核对款项这事后天也提醒一次", "explicit", "核对款项这事", "核对款项", undefined],
   ["核对款项后天照旧再来一份，明天的别动", "explicit", "核对款项", "核对款项", "明天"],
   ["核对款项后天照旧再来一份，明天的别动", "explicit", "核对款项", "核对款项", "后天"],
 ])("validates destination date separately from the reminder target: %s %s %s %s %s", async (text, targetKind, targetSource, targetTitle, targetDateSource) => {

@@ -2,6 +2,7 @@ import { readAssistantDecision, type AiGatewayPort, type AssistantToolFrame } fr
 
 type ToolRequest = Parameters<NonNullable<AiGatewayPort["proposeAssistantTool"]>>[0];
 export type AssistantGatewayMode = "native" | "json";
+export type AssistantReasoning = "low" | "off";
 const reminderTargetProperties = {
   targetKind: { type: "string", enum: ["reference", "explicit"] }, targetSource: { type: "string" },
   targetTitle: { type: "string", description: "仅 explicit 提供，逐字引用完整事项名。" },
@@ -84,11 +85,13 @@ function nativeAction(value: unknown): { readonly name: string; readonly args: s
 }
 
 export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
-  post: (body: unknown) => Promise<Response>, allowed: (requestId: string) => boolean) {
+  post: (body: unknown) => Promise<Response>, allowed: (requestId: string) => boolean, reasoning?: AssistantReasoning) {
   return async function* proposeAssistantTool(request: ToolRequest): AsyncGenerator<AssistantToolFrame> {
     if (!allowed(request.requestId)) return;
     const response = await post({
       model, stream: false, max_tokens: 2048,
+      ...(reasoning === "low" ? { reasoning_effort: "low" } :
+        reasoning === "off" ? { thinking: { type: "disabled" } } : {}),
       messages: [{ role: "system", content: mode === "native" ? nativeInstruction : jsonInstruction }, { role: "user", content: JSON.stringify({
         utterance: request.text, accountReferences: request.accountReferences,
         recentAccountReference: request.recentAccountReference, recentReminderReference: request.recentReminderReference,

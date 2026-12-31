@@ -7,6 +7,21 @@ import { boot, openEnv } from "./phase14ScanFixture";
 const logger = { info() {}, warn() {}, error() {} };
 const endpoint = { model: "synthetic", baseUrl: "https://provider.invalid/v1", apiKey: "fixture-key" };
 
+it.each([undefined, "low", "off"] as const)("applies assistant reasoning only when the evaluator opts in: %s", async reasoning => {
+  const requests: { reasoning_effort?: unknown; thinking?: unknown }[] = [];
+  const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: "json" }, vision: endpoint,
+    assistantToolReasoning: reasoning, fetchFn: async (_url, init) => {
+      requests.push(JSON.parse(init.body));
+      return Response.json({ choices: [{ finish_reason: "stop", message: { content: '{"kind":"none"}' } }] });
+    } });
+  const { controller } = openEnv(gateway);
+  boot(controller);
+  await controller.sendMessage("天气不错");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.reasoning_effort).toBe(reasoning === "low" ? "low" : undefined);
+  expect(requests[0]?.thinking).toEqual(reasoning === "off" ? { type: "disabled" } : undefined);
+});
+
 it.each(["native", "json"] as const)("runs the semantic controller through the %s provider HTTP adapter without any network", async mode => {
   const evidence: { call: unknown; directory: unknown; reply: unknown }[] = [];
   const gateway = createOpenAiGateway({
