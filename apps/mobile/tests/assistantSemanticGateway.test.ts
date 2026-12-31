@@ -55,6 +55,8 @@ it("sends a compact JSON extraction contract while retaining the native tool con
   expect(native).toContain("finance_read");
   expect(json).toContain("finance.read");
   expect(json).toContain("ledger.post");
+  expect(json).toContain('{"action":"clarify","reason":"amount"}');
+  expect(json).toContain("amount/account/intent/posting_change");
   expect(native).toContain("ledger_post");
   const reminderContract = json!.split("\n").slice(0, -2).join("\n");
   expect(Buffer.byteLength(reminderContract)).toBeLessThan(2150);

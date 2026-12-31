@@ -25,7 +25,7 @@ const reminderTargetProperties = {
 const reminderTargetRequired = ["targetKind", "targetSource"];
 const financeInstruction = "finance.read(queryKind,source,accountRef?,secondAccountRef?,accountTitle?,scope?,period?,month?,periodSource?,startDate?,endDate?,categoryTitle?,categoryScope?,subscriptionTitle?,currency?,continuation?,page?)。本机只读：balances 是时点余额，不能带期间。bills 是期间消费、收入、退款或净支出。subscriptions 是订阅计划和估算。account_identity 核对币种。source=完整原话；A 引用指定账户，scope=all 表示全账户。类别与事项逐字；全部分类用 categoryScope=all。相对月份只给 period=current_month/previous_month/next_month；全年用 current_year。明确月份仅给 month=YYYY-MM 和逐字 periodSource；range 仅用于明确起止日期。追问 continuation=previous；pendingAccount 后有 A 引用则查余额；合计用近期两个引用。";
 
-const postingInstruction = "ledger.post 仅用于用户明确要求记录已发生的单笔人民币收支。字段 source=完整原话，direction=income/expense，directionSource 与 amountSource 逐字，amountMinor=整数分，currency=CNY，accountRef=原话已有的A引用，description=原话中的简短事项，commitment=explicit，settlement=occurred，scope=single；明确日期时同时给 date=YYYY-MM-DD、dateSource=原话，未说日期两项都省略。条件、撤回、计划、演练、多笔不能走该工具。要更正或撤销已入账分录用 clarify / reason=posting_change。";
+const postingInstruction = "ledger.post 仅限明确要求记已发生单笔人民币收支。source=完整原话，direction=income/expense，directionSource、amountSource、description逐字，amountMinor=整数分，currency=CNY，accountRef=原话唯一A引用，commitment=explicit，settlement=occurred，scope=single；仅有明确日期才给date=YYYY-MM-DD和dateSource原文。条件、撤回、计划、演练、多笔禁记。更正撤销用clarify reason=posting_change。";
 
 const tools = [
   { type: "function", function: { name: "reminder_snooze", description: "用户要求已响事项稍后再响时，提议延后 5 分钟。用户要求其他间隔时澄清。",
@@ -137,7 +137,8 @@ function jsonInstruction(state: ToolRequest["recentReminderState"]) {
     if (state === "fired") lines.push("reminder.snooze 同取消字段，仅已响提醒延后五分钟。");
   }
   if (state === "cancelled") lines.push("reminder.undo(source) 恢复刚取消的事项，source 引用恢复要求。");
-  return [...lines, financeInstruction, postingInstruction].join("\n");
+  const clarification = '仅用{"action":"clarify","reason":"amount"}，仅amount/account/intent/posting_change。外币或非整分用amount，无唯一A用account。';
+  return [...lines, financeInstruction, postingInstruction + clarification].join("\n");
 }
 
 type RequestOutcome = "parsed" | "http_failed" | "invalid_json" | "timeout" | "transport";
