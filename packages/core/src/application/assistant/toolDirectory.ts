@@ -30,7 +30,7 @@ export type AssistantDecision =
   | ({ readonly kind: "reminder"; readonly action: "cancel"; readonly reference: "R1"; readonly source: string } & ReminderProposalTarget)
   | ({ readonly kind: "reminder"; readonly action: "snooze"; readonly reference: "R1"; readonly source: string } & ReminderProposalTarget)
   | { readonly kind: "reminder"; readonly action: "undo"; readonly reference: "R1"; readonly source: string }
-  | ({ readonly kind: "reminder"; readonly action: "copy"; readonly reference: "R1"; readonly date: string; readonly source: string } & ReminderProposalTarget)
+  | ({ readonly kind: "reminder"; readonly action: "copy"; readonly reference: "R1"; readonly date?: string; readonly source: string } & ReminderProposalTarget)
   | { readonly kind: "answer" | "none" }
   | { readonly kind: "clarify"; readonly reason?: "amount" | "account" | "intent" };
 
@@ -76,12 +76,14 @@ function stringToken(value: string | WireObject | undefined): unknown {
   return typeof value === "string" && value.startsWith('"') ? JSON.parse(value) : undefined;
 }
 
-function reminderTarget(args: WireObject, base: number, allowNamedReference = false): ReminderProposalTarget | null {
-  const targetKind = stringToken(args.get("targetKind"));
-  const targetSource = stringToken(args.get("targetSource"));
+function reminderTarget(args: WireObject, base: number, compactCopy = false): ReminderProposalTarget | null {
+  const targetTitle = stringToken(args.get("targetTitle"));
+  const hasKind = args.has("targetKind");
+  const hasSource = args.has("targetSource");
+  const targetKind = compactCopy && !hasKind ? (targetTitle === undefined ? "reference" : "explicit") : stringToken(args.get("targetKind"));
+  const targetSource = compactCopy && !hasSource ? targetTitle : stringToken(args.get("targetSource"));
   if (typeof targetSource !== "string" || !targetSource.trim() || targetSource.length > 2000) return null;
   if (targetKind !== "reference" && targetKind !== "explicit") return null;
-  const targetTitle = stringToken(args.get("targetTitle"));
   const targetDate = stringToken(args.get("targetDate"));
   const targetDateSource = stringToken(args.get("targetDateSource"));
   const targetTime = stringToken(args.get("targetTime"));
@@ -91,12 +93,12 @@ function reminderTarget(args: WireObject, base: number, allowNamedReference = fa
   const hasTime = args.has("targetTime");
   const hasTimeSource = args.has("targetTimeSource");
   const hasTitle = args.has("targetTitle");
-  if ((targetKind === "explicit" && !hasTitle) || (targetKind === "reference" && hasTitle && !allowNamedReference)) return null;
-  if (args.size !== base + 2 + Number(hasTitle) + Number(hasDate) + Number(hasTime) + Number(hasDateSource) + Number(hasTimeSource) ||
+  if ((targetKind === "explicit" && !hasTitle) || (targetKind === "reference" && hasTitle && !compactCopy)) return null;
+  if (args.size !== base + Number(hasKind) + Number(hasSource) + Number(hasTitle) + Number(hasDate) + Number(hasTime) + Number(hasDateSource) + Number(hasTimeSource) ||
       (hasTitle && (typeof targetTitle !== "string" || !targetTitle.trim() || targetTitle.length > 120)) ||
       (hasDate && (typeof targetDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate))) ||
-      (hasDateSource && (!hasDate || typeof targetDateSource !== "string" || !targetDateSource.trim() || targetDateSource.length > 100)) ||
-      (hasTimeSource && (!hasTime || typeof targetTimeSource !== "string" || !targetTimeSource.trim() || targetTimeSource.length > 100)) ||
+      (hasDateSource && ((!hasDate && !compactCopy) || typeof targetDateSource !== "string" || !targetDateSource.trim() || targetDateSource.length > 100)) ||
+      (hasTimeSource && ((!hasTime && !compactCopy) || typeof targetTimeSource !== "string" || !targetTimeSource.trim() || targetTimeSource.length > 100)) ||
       (hasTime && (typeof targetTime !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(targetTime)))) return null;
   return { targetKind, targetSource, ...(typeof targetTitle === "string" ? { targetTitle } : {}),
     ...(typeof targetDateSource === "string" ? { targetDateSource } : {}),
@@ -224,9 +226,10 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
   }
   if (name === "reminder.copy") {
     const date = stringToken(args.get("date"));
-    const target = reminderTarget(args, 3, true);
-    return target && stringToken(args.get("reference")) === "R1" && typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
-      ? { kind: "reminder", action: "copy", reference: "R1", date, source, ...target } : null;
+    const hasDate = args.has("date");
+    const target = reminderTarget(args, 2 + Number(hasDate), true);
+    return target && stringToken(args.get("reference")) === "R1" && (!hasDate || (typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)))
+      ? { kind: "reminder", action: "copy", reference: "R1", ...(typeof date === "string" ? { date } : {}), source, ...target } : null;
   }
   if (args.has("superseded") && (name !== "ledger.simulate" || typeof superseded !== "string" ||
       !superseded.trim() || superseded.length > 2000)) return null;

@@ -7,10 +7,32 @@ import { boot, openEnv } from "./phase14ScanFixture";
 const logger = { info() {}, warn() {}, error() {} };
 const endpoint = { model: "synthetic", baseUrl: "https://provider.invalid/v1", apiKey: "fixture-key" };
 
+it("limits tools by reminder state and enables the JSON object format only on opt-in", async () => {
+  const requests: { tools?: { function: { name: string } }[]; response_format?: unknown; messages: { content: string }[] }[] = [];
+  for (const mode of ["native", "json"] as const) {
+    const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: mode }, vision: endpoint,
+      assistantProvider: { jsonObject: true }, fetchFn: async (_url, init) => {
+        requests.push(JSON.parse(init.body));
+        return Response.json({ choices: [{ finish_reason: "stop", message: { content: '{"kind":"none"}' } }] });
+      } });
+    const { controller } = openEnv(gateway);
+    boot(controller);
+    await controller.sendMessage("提醒我明天9点核对款项");
+    await controller.sendMessage("这条后天也来一次");
+  }
+  expect(requests[0]?.tools?.map(tool => tool.function.name)).toContain("reminder_copy");
+  expect(requests[0]?.tools?.map(tool => tool.function.name)).not.toContain("reminder_snooze");
+  expect(requests[0]?.tools?.map(tool => tool.function.name)).not.toContain("reminder_undo");
+  expect(requests[0]?.response_format).toBeUndefined();
+  expect(requests[1]?.response_format).toEqual({ type: "json_object" });
+  expect(requests[1]?.messages[0]?.content).toContain('"name":"reminder.copy"');
+  expect(requests[1]?.messages[0]?.content).not.toContain("reminder.undo");
+});
+
 it.each([undefined, "low", "off"] as const)("applies assistant reasoning only when the evaluator opts in: %s", async reasoning => {
   const requests: { reasoning_effort?: unknown; thinking?: unknown }[] = [];
   const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: "json" }, vision: endpoint,
-    assistantToolReasoning: reasoning, fetchFn: async (_url, init) => {
+    assistantProvider: { reasoning }, fetchFn: async (_url, init) => {
       requests.push(JSON.parse(init.body));
       return Response.json({ choices: [{ finish_reason: "stop", message: { content: '{"kind":"none"}' } }] });
     } });
@@ -62,13 +84,13 @@ it.each(["native", "json"] as const)("runs the semantic controller through the %
       expect(body.stream).toBe(false);
       expect(body.messages).toHaveLength(2);
       expect(body.tools?.map((tool: {function: {name: string}}) => tool.function.name)).toEqual(
-        mode === "native" ? ["reminder_snooze", "reminder_create", "reminder_list", "account_lookup", "ledger_simulate", "reminder_reschedule", "reminder_cancel", "reminder_undo", "reminder_copy"] : undefined);
+        mode === "native" ? ["reminder_create", "reminder_list", "account_lookup", "ledger_simulate"] : undefined);
       expect(body.tool_choice).toBe(mode === "native" ? "auto" : undefined);
       const request = JSON.parse(body.messages[1].content);
       expect(body.messages[0].content).toContain("修正");
       expect(request.calendar).toEqual({ today: "2026-12-26", tomorrow: "2026-12-27", dayAfterTomorrow: "2026-12-28" });
-      expect(body.messages[0].content).toContain(mode === "native" ? "reminder_cancel" : "reminder.cancel");
-      expect(body.messages[0].content).not.toContain(mode === "native" ? "reminder.cancel" : "reminder_cancel");
+      expect(body.messages[0].content).toContain(mode === "native" ? "reminder_create" : "reminder.create");
+      expect(body.messages[0].content).not.toContain(mode === "native" ? "reminder.create" : "reminder_create");
       if (mode === "native") expect(body.messages[0].content).toContain("真实 tool_calls");
       expect(request).not.toHaveProperty("intent");
       expect(init.body).not.toContain("微信零钱");

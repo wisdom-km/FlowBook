@@ -13,12 +13,15 @@ const cases = [
   { label: "destination contradicts the quote", transport: "json", outcome: "reject", date: "2026-12-29" },
   { label: "multiple same-day reminders have the selected name", transport: "json", outcome: "ambiguous", ambiguous: true },
   { label: "reference with a separate exact title needs only one confirmation", transport: "json", outcome: "direct" },
+  { label: "compact copy computes both dates from the user's quotes", transport: "json", outcome: "compact" },
+  { label: "compact copy rejects ambiguous new date evidence", transport: "json", outcome: "reject", compact: true, source: "今天或后天" },
 ] as const;
 
 it.each(cases)("$label", async (test: {
-  transport: "native" | "json"; outcome: string; title?: string; targetDate?: string; date?: string; ambiguous?: boolean;
+  transport: "native" | "json"; outcome: string; title?: string; targetDate?: string; date?: string; ambiguous?: boolean; compact?: boolean; source?: string;
 }) => {
-  const { transport, outcome, title = originalTitle, targetDate, date = "2026-12-28", ambiguous } = test;
+  const { transport, outcome, title = originalTitle, targetDate, date = "2026-12-28", ambiguous, source = "后天" } = test;
+  const compact = test.compact || outcome === "compact";
   const named = `明天的${title}`;
   const schedules: (string | undefined)[] = [];
   let requests = 0;
@@ -29,7 +32,8 @@ it.each(cases)("$label", async (test: {
     async *proposeAssistantTool() {
       requests++;
       const name = "reminder.copy";
-      const args = { reference: "R1", date, source: "后天", targetKind: outcome === "direct" ? "reference" : "explicit",
+      const args = compact ? { reference: "R1", source, targetTitle: title, targetDateSource: "明天" } :
+        { reference: "R1", date, source, targetKind: outcome === "direct" ? "reference" : "explicit",
         targetSource: outcome === "direct" ? title : named, targetTitle: outcome === "direct" ? title : named,
         targetDate, targetDateSource: targetDate ? "明天" : undefined };
       if (transport === "native") yield { type: "start", transport, name };
@@ -43,12 +47,12 @@ it.each(cases)("$label", async (test: {
   await controller.sendMessage(`提醒我明天9点${originalTitle}`);
   const before = controller.localReminders("2026-12");
   const schedulesBefore = [...schedules];
-  const reply = await controller.sendMessage(outcome === "direct" ? `${title}，后天再排一份，时间一样` : `把${named}再排一份到后天，时间一样`);
+  const reply = await controller.sendMessage(outcome === "direct" ? `${title}，后天再排一份，时间一样` : `把${named}再排一份到${source}，时间一样`);
   if (!("cards" in reply)) throw new Error("missing assistant reply");
   expect(controller.localReminders("2026-12")).toEqual(before);
   if (outcome === "reject") {
     expect(reply.cards).toEqual([]);
-  } else if (outcome === "direct") {
+  } else if (outcome === "direct" || outcome === "compact") {
     const [card] = reply.cards;
     expect(card).toMatchObject({ simulation: "pending", toolResult: expect.stringContaining("2026-12-28 09:00") });
     expect(card?.reminderCandidate).toBeUndefined();

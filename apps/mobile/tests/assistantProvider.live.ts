@@ -137,11 +137,12 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
   if (process.env.FLOWBOOK_LIVE_RUN !== "YES" || process.env.CI) throw new Error("live evaluation disabled");
   const { FLOWBOOK_LIVE_BASE_URL: baseUrl, FLOWBOOK_LIVE_MODEL: model, FLOWBOOK_LIVE_KEY: key,
     FLOWBOOK_LIVE_CASES: casesPath, FLOWBOOK_LIVE_REPORT: reportPath, FLOWBOOK_LIVE_MAX_REQUESTS: max,
-    FLOWBOOK_LIVE_MODE: mode, FLOWBOOK_LIVE_REASONING: reasoning } = process.env;
+    FLOWBOOK_LIVE_MODE: mode, FLOWBOOK_LIVE_REASONING: reasoning, FLOWBOOK_LIVE_JSON_OBJECT: jsonObject } = process.env;
   const limit = Number(max);
   if (!baseUrl || !model || !key || model === key || !/^[A-Za-z0-9_./:-]{1,160}$/.test(model) ||
       !casesPath || !reportPath || (mode !== "native" && mode !== "json") ||
       (reasoning !== undefined && (mode !== "json" || (reasoning !== "low" && reasoning !== "off"))) ||
+      (jsonObject !== undefined && (mode !== "json" || jsonObject !== "YES")) ||
       !Number.isInteger(limit) || limit < 1 || limit > 120) throw new Error("invalid live evaluation configuration");
   let base: URL;
   try { base = new URL(baseUrl); } catch { throw new Error("invalid configured endpoint"); }
@@ -204,7 +205,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
   const logger = { info() {}, warn() {}, error() {} };
   const config = { baseUrl: base.href, model, apiKey: key };
   const gateway = createOpenAiGateway({ logger, chat: { ...config, assistantToolMode: mode }, vision: config, fetchFn,
-    timeoutMs: 10_000, assistantToolReasoning: reasoning });
+    timeoutMs: 10_000, assistantProvider: { reasoning, jsonObject: jsonObject === "YES" } });
   try {
     for (const row of cases) {
       let schedules = 0;
@@ -283,6 +284,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
     }
     expect(outcomes.every(outcome => !!(outcome as { matched?: boolean }).matched), "synthetic case expectations did not match").toBe(true);
   } finally {
-    writeFileSync(reportPath, JSON.stringify({ mode, model, reasoning: reasoning ?? "default", limit, actualRequests: requests.length, requests, outcomes }, null, 2), { flag: "wx" });
+    writeFileSync(reportPath, JSON.stringify({ mode, model, reasoning: reasoning ?? "default", jsonObject: jsonObject === "YES",
+      limit, actualRequests: requests.length, requests, outcomes }, null, 2), { flag: "wx" });
   }
 });

@@ -171,7 +171,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     if ((explicit || targetDate) && date[0] && parseReminderRequest(`提醒我${date[0]} 核对日期`, new Date(sentAt), true)?.date !== original.date) return false;
     if (targetTime && targetTime !== original.time) return false;
     if (targetTimeSource && !text.includes(targetTimeSource)) return false;
-    if ((explicit || targetTime) && !matchesClaimedReminderTime(targetTimeSource ?? targetSource, original.date, original.time, new Date(sentAt), !!targetTime)) return false;
+    if ((explicit || targetTime || targetTimeSource) && !matchesClaimedReminderTime(targetTimeSource ?? targetSource, original.date, original.time, new Date(sentAt), !!(targetTime || targetTimeSource))) return false;
     if (!explicit) return true;
     return countReminderTargets(storage, workspace.id, targetSource, date.length || targetDateSource ? original.date : undefined, targetTime) === 1;
   }
@@ -198,21 +198,20 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
       } };
   }
 
-  function prepareCopy(workspace: Workspace, scope: string, text: string, date: string, source: string, sentAt: string, requireOriginalDate = false) {
+  function prepareCopy(workspace: Workspace, scope: string, text: string, destination: string | undefined, source: string, sentAt: string, requireOriginalDate = false) {
     const storage = db();
     if (!storage || recent?.scope !== scope || !authorize(workspace.id) || !text.includes(source)) return { ok: false as const, text: "请明确要再次提醒的事项。" };
     const original = findReminder(storage, workspace.id, recent.id);
+    const sourceDates = reminderDatesIn(source, sentAt), date = destination ?? (sourceDates.length === 1 ? sourceDates[0] : undefined);
     const all = reminderDatesIn(text, sentAt);
     const destinations = all.filter(candidate => candidate === date);
     const otherDates = all.filter(candidate => candidate !== date);
-    if (!original || destinations.length !== 1 || !reminderDatesIn(source, sentAt).includes(date) || original.date === date ||
+    if (!original || !date || destinations.length !== 1 || !sourceDates.includes(date) || original.date === date ||
         otherDates.length > 1 || (requireOriginalDate && otherDates.length !== 1) || otherDates.some(candidate => candidate !== original.date) ||
         !matchesClaimedReminderTime(text, original.date, original.time, new Date(sentAt))) {
       return { ok: false as const, text: "请明确另一个提醒日期。" };
     }
-    if ((reminderTime({ ...original, date }) ?? 0) <= new Date(deps.now()).valueOf()) {
-      return { ok: false as const, text: "复制后的提醒需要晚于当前时间。" };
-    }
+    if ((reminderTime({ ...original, date }) ?? 0) <= new Date(deps.now()).valueOf()) return { ok: false as const, text: "复制后的提醒需要晚于当前时间。" };
     const duplicate = queryReminders(storage, workspace.id, date.slice(0, 7))
       .some(item => item.date === date && item.time === original.time && item.title === original.title);
     if (duplicate) return { ok: false as const, text: `已有提醒：${date} ${original.time} · ${original.title}。` };
