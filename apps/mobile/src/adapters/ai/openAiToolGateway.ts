@@ -6,6 +6,7 @@ const reminderTargetProperties = {
   targetKind: { type: "string", enum: ["reference", "explicit"] }, targetSource: { type: "string" },
   targetTitle: { type: "string", description: "仅 explicit 提供，逐字引用完整事项名。" },
   targetDate: { type: "string", description: "两类均可提供，YYYY-MM-DD，须由 targetSource 支持的原日期。" },
+  targetDateSource: { type: "string", description: "原日期在另一分句时，逐字引用原日期，须同时提供 targetDate。" },
   targetTime: { type: "string", description: "两类均可提供，HH:mm，须由 targetSource 支持的原时刻。" },
 };
 const reminderTargetRequired = ["targetKind", "targetSource"];
@@ -48,7 +49,7 @@ const sharedInstruction = [
   "reminder.list(date, source, offsetDays?)：source 为日期原文，相对日期填距本机今天的天数，绝对日期省略偏移。",
   "reminder.create(date,title,source,claim,commitment,time?,independentSource?)：claim=完整 utterance。commitment=explicit 仅当明确创建单项，条件、疑问或撤回则澄清。title=事项名，source=日期时刻。在已有提醒上下文里，只有明确要求独立新增才填 independentSource，逐字引用含事项名的新增指令片段。复制或提及旧事项时不得以新增替代。",
   "变更通用必填字段：reference、source、targetKind、targetSource。reference 只可复制 recentReminderReference，它只是最近候选。你负责提取话语证据，应用负责匹配本机记录。不要猜对象或判断它是否在日历里。",
-  'targetKind 为 explicit（给出事项名）或 reference（仅指代）。explicit 还须逐字给完整 targetTitle，保留修饰语，纯指代省略标题。targetSource 引用原事项；仅含明确原日期或时刻时给 targetDate 或 targetTime。',
+  'targetKind 为 explicit（给出事项名）或 reference（仅指代）。explicit 须逐字给完整 targetTitle，保留修饰语，纯指代省略标题。targetSource 引用原事项。原日期另在其他分句时只填该日期原文 targetDateSource，并填 targetDate；原时刻须在 targetSource 内。',
   "reminder.reschedule 另填 time（新时刻），source 仅引用新时刻。reminder.copy 另填 date（新日期），source 引用含新日期的片段。原值、目的值顺序不限。",
   "reminder.cancel 和 reminder.snooze 只用变更通用字段，source 引用请求。稍后只指已响提醒延后 5 分钟；其他间隔澄清。reminder.undo 仅需 reference 与 source。",
   "日期 YYYY-MM-DD，时刻 HH:mm。确认没有明确最终动作时输出 none；无法划分目标或多个候选时澄清。",

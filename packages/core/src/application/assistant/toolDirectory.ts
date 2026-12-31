@@ -16,6 +16,7 @@ export interface ReminderProposalTarget {
   readonly targetSource: string;
   readonly targetTitle?: string;
   readonly targetDate?: string;
+  readonly targetDateSource?: string;
   readonly targetTime?: string;
 }
 
@@ -81,15 +82,19 @@ function reminderTarget(args: WireObject, base: number): ReminderProposalTarget 
   if (targetKind !== "reference" && targetKind !== "explicit") return null;
   const targetTitle = stringToken(args.get("targetTitle"));
   const targetDate = stringToken(args.get("targetDate"));
+  const targetDateSource = stringToken(args.get("targetDateSource"));
   const targetTime = stringToken(args.get("targetTime"));
   const hasDate = args.has("targetDate");
+  const hasDateSource = args.has("targetDateSource");
   const hasTime = args.has("targetTime");
   const hasTitle = targetKind === "explicit";
-  if (args.size !== base + 2 + Number(hasTitle) + Number(hasDate) + Number(hasTime) ||
+  if (args.size !== base + 2 + Number(hasTitle) + Number(hasDate) + Number(hasTime) + Number(hasDateSource) ||
       (hasTitle ? typeof targetTitle !== "string" || !targetTitle.trim() || targetTitle.length > 120 : args.has("targetTitle")) ||
       (hasDate && (typeof targetDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate))) ||
+      (hasDateSource && (!hasDate || typeof targetDateSource !== "string" || !targetDateSource.trim() || targetDateSource.length > 100)) ||
       (hasTime && (typeof targetTime !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(targetTime)))) return null;
   return { targetKind, targetSource, ...(typeof targetTitle === "string" ? { targetTitle } : {}),
+    ...(typeof targetDateSource === "string" ? { targetDateSource } : {}),
     ...(typeof targetDate === "string" ? { targetDate } : {}), ...(typeof targetTime === "string" ? { targetTime } : {}) };
 }
 

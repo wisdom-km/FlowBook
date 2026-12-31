@@ -284,8 +284,9 @@ it.each([
 it.each([
   ["后天同一时间再叫我一回，原来的留着", "reference", "同一时间", undefined],
   ["核对款项这事后天也提醒一次", "explicit", "核对款项这事", "核对款项"],
-  ["核对款项后天照旧再来一份，明天的别动", "explicit", "核对款项", "核对款项"],
-])("validates destination date separately from the reminder target: %s", async (text, targetKind, targetSource, targetTitle) => {
+  ["核对款项后天照旧再来一份，明天的别动", "explicit", "核对款项", "核对款项", "明天"],
+  ["核对款项后天照旧再来一份，明天的别动", "explicit", "核对款项", "核对款项", "后天"],
+])("validates destination date separately from the reminder target: %s %s %s %s %s", async (text, targetKind, targetSource, targetTitle, targetDateSource) => {
   const { controller } = openEnv({
     async streamChat() { return err(domainError("gateway_failed", "unused")); },
     async extractVision() { return err(domainError("gateway_failed", "unused")); },
@@ -293,7 +294,8 @@ it.each([
     async *proposeAssistantTool() {
       yield { type: "start", transport: "json" };
       yield { type: "chunk", index: 0, text: JSON.stringify({
-        name: "reminder.copy", arguments: { reference: "R1", source: text, date: "2026-12-28", targetKind, targetSource, targetTitle },
+        name: "reminder.copy", arguments: { reference: "R1", source: text, date: "2026-12-28", targetKind, targetSource, targetTitle,
+          targetDate: targetDateSource ? "2026-12-27" : undefined, targetDateSource },
       }) };
       yield { type: "complete" };
     },
@@ -302,6 +304,11 @@ it.each([
   await controller.sendMessage("提醒我明天9点核对款项");
   const reply = await controller.sendMessage(text);
   if (!("cards" in reply)) throw new Error("missing reply");
+  if (targetDateSource === "后天") {
+    expect(reply).toMatchObject({ cards: [], text: "没有匹配到单一提醒。请核对事项、日期和时间。" });
+    expect(controller.localReminders("2026-12")).toHaveLength(1);
+    return;
+  }
   if (targetKind === "reference") {
     expect(controller.localReminders("2026-12")).toHaveLength(1);
     expect(reply.cards[0]).toMatchObject({ simulation: "pending", toolKind: "reminder" });
