@@ -1,4 +1,5 @@
 import type { WorkspaceType } from "../../domain/ledgerTypes";
+import { parseIsoDate } from "../../domain/recurring";
 import { planPdfPageSelection } from "../../domain/pdfSelection";
 import { REASON, domainError, err, ok, type DomainError, type Result } from "../../domain/result";
 import { verifyInvoiceTotals } from "../../domain/tax";
@@ -122,8 +123,11 @@ function parsePersonal(record: Record<string, unknown>): Result<PersonalReceiptD
   if (amountMinor.value <= 0) {
     return err(domainError(REASON.nonPositiveAmount, "金额必须大于 0。见 PRD.md 第 7 节。"));
   }
-  if (!txDate || !currency || !merchant || !categoryHint) {
-    return err(domainError(REASON.visionRejected, "个人票据缺少日期、金额、币种、商户或分类，没有写入账本。"));
+  if (!txDate || !parseIsoDate(txDate).ok) {
+    return err(domainError(REASON.visionRejected, "无法核实个人票据的交易日期。请核对票据后手动记账。"));
+  }
+  if (!currency || !merchant || !categoryHint) {
+    return err(domainError(REASON.visionRejected, "个人票据缺少金额、币种、商户或分类，没有写入账本。"));
   }
   return ok({
     schema: "personal",

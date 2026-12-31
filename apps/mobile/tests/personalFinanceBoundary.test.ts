@@ -1,6 +1,6 @@
 import { monthlyEquivalentMinor } from "@flowbook/core";
 import { expect, it, vi } from "vitest";
-import { must, openBooks, rule, yes } from "./dailyBooksFixture";
+import { must, mustPost, openBooks, rule, yes } from "./dailyBooksFixture";
 
 it.each([
   ["Asia/Shanghai", "2026-12-31T16:30:00.000Z", "2027-01-01", "2026-12"],
@@ -50,3 +50,30 @@ it("keeps a foreign subscription's planned original charge visible and labels bo
   expect(must(store.listEntries(actor, "ws-p"))).toEqual([]);
 });
 
+
+it("uses the local day for new personal calibrations and loan actions without changing existing entries", () => {
+  vi.stubEnv("TZ", "Asia/Shanghai");
+  try {
+    const { store, actor, controller } = openBooks("2026-12-31T16:30:00Z");
+    mustPost(controller.postEntryForm({
+      kind: "lending", description: "测试借款", txDate: "2026-12-15", amountText: "100.00",
+      paymentAccountId: "cash", otherAccountId: "recv",
+    }));
+    const original = must(store.listEntries(actor, "ws-p")).find(row => row.description === "测试借款");
+    if (!original) throw new Error("missing fixture loan");
+    mustPost(controller.calibrateAccount({ accountId: "cash", amountText: "5000.00" }));
+    mustPost(controller.repayLoan({ entryId: original.id, amountText: "40.00", cashAccountId: "cash" }));
+    mustPost(controller.writeOffLoan({ entryId: original.id, amountText: "60.00" }));
+    const all = must(store.listEntries(actor, "ws-p"));
+    expect(all.find(row => row.id === original.id)).toMatchObject({ txDate: "2026-12-15", accrualPeriod: "2026-12" });
+    const newEntries = all.filter(row => row.id !== original.id);
+    expect(newEntries).toHaveLength(3);
+    expect(newEntries).toEqual(newEntries.map(() => expect.objectContaining({ txDate: "2027-01-01", accrualPeriod: "2027-01" })));
+    yes(controller.requestSwitch("ws-c"));
+    yes(controller.confirmSwitch());
+    mustPost(controller.calibrateAccount({ accountId: "co-cash", amountText: "10000.00" }));
+    expect(must(store.listEntries(actor, "ws-c"))).toMatchObject([{ txDate: "2026-12-31", accrualPeriod: "2026-12" }]);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

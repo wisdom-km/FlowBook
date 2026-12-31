@@ -15,7 +15,7 @@ import {
   type Workspace,
 } from "@flowbook/core";
 import type { AppLedger } from "./appLedger";
-import { commandOf } from "./controllerSupport";
+import { commandOf, financeDay } from "./controllerSupport";
 import { notPosted, postedOutcome, type PostOutcome } from "./invoicePost";
 import { parseMinor } from "./manualEntry";
 import type { AccountAction, AccountDetailModel } from "../ui/model/dailyModels";
@@ -209,13 +209,14 @@ export function calibrateAccount(env: AccountEnv, workspace: Workspace, accountI
     }
     offsetId = created.value.id;
   }
+  const txDate = financeDay(env.nowIso, workspace.type);
   const saved = reconcileBalance(env.store, ctx, {
     entryId: env.entryId(),
     workspaceId: workspace.id,
     accountId,
     offsetAccountId: offsetId,
-    txDate: env.nowIso.slice(0, 10),
-    accrualPeriod: env.nowIso.slice(0, 7),
+    txDate,
+    accrualPeriod: txDate.slice(0, 7),
     description: "余额校准",
     actualBalanceMinor: amount.value,
   });
