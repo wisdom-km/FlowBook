@@ -22,7 +22,7 @@ const reminderTargetProperties = {
   targetTimeSource: { type: "string", description: "与 targetTime 配对的原时刻逐字片段，不能包含目的时刻。" },
 };
 const reminderTargetRequired = ["targetKind", "targetSource"];
-const financeInstruction = "finance.read(queryKind,source,accountRef?,secondAccountRef?,accountTitle?,scope?,period?,month?,periodSource?,startDate?,endDate?,categoryTitle?,categoryScope?,subscriptionTitle?,currency?,continuation?,page?)。本机只读：balances 余额，bills 收支，subscriptions 订阅，account_identity 核对账户币种。source=完整原话。余额与合计用 balances，账户用 A 引用；全账户用 scope=all。类别与事项逐字；全部分类用 categoryScope=all。相对月份只给 period=current_month/previous_month/next_month；全年用 current_year。明确月份仅给 month=YYYY-MM 和逐字 periodSource；range 仅用于明确起止日期。追问 continuation=previous；pendingAccount 后有 A 引用则查余额；合计用近期两个引用。";
+const financeInstruction = "finance.read(queryKind,source,accountRef?,secondAccountRef?,accountTitle?,scope?,period?,month?,periodSource?,startDate?,endDate?,categoryTitle?,categoryScope?,subscriptionTitle?,currency?,continuation?,page?)。本机只读：balances 是时点余额，不能带期间。bills 是期间消费、收入、退款或净支出。subscriptions 是订阅计划和估算。account_identity 核对币种。source=完整原话；A 引用指定账户，scope=all 表示全账户。类别与事项逐字；全部分类用 categoryScope=all。相对月份只给 period=current_month/previous_month/next_month；全年用 current_year。明确月份仅给 month=YYYY-MM 和逐字 periodSource；range 仅用于明确起止日期。追问 continuation=previous；pendingAccount 后有 A 引用则查余额；合计用近期两个引用。";
 
 const tools = [
   { type: "function", function: { name: "reminder_snooze", description: "用户要求已响事项稍后再响时，提议延后 5 分钟。用户要求其他间隔时澄清。",

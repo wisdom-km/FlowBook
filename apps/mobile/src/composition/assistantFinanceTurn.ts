@@ -98,8 +98,12 @@ export function bindAssistantFinance(deps: AppControllerDeps) {
       last = undefined;
       pendingAccountScope = undefined;
       if (decision.source !== text) return { text: "请明确本次要查询的账户、日期或范围。" };
-      const earlier = decision.continuation && previous?.scope === scope && previous.query.kind === decision.queryKind ? previous.query : undefined;
-      const resolved = accountIdsFor(decision, text, refs, accounts, earlier ? previous!.recentAccounts : []);
+      const priorQuery = previous?.scope === scope && previous.query.kind === decision.queryKind ? previous.query : undefined;
+      const earlier = decision.continuation ? priorQuery : undefined;
+      const proposedPair = [decision.accountRef, decision.secondAccountRef].map(ref => ref && refs.get(ref));
+      const recentPair = priorQuery?.kind === "balances" ? previous!.recentAccounts : [];
+      const samePair = recentPair.length === 2 && recentPair.every(id => proposedPair.includes(id));
+      const resolved = accountIdsFor(decision, text, refs, accounts, earlier || samePair ? previous!.recentAccounts : []);
       if (resolved === null) return { text: "请核对账户名称或补充卡片尾号。" };
       if (decision.queryKind === "account_identity") {
         const account = resolved?.length === 1 ? accounts.find(row => row.id === resolved[0]) : undefined;
@@ -111,18 +115,23 @@ export function bindAssistantFinance(deps: AppControllerDeps) {
       if (decision.continuation && !earlier && (decision.queryKind !== "balances" || !resolved?.length)) {
         return { text: "没有可承接的同账本查询，请重新指定查询内容。" };
       }
-      const accountIds = decision.scope === "all" ? undefined : resolved ?? earlier?.accountIds;
+      const implicitCategoryFollowup = priorQuery?.kind === "bills" && decision.queryKind === "bills" &&
+        !!decision.categoryTitle && text.includes(decision.categoryTitle) && !decision.period && !decision.periodSource &&
+        decision.month === priorQuery.start.slice(0, 7) && decision.month === priorQuery.end.slice(0, 7);
+      const filters = implicitCategoryFollowup ? priorQuery : earlier;
+      const accountIds = decision.scope === "all" ? undefined : resolved ?? filters?.accountIds;
       if (decision.queryKind === "balances" && !accountIds && decision.scope !== "all") {
         return { text: "请指定一张卡或补充尾号。需要合看时可明确查询全部个人账户。" };
       }
-      const currency = decision.currency ?? earlier?.currency;
+      const currency = decision.currency ?? filters?.currency;
       const page = decision.page;
       const today = financeDay(sentAt, workspace.type);
       let query: AssistantFinanceQuery;
       if (decision.queryKind === "balances") {
         query = { kind: "balances", accountIds, currency, page };
       } else {
-        const range = financeRange(decision, text, today, earlier);
+        const rangeDecision = implicitCategoryFollowup ? { ...decision, month: undefined } : decision;
+        const range = financeRange(rangeDecision, text, today, implicitCategoryFollowup ? priorQuery : earlier);
         if (!range) return { text: "请明确需要查询的月份或起止日期。" };
         if (decision.queryKind === "bills") {
           const listed = decision.categoryTitle ? deps.store.listCategories(deps.actor, workspace.id) : undefined;

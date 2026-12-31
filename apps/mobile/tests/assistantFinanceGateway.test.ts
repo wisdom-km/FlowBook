@@ -134,7 +134,7 @@ it("grounds duplicate account clarification, two subsequent tails and a combined
     { queryKind: "balances" },
     { queryKind: "balances", accountRef: "A1" },
     { queryKind: "balances", accountRef: "A1" },
-    { queryKind: "balances", accountRef: "A1", secondAccountRef: "A2", continuation: "previous" },
+    { queryKind: "balances", accountRef: "A1", secondAccountRef: "A2" },
   ]);
   const { controller, actor, store } = openBooks(undefined, gateway);
   for (const [id, tail, amount] of [["blue-a", "5801", 42198], ["blue-b", "1307", 318693]] as const) {
@@ -187,4 +187,19 @@ it("redacts each tail in a multi-account request and presents masked identity lo
   expect(await controller.sendMessage("现金户是什么币种")).toMatchObject({
     cards: [], financeRead: { title: "个人账户身份", rows: [{ label: "现金户", parts: ["CNY"] }] },
   });
+});
+
+it("retains a verified bill range for a named category even when the model omits the continuation flag", async () => {
+  const { gateway } = fixture([
+    { queryKind: "bills", period: "previous_month" },
+    { queryKind: "bills", month: "2026-11", categoryTitle: "餐饮" },
+    { queryKind: "bills", month: "2026-10", categoryTitle: "餐饮" },
+  ]);
+  const { actor, controller, store } = openBooks("2026-12-20T08:00:00Z", gateway);
+  must(store.saveCategory(actor, { id: "food", workspaceId: "ws-p", name: "餐饮", kind: "expense", iconKey: null, archivedAt: null }));
+  await controller.sendMessage("上个月账单");
+  expect(await controller.sendMessage("再看餐饮")).toMatchObject({
+    financeRead: { source: expect.stringContaining("2026-11-01") },
+  });
+  expect(await controller.sendMessage("还是看餐饮")).not.toHaveProperty("financeRead");
 });
