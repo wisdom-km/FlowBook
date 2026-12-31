@@ -190,7 +190,8 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
       const validated = validatedDecisionOf(mode, data.choices?.[0]);
       metric.validatedDecision = validated?.kind === "tool" ? validated.call.name :
         validated?.kind === "reminder" ? `reminder.${validated.action}` : validated?.kind === "reminder-list" ? "reminder.list" :
-          validated?.kind === "reminder-create" ? "reminder.create" : validated?.kind ?? "invalid";
+          validated?.kind === "reminder-create" ? "reminder.create" :
+            validated?.kind === "reminder-copy-selection" ? "reminder.copy_selection" : validated?.kind ?? "invalid";
       metric.proposedAmountMinor = validated?.kind === "tool" && validated.call.name === "ledger.simulate"
         ? validated.call.arguments.amountMinor : undefined;
       metric.proposedReminderTime = validated?.kind === "reminder" && validated.action === "reschedule" ? validated.time : undefined;

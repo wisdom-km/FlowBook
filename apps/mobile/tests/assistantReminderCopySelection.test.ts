@@ -3,6 +3,47 @@ import { expect, it } from "vitest";
 import { boot, openEnv, switchTo } from "./phase14ScanFixture";
 
 const originalTitle = "核对款项";
+
+it.each([["native", false], ["json", false], ["native", true], ["json", true]] as const)(
+  "requires selection when a %s copy provides no object quote (changed before confirmation: %s)", async (transport, changed) => {
+  const { controller } = openEnv({
+    async streamChat() { return err(domainError("gateway_failed", "unused")); },
+    async extractVision() { return err(domainError("gateway_failed", "unused")); },
+    async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
+    async *proposeAssistantTool(request) {
+      const name = "reminder.copy";
+      const args = request.text.endsWith("原来不变") ? { reference: "R1", source: "后天", unexpected: true } :
+        { reference: "R1", source: "后天" };
+      if (transport === "native") yield { type: "start", transport, name };
+      else yield { type: "start", transport };
+      yield { type: "chunk", index: 0, text: JSON.stringify(transport === "native" ? args : { name, arguments: args }) };
+      yield { type: "complete" };
+    },
+  });
+  boot(controller);
+  await expect(controller.sendMessage("后天也提醒")).resolves.toMatchObject({ cards: [] });
+  await controller.sendMessage(`提醒我明天9点${originalTitle}`);
+  const before = controller.localReminders("2026-12");
+  await expect(controller.sendMessage("后天也提醒，原来不变")).resolves.toMatchObject({ cards: [] });
+  const reply = await controller.sendMessage("后天也提醒");
+  if (!("cards" in reply)) throw new Error("missing selection");
+  const [card] = reply.cards;
+  expect(card).toMatchObject({ simulation: "pending", reminderCandidate: "2026-12-27 09:00 · 核对款项" });
+  expect(card?.toolResult).toBeUndefined();
+  await expect(controller.resolveAssistantReminder(card!.id, "confirm")).resolves.toBe("pending");
+  await expect(controller.resolveAssistantReminder(card!.id, "select")).resolves.toBe("pending");
+  expect(controller.localReminders("2026-12")).toEqual(before);
+  if (changed) {
+    await expect(controller.saveReminder({ ...before[0]!, time: "11:00" })).resolves.toMatchObject({ ok: true });
+    await expect(controller.resolveAssistantReminder(card!.id, "confirm")).resolves.toBe("expired");
+    expect(controller.localReminders("2026-12")).toEqual([{ ...before[0], time: "11:00", revision: 2 }]);
+    return;
+  }
+  await expect(controller.resolveAssistantReminder(card!.id, "confirm")).resolves.toBe("confirmed");
+  await expect(controller.resolveAssistantReminder(card!.id, "confirm")).resolves.toBe("confirmed");
+  expect(controller.localReminders("2026-12")).toMatchObject([...before, { title: originalTitle, date: "2026-12-28", time: "09:00" }]);
+  });
+
 const cases = [
   { label: "JSON with a date included in the title", transport: "json", outcome: "confirm" },
   { label: "native with a date included in the title", transport: "native", outcome: "confirm" },

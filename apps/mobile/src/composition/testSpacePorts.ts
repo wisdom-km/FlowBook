@@ -1,4 +1,4 @@
-import { isSafeRelativePath, localDay, domainError, err, ok, type AiGatewayPort, type FxRatePort, type SecretStorePort } from "@flowbook/core";
+import { isSafeRelativePath, domainError, err, ok, type AiGatewayPort, type FxRatePort, type SecretStorePort } from "@flowbook/core";
 import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
 import type { FileSystemPort } from "../adapters/storage/fileSystemPort";
 
@@ -49,20 +49,20 @@ export const testSecrets: SecretStorePort = {
 export const testGateway: AiGatewayPort = {
   async *proposeAssistantTool(request) {
     if (request.recentReminderReference && request.sentAt) {
-      const later = new Date(request.sentAt);
-      later.setDate(later.getDate() + 2);
       const byUtterance = new Map<string, { name: string; arguments: object }>([
-        ["改到下午三点", { name: "reminder.reschedule", arguments: { time: "15:00", reference: "R1", source: "下午三点" } }],
-        ["后天也提醒", { name: "reminder.copy", arguments: { date: localDay(later), reference: "R1", source: "后天" } }],
-        ["取消明天的", { name: "reminder.cancel", arguments: { reference: "R1", source: "明天的" } }],
+        ["改到下午三点", { name: "reminder.reschedule", arguments: {
+          time: "15:00", reference: "R1", source: "下午三点", targetKind: "reference", targetSource: "改到",
+        } }],
+        ["后天也提醒", { name: "reminder.copy", arguments: { reference: "R1", source: "后天" } }],
+        ["取消明天的", { name: "reminder.cancel", arguments: {
+          reference: "R1", source: "明天的", targetKind: "reference", targetSource: "明天的",
+        } }],
         ["撤销", { name: "reminder.undo", arguments: { reference: "R1", source: "撤销" } }],
       ]);
       const fixture = byUtterance.get(request.text);
       if (fixture) {
         yield { type: "start", transport: "json" };
-        yield { type: "chunk", index: 0, text: JSON.stringify({ ...fixture,
-          arguments: fixture.name === "reminder.undo" ? fixture.arguments : { ...fixture.arguments, targetKind: "reference", targetSource: request.text },
-        }) };
+        yield { type: "chunk", index: 0, text: JSON.stringify(fixture) };
         yield { type: "complete" };
         return;
       }

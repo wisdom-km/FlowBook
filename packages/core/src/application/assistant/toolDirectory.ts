@@ -24,6 +24,7 @@ export interface ReminderProposalTarget {
 export type AssistantDecision =
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
   | { readonly kind: "reminder-list"; readonly date: string; readonly source: string; readonly querySource: string; readonly offsetDays?: number; readonly targetTitle?: string }
+  | { readonly kind: "reminder-copy-selection"; readonly reference: "R1"; readonly source: string }
   | { readonly kind: "reminder-create"; readonly date: string; readonly time?: string; readonly title: string; readonly source: string;
     readonly claim: string; readonly commitment: "explicit" | "uncertain"; readonly independentSource?: string }
   | ({ readonly kind: "reminder"; readonly action: "reschedule"; readonly reference: "R1"; readonly time: string; readonly source: string } & ReminderProposalTarget)
@@ -232,6 +233,9 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
       ? { kind: "reminder", action: "undo", reference: "R1", source } : null;
   }
   if (name === "reminder.copy") {
+    if (args.size === 2 && stringToken(args.get("reference")) === "R1") {
+      return { kind: "reminder-copy-selection", reference: "R1", source };
+    }
     const date = stringToken(args.get("date"));
     const hasDate = args.has("date");
     const target = reminderTarget(args, 2 + Number(hasDate), true);

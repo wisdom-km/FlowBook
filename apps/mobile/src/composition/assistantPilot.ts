@@ -151,6 +151,30 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           return { text: "本机提醒暂不可用，请重试。" };
         }
       }
+      if (decision?.kind === "reminder-copy-selection") {
+        const source = decision.source;
+        const prepare = () => reminder.prepareCopy(workspace, initialScope, text, undefined, source, sentAt);
+        const inScope = () => active() && !hidden() && deps.gateway === gateway && frozenReminder.valid();
+        const candidate = frozenReminder.description;
+        const prepared = inScope() && candidate ? prepare() : null;
+        if (!candidate || !prepared?.ok) {
+          done("reminder_target");
+          return { text: "请明确要复制的原提醒与目的日期。" };
+        }
+        const id = deps.entryId();
+        const state: Simulation = { kind: "reminder", status: "pending", reminderAction: "copy",
+          reminderCandidate: candidate, result: prepared.detail };
+        cards.set(id, { scope: initialScope, requestId, state,
+          reminderSelectionValid: () => inScope() && prepare().ok,
+          applyReminder: async () => {
+            const current = inScope() ? prepare() : null;
+            return current?.ok ? current.apply() : { ok: false, text: "提醒已变化，请重新发起操作。" };
+          } });
+        done("reminder_selection");
+        return { text: "请先选择要复制的原提醒。选中后可核对日期并确认。", card: {
+          id, title: "选择提醒事项", amountMinor: null, workspaceType: "personal", simulation: state,
+        } };
+      }
       if (decision?.kind === "reminder") {
         try {
           if (!frozenReminder.valid()) {
