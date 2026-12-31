@@ -46,8 +46,23 @@ export const testSecrets: SecretStorePort = {
   async setSecret() { throw new Error("TestSpaceOffline"); },
   async deleteSecret() { throw new Error("TestSpaceOffline"); },
 };
+const financeFixtures = new Map([
+  ["合成账户余额核验", { queryKind: "balances", scope: "all" }],
+  ["合成账单净额核验", { queryKind: "bills", period: "current_month" }],
+  ["合成订阅折算核验", { queryKind: "subscriptions", period: "current_year" }],
+]);
+
 export const testGateway: AiGatewayPort = {
   async *proposeAssistantTool(request) {
+    const finance = financeFixtures.get(request.text);
+    if (finance) {
+      yield { type: "start", transport: "json" };
+      yield { type: "chunk", index: 0, text: JSON.stringify({
+        name: "finance.read", arguments: { ...finance, source: request.text },
+      }) };
+      yield { type: "complete" };
+      return;
+    }
     if (request.recentReminderReference && request.sentAt) {
       const byUtterance = new Map<string, { name: string; arguments: object }>([
         ["改到下午三点", { name: "reminder.reschedule", arguments: {
