@@ -1,3 +1,4 @@
+import type { FinancePeriod, FinanceQueryKind } from "../assistant/financeTool";
 import type { DomainError, Result } from "../../domain/result";
 
 export type ThinkingGear = "off" | "low" | "medium" | "high";
@@ -70,6 +71,7 @@ export interface AiGatewayPort {
     readonly text: string;
     readonly accountReferences?: readonly string[];
     readonly recentAccountReference?: string;
+    readonly recentFinanceQuery?: { readonly queryKind: FinanceQueryKind; readonly period?: FinancePeriod };
     readonly recentReminderReference?: string;
     readonly recentReminderState?: "active" | "fired" | "cancelled";
     readonly sentAt?: string;

@@ -22,6 +22,8 @@ const reminderTargetProperties = {
   targetTimeSource: { type: "string", description: "与 targetTime 配对的原时刻逐字片段，不能包含目的时刻。" },
 };
 const reminderTargetRequired = ["targetKind", "targetSource"];
+const financeInstruction = "finance.read(queryKind,source,accountRef?,secondAccountRef?,accountTitle?,scope?,period?,month?,periodSource?,startDate?,endDate?,categoryTitle?,subscriptionTitle?,currency?,continuation?,page?)。本机只读：balances 余额，bills 收支，subscriptions 订阅。source 必须是完整原话。问余额、账户还有多少钱、账户合计等用 balances；account.lookup 仅核对账户身份。账户用原话对应的 A 引用，明确全账户才填 scope=all。类别与事项逐字。相对月份只给 period=current_month/previous_month/next_month；全年用 current_year。明确月份仅给 month=YYYY-MM 和逐字 periodSource；range 仅用于明确起止日期。同一问题追问用 continuation=previous。";
+
 const tools = [
   { type: "function", function: { name: "reminder_snooze", description: "用户要求已响事项稍后再响时，提议延后 5 分钟。用户要求其他间隔时澄清。",
     parameters: { type: "object", properties: { reference: { type: "string" }, source: { type: "string" }, ...reminderTargetProperties },
@@ -47,6 +49,14 @@ const tools = [
   { type: "function", function: { name: "ledger_simulate", description: "预览明确请求的记账演练。不会生成真实流水。",
     parameters: { type: "object", properties: { amountMinor: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
       source: { type: "string" }, superseded: { type: "string" } }, required: ["amountMinor", "source"], additionalProperties: false } } },
+  { type: "function", function: { name: "finance_read", description: "读取当前个人账本的余额、收支或订阅。使用本机结果，不读取银行。",
+    parameters: { type: "object", required: ["queryKind", "source"], additionalProperties: false,
+      properties: { queryKind: { type: "string", enum: ["balances", "bills", "subscriptions"] }, source: { type: "string" },
+        accountRef: { type: "string" }, secondAccountRef: { type: "string" }, accountTitle: { type: "string" }, scope: { const: "all" },
+        period: { type: "string", enum: ["current_month", "previous_month", "next_month", "current_year", "range"] },
+        month: { type: "string" }, periodSource: { type: "string" }, startDate: { type: "string" }, endDate: { type: "string" },
+        categoryTitle: { type: "string" }, subscriptionTitle: { type: "string" }, currency: { type: "string" },
+        continuation: { const: "previous" }, page: { type: "integer", minimum: 1, maximum: 9999 } } } } },
   { type: "function", function: { name: "reminder_reschedule", description: "用户明确修改近期提醒时刻时提出改期。",
     parameters: { type: "object", properties: { reference: { type: "string" }, time: { type: "string" }, source: { type: "string" }, ...reminderTargetProperties },
       required: ["reference", "time", "source", ...reminderTargetRequired], additionalProperties: false } } },
@@ -67,7 +77,7 @@ const tools = [
     }, required: ["reference", "source"], oneOf: [{ required: ["targetTitle"] }, { required: ["targetSource"] }], additionalProperties: false } } },
 ];
 function toolScope(state: ToolRequest["recentReminderState"]) {
-  const enabled = new Set(["account_lookup", "ledger_simulate", "reminder_list", "reminder_create"]);
+  const enabled = new Set(["account_lookup", "ledger_simulate", "reminder_list", "reminder_create", "finance_read"]);
   if (state === "active" || state === "fired") {
     enabled.add("reminder_copy").add("reminder_reschedule").add("reminder_cancel");
     if (state === "fired") enabled.add("reminder_snooze");
@@ -95,7 +105,7 @@ function nativeInstruction(state: ToolRequest["recentReminderState"]) {
   }
   if (state === "cancelled") lines.push("reminder.undo(reference,source) 恢复刚取消的事项，source 引用恢复指令。");
   return ["需要工具时必须发出一个真实 tool_calls。content 仅用于无工具类别 JSON。",
-    ...lines.map(line => line.replace(/\b(account|ledger|reminder)\./g, "$1_"))].join("\n");
+    ...[...lines, financeInstruction].map(line => line.replace(/\b(account|ledger|reminder|finance)\./g, "$1_"))].join("\n");
 }
 
 function jsonInstruction(state: ToolRequest["recentReminderState"]) {
@@ -117,7 +127,7 @@ function jsonInstruction(state: ToolRequest["recentReminderState"]) {
     if (state === "fired") lines.push("reminder.snooze 同取消字段，仅已响提醒延后五分钟。");
   }
   if (state === "cancelled") lines.push("reminder.undo(source) 恢复刚取消的事项，source 引用恢复要求。");
-  return lines.join("\n");
+  return [...lines, financeInstruction].join("\n");
 }
 
 type RequestOutcome = "parsed" | "http_failed" | "invalid_json" | "timeout" | "transport";
@@ -130,7 +140,7 @@ export interface ProviderResponse {
     readonly message?: { readonly content?: unknown; readonly tool_calls?: readonly unknown[] };
   }[];
 }
-const providerNames = new Map([["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_snooze", "reminder.snooze"], ["reminder_create", "reminder.create"], ["reminder_list", "reminder.list"], ["reminder_reschedule", "reminder.reschedule"],
+const providerNames = new Map([["finance_read", "finance.read"], ["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_snooze", "reminder.snooze"], ["reminder_create", "reminder.create"], ["reminder_list", "reminder.list"], ["reminder_reschedule", "reminder.reschedule"],
   ["reminder_cancel", "reminder.cancel"], ["reminder_undo", "reminder.undo"], ["reminder_copy", "reminder.copy"]]);
 
 function nativeAction(value: unknown): { readonly name: string; readonly args: string } | null {
@@ -157,6 +167,9 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
       if (streaming) options?.onStreamPhase?.(stage);
     };
     const availableTools = toolScope(request.recentReminderState);
+    const calendar = reminderCalendar(request.sentAt);
+    const month = calendar ? new Date(calendar.today + "T12:00:00") : undefined;
+    if (month) month.setDate(0);
     const body = {
       model: endpoint.model, stream: streaming, max_tokens: 2048,
       ...(reasoning === "low" ? { reasoning_effort: "low" } :
@@ -164,8 +177,9 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
       messages: [{ role: "system", content: mode === "native" ? nativeInstruction(request.recentReminderState) : jsonInstruction(request.recentReminderState) }, { role: "user", content: JSON.stringify({
         utterance: request.text, accountReferences: request.accountReferences,
         recentAccountReference: request.recentAccountReference, recentReminderReference: request.recentReminderReference,
-        recentReminderState: request.recentReminderState,
-        sentAt: request.sentAt, timeZone: request.timeZone, calendar: reminderCalendar(request.sentAt),
+        recentReminderState: request.recentReminderState, recentFinanceQuery: request.recentFinanceQuery,
+        financeMonth: calendar?.today.slice(0, 7), previousFinanceMonth: month && localDay(month).slice(0, 7),
+        sentAt: request.sentAt, timeZone: request.timeZone, calendar,
       }) }],
       ...(mode === "native" ? { tools: availableTools, tool_choice: "auto" } :
         options?.jsonObject ? { response_format: { type: "json_object" } } : {}),

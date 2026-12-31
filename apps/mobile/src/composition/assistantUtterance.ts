@@ -3,7 +3,7 @@ interface ReferencedAccount {
   readonly name: string;
 }
 
-export function prepareAssistantUtterance(text: string, accounts: readonly ReferencedAccount[], recentId?: string) {
+export function prepareAssistantUtterance(text: string, accounts: readonly ReferencedAccount[], recentId?: string, tailOf?: (id: string) => string | null) {
   if (text.length > 2000 || /\bA[1-9]\d{0,3}\b/.test(text)) return null;
   const references = new Map<string, string>();
   const aliases = new Map<string, string>();
@@ -22,12 +22,19 @@ export function prepareAssistantUtterance(text: string, accounts: readonly Refer
     matches.push(account);
     byName.set(account.name, matches);
   }
-  let utterance = text;
+  const tails = [...text.matchAll(/(?:尾号|末四位|后四位)\s*([0-9０-９零〇一二三四五六七八九]{4})(?![0-9０-９零〇一二三四五六七八九])/g)];
+  const digits = (part: string) => part.normalize("NFKC").replace(/[零〇一二三四五六七八九]/g,
+    digit => digit === "〇" ? "0" : String("零一二三四五六七八九".indexOf(digit)));
+  const tailMatches = tails.length === 1 && tailOf ? accounts.filter(account => tailOf(account.id) === digits(tails[0]![1]!)) : [];
+  const tailAccount = tailMatches.length === 1 ? tailMatches[0] : undefined;
+  let utterance = text.replace(/(?:尾号|末四位|后四位)\s*[0-9０-９零〇一二三四五六七八九]+/g,
+    () => tailAccount ? add(tailAccount.id) : "【尾号待核对】");
   if (byName.size) {
     const names = [...byName.keys()].sort((left, right) => right.length - left.length);
     const literal = names.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     utterance = utterance.replace(new RegExp(literal.join("|"), "g"), name => {
       const matches = byName.get(name)!;
+      if (tailAccount && matches.some(account => account.id === tailAccount.id)) return add(tailAccount.id);
       return matches.length === 1 ? add(matches[0]!.id) : "【同名账户待核对】";
     });
   }

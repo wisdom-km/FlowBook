@@ -1,10 +1,10 @@
+import type { FinanceReadView } from "./financeReadView";
 import type { FinancialReminderAction } from "./dailyModels";
 import type { PersonalCalendarKind } from "./personalCalendar";
 import {
   addMinor,
   daysInMonth,
   foldDraftCards,
-  formatMinor,
   parseReplyBlocks,
   type AssetLayers,
   type CurrencyCode,
@@ -17,7 +17,7 @@ import {
 import { isTransitionAccount } from "../../composition/manualEntryChoices";
 import { currencyTotalsOf, fxNoteFor, type CurrencyTotal } from "./assetView";
 import { formatDisplayMoney } from "../tokens/moneyFormat";
-import { HIDDEN_AMOUNT, moneyLabel, radius } from "../tokens/tokens";
+import { moneyLabel, radius } from "../tokens/tokens";
 
 export interface ScreenFailure {
   readonly ok: false;
@@ -121,6 +121,7 @@ export interface ChatCardModel {
 }
 
 export interface ChatMessageModel {
+  readonly financeRead?: FinanceReadView;
   readonly financialReminder?: FinancialReminderAction;
   readonly id: string;
   readonly role: "user" | "assistant";
@@ -363,6 +364,7 @@ export function foldedCards<T extends { readonly id: string; readonly title: str
 }
 
 export function chatMessage(input: {
+  readonly financeRead?: FinanceReadView;
   readonly id: string;
   readonly financialReminder?: FinancialReminderAction;
   readonly role: "user" | "assistant";
@@ -376,6 +378,7 @@ export function chatMessage(input: {
   const folded = foldedCards(input.cards, false);
   return {
     id: input.id,
+    ...(input.financeRead ? { financeRead: input.financeRead } : {}),
     ...(input.financialReminder ? { financialReminder: input.financialReminder } : {}),
     role: input.role,
     text: input.text,
@@ -387,12 +390,4 @@ export function chatMessage(input: {
     hiddenCount: folded.hiddenCount,
     degraded: input.degraded,
   };
-}
-
-export function sameMoney(amountMinor: number, currency: CurrencyCode, label: string): boolean {
-  return label === formatMinor(amountMinor, currency);
-}
-
-export function masked(label: string): boolean {
-  return label === HIDDEN_AMOUNT;
 }

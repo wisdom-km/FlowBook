@@ -1,3 +1,4 @@
+import { financeWireKeys } from "./financeTool";
 import { expandCompactDayPart, localDay, parseReminderRequest } from "../../domain/localReminder";
 import { readWireObject, stringToken, type WireObject } from "./assistantWire";
 
@@ -10,6 +11,7 @@ interface JsonRequestContext {
 
 const passive = new Set(["none", "answer", "clarify"]);
 const argumentsByAction = {
+  "finance.read": financeWireKeys,
   "account.lookup": ["reference", "source"],
   "ledger.simulate": ["amountMinor", "source", "superseded"],
   "reminder.create": ["source", "title", "claim", "commitment", "independentSource"],
@@ -74,7 +76,7 @@ export function normalizeAssistantJson(text: string, context: JsonRequestContext
   const args = new Map<string, string>();
   for (const [key, token] of fields) {
     if (key === "action") continue;
-    if (!keys.includes(key) || typeof token !== "string" || (!token.startsWith('"') && key !== "offsetDays" && key !== "amountMinor")) return null;
+    if (!keys.includes(key) || typeof token !== "string" || (!token.startsWith('"') && key !== "offsetDays" && key !== "amountMinor" && key !== "page")) return null;
     args.set(key, token);
   }
 

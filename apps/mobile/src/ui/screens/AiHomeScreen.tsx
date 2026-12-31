@@ -3,6 +3,7 @@ import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, typ
 import { ArrowUp, ChevronRight, Menu, Plus, X } from "lucide-react-native";
 import { unpackAssistantReply } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
+import type { FinanceDetailHandler } from "../model/financeReadView";
 import { AiBubble } from "../components/AiBubble";
 import { ComposerAttachTray } from "../components/ComposerAttachTray";
 import { PdfPageSelectSheet } from "../components/PdfPageSelectSheet";
@@ -19,6 +20,7 @@ const IME_SETTLE_DELAYS_MS = [80, 240] as const;
 interface AiHomeScreenProps {
   readonly controller: AppController;
   readonly onOpenSwitch: () => void;
+  readonly onFinanceDetail: FinanceDetailHandler;
   readonly onOpenManual: () => void;
   readonly onOpenCard: (cardId: string, reminderOnly?: true) => void;
   readonly onOpenMenu: () => void;
@@ -307,9 +309,9 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
             thinking={item.thinking}
             thoughtSeconds={item.thoughtSeconds}
             cards={item.cards}
-            financialReminder={item.financialReminder}
+            financialReminder={item.financialReminder} financeRead={item.financeRead}
             hiddenCount={item.hiddenCount}
-            onPressCard={props.onOpenCard}
+            onPressCard={props.onOpenCard} onFinanceDetail={props.onFinanceDetail}
             onSimulation={(id, decision, kind) => {
               if (kind === "reminder") void props.controller.resolveAssistantReminder(id, decision).then(props.onChange);
               else if (decision !== "select") { props.controller.resolveAssistantSimulation(id, decision); props.onChange(); }

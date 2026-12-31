@@ -1,3 +1,4 @@
+import { readFinanceProposal, type FinanceProposal } from "./financeTool";
 import { readWireObject, stringToken, type WireObject } from "./assistantWire";
 
 export const assistantTools = {
@@ -26,6 +27,7 @@ export interface ReminderProposalTarget {
 type SelectionEvidence = Pick<ReminderProposalTarget, "targetDateSource" | "targetTimeSource">;
 
 export type AssistantDecision =
+  | FinanceProposal
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
   | { readonly kind: "reminder-list"; readonly date: string; readonly source: string; readonly querySource: string; readonly offsetDays?: number; readonly targetTitle?: string }
   | ({ readonly kind: "reminder-edit-selection"; readonly action: "cancel"; readonly reference: "R1"; readonly source: string } & SelectionEvidence)
@@ -164,6 +166,7 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
   const source = stringToken(args?.get("source"));
   const superseded = stringToken(args?.get("superseded"));
   if (!args || typeof source !== "string" || !source.trim() || source.length > 2000) return null;
+  if (name === "finance.read") return readFinanceProposal(args, source);
   if (name === "reminder.create") {
     const date = stringToken(args.get("date"));
     const time = stringToken(args.get("time"));

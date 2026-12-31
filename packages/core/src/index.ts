@@ -16,6 +16,7 @@ export { APP_VERSION, DB_SCHEMA_VERSION } from "./version";
 export { createAssistantToolExecution } from "./application/assistant/toolExecution";
 export { supportsArkKimiLowReasoning } from "./application/assistant/arkKimiReasoning";
 export { normalizeAssistantJson } from "./application/assistant/compactAssistantJson";
+export type { FinanceProposal, FinanceQueryKind, FinancePeriod } from "./application/assistant/financeTool";
 export { readAssistantDecision, readAssistantToolReply, type AssistantDecision, type AssistantToolCall, type ReminderProposalTarget } from "./application/assistant/toolDirectory";
 export { createAiRateLimiter } from "./application/assistant/aiRateLimiter";
 export type { AiRateLimiter, AiRateLimiterOptions } from "./application/assistant/aiRateLimiter";
@@ -105,6 +106,7 @@ export type {
 } from "./domain/ledgerTypes";
 export {
   advanceNextRunDate,
+  dayDistance,
   annualProjectedMinor,
   evaluateDueRules,
   monthlyEquivalentMinor,

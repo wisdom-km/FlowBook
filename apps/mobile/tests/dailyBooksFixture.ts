@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { LogLine, type ActorContext, type AppLogger, type DomainError, type LogFields, type RecurringRule, type Result } from "@flowbook/core";
+import { LogLine, type ActorContext, type AiGatewayPort, type AppLogger, type DomainError, type LogFields, type RecurringRule, type Result } from "@flowbook/core";
 import { afterEach } from "vitest";
 import type { AccountDraft } from "../src/adapters/sqlite/sqliteCatalog";
 import { openSqliteLedgerStore, type SqliteLedgerStore } from "../src/adapters/sqlite/sqliteLedgerStore";
@@ -76,7 +76,7 @@ export function rule(input: Pick<RecurringRule, "id" | "name" | "amountMinor"> &
   };
 }
 
-export function openBooks(now = NOW): { store: SqliteLedgerStore; actor: ActorContext; controller: AppController } {
+export function openBooks(now = NOW, gateway: AiGatewayPort | null = null): { store: SqliteLedgerStore; actor: ActorContext; controller: AppController } {
   const dir = mkdtempSync(path.join(tmpdir(), "flowbook-4b1-"));
   const store = openSqliteLedgerStore(openNodeSqlExecutor(path.join(dir, "ledger.db")));
   opened.push({ store, dir });
@@ -103,7 +103,7 @@ export function openBooks(now = NOW): { store: SqliteLedgerStore; actor: ActorCo
   const controller = createAppController({
     store,
     logger: logger(),
-    gateway: null,
+    gateway,
     fx: null,
     chat: createChatWorkspaceStore(),
     actor,

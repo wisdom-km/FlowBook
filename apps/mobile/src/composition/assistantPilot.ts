@@ -1,5 +1,6 @@
 import { createAssistantToolExecution, type AssistantToolCall, type Workspace } from "@flowbook/core";
 import { readToolStream } from "../adapters/ai/assistantToolStream";
+import { bindAssistantFinance } from "./assistantFinanceTurn";
 import { prepareAssistantUtterance } from "./assistantUtterance";
 import { hasAssistantProposalEvidence } from "./assistantProposalEvidence";
 import type { AppControllerDeps } from "./appControllerTypes";
@@ -18,6 +19,7 @@ interface ScopedSimulation {
 }
 
 export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string, hidden: () => boolean) {
+  const finance = bindAssistantFinance(deps);
   const cards = new Map<string, ScopedSimulation>();
   let recent: { readonly scope: string; readonly accountId: string } | undefined;
   let clarifyCopy: ((title: string) => StoredCard | null) | undefined;
@@ -69,7 +71,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     };
     let call: AssistantToolCall | null;
-    let proposed = false;
+    let semantic = false;
     let references: ReadonlyMap<string, string> = new Map();
     if (simulation) {
       call = { name: "ledger.simulate", arguments: { amountMinor: Number(simulation[1] + (simulation[2] ?? "").padEnd(2, "0")) } };
@@ -80,18 +82,20 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       call = { name: "account.lookup", arguments: { reference: "A1" } };
     } else {
       if (!gateway?.proposeAssistantTool) return { text: "当前账本没有匹配账户，请核对名称。" };
-      const request = prepareAssistantUtterance(text, list(), recent?.scope === initialScope ? recent.accountId : undefined);
+      const request = prepareAssistantUtterance(text, list(), recent?.scope === initialScope ? recent.accountId : undefined, finance.tailOf);
       if (!request) {
         done("privacy_review");
         return { text: "请移除敏感资料或改用本机账户页面，再试一次。" };
       }
       references = request.references;
+      semantic = true;
       let decision;
       const frozenReminder = reminder.freezeReference(workspace, initialScope);
       try {
         decision = await readToolStream(gateway.proposeAssistantTool({
           requestId, text: request.utterance, accountReferences: [...references.keys()],
           recentAccountReference: request.recentAccountReference, sentAt, timeZone: context.timeZone,
+          recentFinanceQuery: finance.recent(initialScope),
           recentReminderReference: frozenReminder.reference, recentReminderState: frozenReminder.state,
         }));
       } catch {
@@ -101,6 +105,11 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       if (!active() || hidden() || deps.gateway !== gateway) {
         done("scope");
         return { text: "当前状态已变化，请重新发起操作。" };
+      }
+      if (decision?.kind === "finance-read") {
+        const result = finance.read(decision, request.utterance, workspace, initialScope, references, list(), sentAt);
+        done(result.financeRead ? "finance_read" : "finance_clarify");
+        return result;
       }
       if (decision?.kind === "transport-failure") {
         done(decision.reason === "timeout" ? "timeout" : "transport");
@@ -284,6 +293,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           return { text: "无法核对提醒状态，请在日历查看。" };
         }
       }
+      if (decision?.kind !== "tool") finance.clear();
       if (decision && decision.kind !== "tool") {
         done(decision.kind);
         if (decision.kind === "clarify" && (!decision.reason || decision.reason === "intent")) {
@@ -294,7 +304,6 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           decision.reason === "account" ? "请明确要查看的账户。" : "请补充要办理的事项、账户或金额。" };
       }
       call = decision?.call ?? null;
-      proposed = true;
       if (decision?.kind === "tool" &&
           !hasAssistantProposalEvidence(decision.call, request.utterance, decision.source, references,
             request.recentAccountReference, decision.superseded)) {
@@ -310,7 +319,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     const runner = createAssistantToolExecution(context, () => active() ? context : { ...context, personal: false },
       (_, reference) => list().find(item => item.id === references.get(reference)) ?? null);
     const id = deps.entryId();
-    if (proposed && call.name === "account.lookup") {
+    if (semantic && call.name === "account.lookup") {
       const target = call;
       const state: Simulation = { status: "pending", kind: "account" };
       cards.set(id, { scope: initialScope, requestId, state, read: () => {

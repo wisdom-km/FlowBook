@@ -199,6 +199,7 @@ export function FlowShell(props: FlowShellProps) {
             controller={props.controller}
             onOpenSwitch={() => setSwitchOpen(true)}
             onOpenManual={() => push({ kind: "manual" })}
+            onFinanceDetail={(kind, id) => push(kind === "entry" ? { kind, entryId: id } : { kind, accountId: id })}
             onOpenCard={(id, reminderOnly) => {
               const requested = props.controller.reminderDraft(id);
               if (requested) setReminder(requested);

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Sparkles } from "lucide-react-native";
 import { parseReplyBlocks, type FormatBlock } from "@flowbook/core";
+import { FinanceReadPanel } from "./FinanceReadPanel";
+import type { FinanceDetailHandler, FinanceReadView } from "../model/financeReadView";
 import { chatSurface } from "../tokens/chatSurface";
 import type { ChatCardModel } from "../model/core5Models";
 import type { FinancialReminderAction } from "../model/dailyModels";
@@ -18,6 +20,8 @@ interface AiBubbleProps {
   readonly live?: boolean;
   readonly defaultThinkingOpen?: boolean;
   readonly cards: readonly ChatCardModel[];
+  readonly financeRead?: FinanceReadView;
+  readonly onFinanceDetail?: FinanceDetailHandler;
   readonly financialReminder?: FinancialReminderAction;
   readonly hiddenCount: number;
   readonly onPressCard: (id: string, reminderOnly?: true) => void;
@@ -148,6 +152,7 @@ export function AiBubble(props: AiBubbleProps) {
           <Text style={styles.alertText}>{props.alert}</Text>
         </View>
       ) : null}
+      {props.financeRead ? <FinanceReadPanel receipt={props.financeRead} onDetail={props.onFinanceDetail} /> : null}
       {props.financialReminder ? (
         <Pressable accessibilityRole="button" onPress={() => {
           if (props.financialReminder) props.onPressCard(props.financialReminder.id, true);
@@ -202,7 +207,7 @@ export function AiBubble(props: AiBubbleProps) {
   if (user) {
     return <View style={[styles.userBubble, { backgroundColor: theme.primary, borderColor: theme.border }]}>{body}</View>;
   }
-  const wide = blocks.some((block) => block.kind === "ul" || block.kind === "ol" || block.kind === "callout") || hasThinking || props.cards.length > 0 || !!props.financialReminder;
+  const wide = blocks.some((block) => block.kind === "ul" || block.kind === "ol" || block.kind === "callout") || hasThinking || props.cards.length > 0 || !!props.financialReminder || !!props.financeRead;
   const collapsedGap = hasThinking && !openThinking && hasBody;
   const thoughtContent = (
     <View style={[styles.thoughtRail, { borderLeftColor: theme.border }]}>

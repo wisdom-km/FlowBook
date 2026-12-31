@@ -15,7 +15,7 @@ interface SyntheticCase {
   readonly id: string;
   readonly turns: readonly EvaluationTurn[];
 }
-const kinds = ["account", "simulation", "reminder", "none"] as const;
+const kinds = ["finance", "account", "simulation", "reminder", "none"] as const;
 type Kind = typeof kinds[number];
 interface EvaluationTurn {
   readonly text: string;
@@ -24,6 +24,7 @@ interface EvaluationTurn {
   readonly simulateAlarmFired?: true;
   readonly expected: {
     readonly kind: Kind;
+    readonly financeIncludes?: readonly string[];
     readonly manualFinancialReminder?: boolean;
     readonly action?: EvaluationAction;
     readonly request?: "model" | "local";
@@ -58,6 +59,9 @@ function validTurn(value: unknown): value is EvaluationTurn {
     (turn.selectReminder === undefined || turn.selectReminder === true) &&
     (turn.simulateAlarmFired === undefined || turn.simulateAlarmFired === true) &&
     !!expected && kinds.includes(expected.kind) &&
+    (expected.financeIncludes === undefined || (expected.kind === "finance" && Array.isArray(expected.financeIncludes) &&
+      expected.financeIncludes.length > 0 && expected.financeIncludes.length <= 20 &&
+      expected.financeIncludes.every(item => typeof item === "string" && item.trim().length > 0 && item.length <= 160))) &&
     (expected.manualFinancialReminder === undefined || typeof expected.manualFinancialReminder === "boolean") &&
     (expected.action === undefined || evaluationActions.includes(expected.action)) &&
     (expected.request === undefined || expected.request === "model" || expected.request === "local") &&
@@ -119,13 +123,13 @@ function decisionOf(choice: { finish_reason?: unknown; message?: { content?: unk
   if (choice?.finish_reason === "length") return "output_limit";
   if (choice?.finish_reason === "tool_calls" && Array.isArray(choice.message?.tool_calls)) {
     const name = choice.message.tool_calls[0]?.function?.name;
-    return ["account_lookup", "ledger_simulate", "reminder_create", "reminder_list", "reminder_reschedule", "reminder_cancel", "reminder_undo", "reminder_copy", "reminder_snooze"].includes(name)
+    return ["finance_read", "account_lookup", "ledger_simulate", "reminder_create", "reminder_list", "reminder_reschedule", "reminder_cancel", "reminder_undo", "reminder_copy", "reminder_snooze"].includes(name)
       ? name : "invalid";
   }
   if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string") return "incomplete";
   try {
     const value = JSON.parse(choice.message.content);
-    const kinds = ["answer", "clarify", "none", "account.lookup", "ledger.simulate", "reminder.create", "reminder.list", "reminder.reschedule", "reminder.cancel", "reminder.undo", "reminder.copy", "reminder.snooze"];
+    const kinds = ["answer", "clarify", "none", "finance.read", "account.lookup", "ledger.simulate", "reminder.create", "reminder.list", "reminder.reschedule", "reminder.cancel", "reminder.undo", "reminder.copy", "reminder.snooze"];
     const action = value.action ?? value.kind ?? value.name;
     if (action === "reminder.list_day" || action === "reminder.list_item") return "reminder.list";
     return kinds.find(kind => kind === action) ?? "invalid";
@@ -136,7 +140,7 @@ function validatedDecisionOf(mode: "native" | "json", choice: { finish_reason?: 
   context: Parameters<typeof normalizeAssistantJson>[1]) {
   const calls = choice?.message?.tool_calls;
   const fn = Array.isArray(calls) && calls.length === 1 && calls[0]?.type === "function" ? calls[0].function : null;
-  const name = fn?.name === "ledger_simulate" ? "ledger.simulate" : fn?.name === "account_lookup" ? "account.lookup" :
+  const name = fn?.name === "finance_read" ? "finance.read" : fn?.name === "ledger_simulate" ? "ledger.simulate" : fn?.name === "account_lookup" ? "account.lookup" :
     fn?.name === "reminder_create" ? "reminder.create" : fn?.name === "reminder_list" ? "reminder.list" :
       fn?.name === "reminder_reschedule" ? "reminder.reschedule" : fn?.name === "reminder_cancel" ? "reminder.cancel" :
       fn?.name === "reminder_undo" ? "reminder.undo" : fn?.name === "reminder_copy" ? "reminder.copy" : fn?.name === "reminder_snooze" ? "reminder.snooze" : null;
@@ -187,7 +191,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
     metric.outputTokens = tokenCount(usage?.completion_tokens);
     metric.decision = decisionOf(data.choices?.[0]);
     const validated = validatedDecisionOf(mode, data.choices?.[0], sent);
-    metric.validatedDecision = validated?.kind === "tool" ? validated.call.name :
+    metric.validatedDecision = validated?.kind === "finance-read" ? "finance.read" : validated?.kind === "tool" ? validated.call.name :
       validated?.kind === "reminder" ? `reminder.${validated.action}` : validated?.kind === "reminder-list" ? "reminder.list" :
         validated?.kind === "reminder-create" ? "reminder.create" :
           validated?.kind === "reminder-copy-selection" ? "reminder.copy_selection" :
@@ -283,7 +287,11 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         const sendMessageMs = Math.round(performance.now() - turnStartedAt);
         turnStartedAt = undefined;
         const card = "cards" in reply && reply.cards.length === 1 ? reply.cards[0] : undefined;
-        const kind = card?.toolKind ?? (card?.simulation ? "simulation" : card ? "legacy" : "none");
+        const finance = "financeRead" in reply ? reply.financeRead : undefined;
+        const kind = finance ? "finance" : card?.toolKind ?? (card?.simulation ? "simulation" : card ? "legacy" : "none");
+        const financeText = finance ? [finance.title, finance.source, ...finance.facts,
+          ...finance.rows.flatMap(row => [row.label, ...row.parts])].join("\n") : "";
+        const financeMatched = spec.expected.financeIncludes?.every(value => financeText.includes(value)) ?? true;
         const requiresSelection = !!card?.reminderCandidate;
         const manualFinancialReminder = "financialReminder" in reply && !!reply.financialReminder;
         const manualFallbackMatched = spec.expected.manualFinancialReminder === undefined ||
@@ -334,7 +342,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
           (expectedReminder.revision === undefined || selected?.revision === expectedReminder.revision) &&
           (expectedReminder.sameIdAsPrevious === undefined || sameId === expectedReminder.sameIdAsPrevious) &&
           (expectedReminder.schedules === undefined || scheduleCalls === expectedReminder.schedules)));
-        const matched = requestMatched && reminderMatched && actionMatched && manualFallbackMatched && kind === spec.expected.kind && (spec.expected.status === undefined || status === spec.expected.status) &&
+        const matched = requestMatched && financeMatched && reminderMatched && actionMatched && manualFallbackMatched && kind === spec.expected.kind && (spec.expected.status === undefined || status === spec.expected.status) &&
           (spec.expected.reminderResult === undefined || rendered?.toolResult === spec.expected.reminderResult) &&
           (spec.expected.outcome === undefined || reason === spec.expected.outcome) &&
           (spec.expected.modelDecision === undefined || modelDecision === spec.expected.modelDecision) &&
@@ -343,7 +351,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
           (spec.expected.amountMinor === undefined || amountLabel === formatDisplayMoney(spec.expected.amountMinor, "CNY", false)) &&
           (spec.decision === undefined || buttonAction === spec.decision) && (!spec.selectReminder || (requiresSelection && buttonAction !== undefined));
         outcomes.push({ id: row.id, turn: turn + 1, requestCount, requestOutcome, sendMessageMs, postResponseLocalMs,
-          kind, status, requiresSelection, manualFinancialReminder, manualFallbackMatched, actualAction, actionMatched, buttonAction, modelDecision, validatedDecision: metric?.validatedDecision, amountLabel,
+          kind, financeMatched, status, requiresSelection, manualFinancialReminder, manualFallbackMatched, actualAction, actionMatched, buttonAction, modelDecision, validatedDecision: metric?.validatedDecision, amountLabel,
           simulatedAlarmFired: spec.simulateAlarmFired === true,
           ...(expectedReminder ? { reminder: { count: reminders.length, date: selected?.date, time: selected?.time,
             titleMatched: reminderTitleMatched, sameId, revision: selected?.revision, scheduleCalls, scheduler: "synthetic" } } : {}),

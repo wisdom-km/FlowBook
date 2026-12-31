@@ -8,6 +8,7 @@ import {
 } from "@flowbook/core";
 import { formatDisplayMoney } from "../ui/tokens/moneyFormat";
 import { OFFLINE_AI_MESSAGE, chatMessage, type ChatCardModel, type ChatMessageModel, type ScreenFailure } from "../ui/model/core5Models";
+import type { FinanceReadView } from "../ui/model/financeReadView";
 import type { FinancialReminderAction } from "../ui/model/dailyModels";
 import type { ChatSlice } from "./appLedger";
 import { thinkGearOf } from "./appearanceOps";
@@ -35,6 +36,7 @@ export interface StoredCard {
 }
 
 export interface StoredTurn {
+  readonly financeRead?: FinanceReadView;
   readonly financialReminder?: FinancialReminderAction;
   readonly id: string;
   readonly role: "user" | "assistant";
@@ -83,6 +85,7 @@ export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspa
   return chatMessage({
     id: turn.id,
     financialReminder: hidden ? undefined : turn.financialReminder,
+    financeRead: hidden ? undefined : turn.financeRead,
     role: turn.role,
     text: turn.text,
     alert: turn.alert,
@@ -102,6 +105,7 @@ export function presentTurn(turn: StoredTurn, hidden: boolean, currency: Workspa
 }
 
 export interface AssistantTurnReply {
+  readonly financeRead?: FinanceReadView;
   readonly text: string;
   readonly card?: StoredCard;
   readonly financialReminder?: FinancialReminderAction;
@@ -136,7 +140,7 @@ export async function sendAssistantMessage(input: {
   await recordChatTurn(deps, input.selection, workspace.id, "user", input.text, { valid: input.scopeValid });
   deps.chat.getState().setDraft(workspace.id, "");
   const show = async (turn: StoredTurn): Promise<ChatMessageModel> => {
-    if (input.scopeValid && !input.scopeValid()) return presentTurn(turn, input.hidden, workspace.baseCurrency);
+    if (input.scopeValid && !input.scopeValid()) return presentTurn(turn, true, workspace.baseCurrency);
     thread.push(turn);
     input.threads.set(workspace.id, thread);
     if (!turn.degraded) {
@@ -169,7 +173,7 @@ export async function sendAssistantMessage(input: {
     requestId, responseDone() { responseAt = performance.now(); },
   });
   if (tool) {
-    const rendered = await show({ id: deps.entryId(), role: "assistant", text: tool.text, cards: tool.card ? [tool.card] : [], financialReminder: tool.financialReminder,
+    const rendered = await show({ id: deps.entryId(), role: "assistant", text: tool.text, cards: tool.card ? [tool.card] : [], financialReminder: tool.financialReminder, financeRead: tool.financeRead,
       alert: null, degraded: false, thinking: null, thoughtSeconds: 0 });
     if (started !== undefined) {
       const end = performance.now();
