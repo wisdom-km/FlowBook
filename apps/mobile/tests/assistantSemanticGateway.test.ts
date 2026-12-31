@@ -23,6 +23,9 @@ it.each(["native", "json"] as const)("runs the semantic controller through the %
       expect(body.tool_choice).toBe(mode === "native" ? "auto" : undefined);
       const request = JSON.parse(body.messages[1].content);
       expect(body.messages[0].content).toContain("修正");
+      expect(body.messages[0].content).toContain(mode === "native" ? "reminder_cancel" : "reminder.cancel");
+      expect(body.messages[0].content).not.toContain(mode === "native" ? "reminder.cancel" : "reminder_cancel");
+      if (mode === "native") expect(body.messages[0].content).toContain("真实 tool_calls");
       expect(request).not.toHaveProperty("intent");
       expect(init.body).not.toContain("微信零钱");
       expect(init.body).not.toContain("alice@example.invalid");
@@ -95,6 +98,18 @@ it("leaves the actual tool gateway disabled unless the chat endpoint opts in", (
   const gateway = createOpenAiGateway({ logger, chat: endpoint, vision: endpoint,
     fetchFn: async () => { throw new Error("unexpected network"); } });
   expect(gateway.proposeAssistantTool).toBeUndefined();
+});
+
+it.each(["native", "json"] as const)("does not treat JSON text as a native tool call: %s", async mode => {
+  const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: mode }, vision: endpoint,
+    fetchFn: async () => Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({
+      name: "ledger.simulate", arguments: { amountMinor: 1200, source: "12元" },
+    }) } }] }) });
+  const { controller } = openEnv(gateway);
+  boot(controller);
+  await expect(controller.sendMessage("拿12元试算一遍")).resolves.toMatchObject({
+    cards: mode === "native" ? [] : [expect.objectContaining({ simulation: "pending" })],
+  });
 });
 
 it("renders a bounded amount clarification and independently asks when amount evidence fails", async () => {

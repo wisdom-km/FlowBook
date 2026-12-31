@@ -112,7 +112,7 @@ function decisionOf(choice: { finish_reason?: unknown; message?: { content?: unk
   } catch { return "invalid"; }
 }
 
-function validatedDecisionOf(choice: { finish_reason?: unknown; message?: { content?: unknown; tool_calls?: unknown } } | undefined) {
+function validatedDecisionOf(mode: "native" | "json", choice: { finish_reason?: unknown; message?: { content?: unknown; tool_calls?: unknown } } | undefined) {
   const calls = choice?.message?.tool_calls;
   const fn = Array.isArray(calls) && calls.length === 1 && calls[0]?.type === "function" ? calls[0].function : null;
   const name = fn?.name === "ledger_simulate" ? "ledger.simulate" : fn?.name === "account_lookup" ? "account.lookup" :
@@ -121,11 +121,14 @@ function validatedDecisionOf(choice: { finish_reason?: unknown; message?: { cont
       fn?.name === "reminder_undo" ? "reminder.undo" : fn?.name === "reminder_copy" ? "reminder.copy" : fn?.name === "reminder_snooze" ? "reminder.snooze" : null;
   const args = fn?.arguments as unknown;
   const content = choice?.message?.content;
-  return name && typeof args === "string" && choice?.finish_reason === "tool_calls"
+  const decision = mode === "native" && name && typeof args === "string" && choice?.finish_reason === "tool_calls"
     ? readAssistantDecision({ transport: "native", finished: true, calls: [{ name, arguments: args }] })
     : typeof content === "string" && choice?.finish_reason === "stop" &&
       (calls == null || (Array.isArray(calls) && calls.length === 0))
       ? readAssistantDecision({ transport: "json", finished: true, text: content }) : null;
+  if (mode === "native" && choice?.finish_reason === "stop" && decision?.kind !== "answer" &&
+      decision?.kind !== "none" && decision?.kind !== "clarify") return null;
+  return decision;
 }
 
 it("runs only an explicitly authorized synthetic provider evaluation", async () => {
@@ -179,7 +182,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
       metric.inputTokens = tokenCount(data.usage?.prompt_tokens);
       metric.outputTokens = tokenCount(data.usage?.completion_tokens);
       metric.decision = decisionOf(data.choices?.[0]);
-      const validated = validatedDecisionOf(data.choices?.[0]);
+      const validated = validatedDecisionOf(mode, data.choices?.[0]);
       metric.validatedDecision = validated?.kind === "tool" ? validated.call.name :
         validated?.kind === "reminder" ? `reminder.${validated.action}` : validated?.kind === "reminder-list" ? "reminder.list" :
           validated?.kind === "reminder-create" ? "reminder.create" : validated?.kind ?? "invalid";

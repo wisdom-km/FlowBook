@@ -1,4 +1,4 @@
-import type { AiGatewayPort, AssistantToolFrame } from "@flowbook/core";
+import { readAssistantDecision, type AiGatewayPort, type AssistantToolFrame } from "@flowbook/core";
 
 type ToolRequest = Parameters<NonNullable<AiGatewayPort["proposeAssistantTool"]>>[0];
 export type AssistantGatewayMode = "native" | "json";
@@ -40,10 +40,10 @@ const tools = [
     parameters: { type: "object", properties: { reference: { type: "string" }, date: { type: "string" }, source: { type: "string" }, ...reminderTargetProperties },
       required: ["reference", "date", "source", ...reminderTargetRequired], additionalProperties: false } } },
 ];
-const instruction = [
+const sharedInstruction = [
   "理解完整话语的最终意图，包括否定、撤回、修正、假设及指代。只输出一次决策，不输出分析。",
   '无动作 {"kind":"none"}，普通问答 {"kind":"answer"}，证据不足 {"kind":"clarify","reason":"intent"}。reason 可为 amount、account 或 intent。',
-  'JSON 工具用 {"name":"工具名","arguments":{...}}；原生用同名下划线工具。source 和其他引文逐字取自 utterance。日期使用 sentAt、timeZone。输出单个 JSON 对象，不加 Markdown。',
+  "source 和其他引文逐字取自 utterance。日期使用 sentAt、timeZone。",
   "account.lookup(reference, source)：只取 accountReferences。ledger.simulate(amountMinor, source, superseded?)：仅记账演练，使用正整数分；更正时 source 引用最终金额，superseded 引用被替代金额。",
   "reminder.list(date, source, offsetDays?)：source 为日期原文，相对日期填距本机今天的天数，绝对日期省略偏移。",
   "reminder.create(date,title,source,claim,commitment,time?)：claim 逐字包含整段 utterance，不能剪掉条件或撤回。只有明确要求现在创建一项时 commitment 为 explicit，假设、疑问、引述或多个动作则澄清。title 为完整事项，source 引用日期及给出的时刻，无时刻省略 time。",
@@ -52,6 +52,16 @@ const instruction = [
   "reminder.reschedule 另填 time（新时刻），source 仅引用新时刻。reminder.copy 另填 date（新日期），source 引用含新日期的片段。原值、目的值顺序不限。",
   "reminder.cancel 和 reminder.snooze 只用变更通用字段，source 引用请求。稍后只指已响提醒延后 5 分钟；其他间隔澄清。reminder.undo 仅需 reference 与 source。",
   "日期 YYYY-MM-DD，时刻 HH:mm。确认没有明确最终动作时输出 none；无法划分目标或多个候选时澄清。",
+].join("\n");
+
+const nativeInstruction = [
+  "需要执行工具时必须从 tools 中发出一次真实 tool_calls，不得把工具名和参数写进 message.content。无工具时才在 content 输出类别 JSON。",
+  sharedInstruction.replace(/\b(account|ledger|reminder)\./g, "$1_"),
+].join("\n");
+
+const jsonInstruction = [
+  '工具提案必须是含点分名称的 JSON 对象，例如 {"name":"reminder.cancel","arguments":{"reference":"R1","source":"取消刚才那条","targetKind":"reference","targetSource":"刚才那条"}}。不要使用 Markdown 或工具调用字段。',
+  sharedInstruction,
 ].join("\n");
 
 interface ProviderResponse {
@@ -78,7 +88,7 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
     if (!allowed(request.requestId)) return;
     const response = await post({
       model, stream: false, max_tokens: 2048,
-      messages: [{ role: "system", content: instruction }, { role: "user", content: JSON.stringify({
+      messages: [{ role: "system", content: mode === "native" ? nativeInstruction : jsonInstruction }, { role: "user", content: JSON.stringify({
         utterance: request.text, accountReferences: request.accountReferences,
         recentAccountReference: request.recentAccountReference, recentReminderReference: request.recentReminderReference,
         sentAt: request.sentAt, timeZone: request.timeZone,
@@ -98,6 +108,10 @@ export function bindOpenAiToolGateway(mode: AssistantGatewayMode, model: string,
       yield { type: "chunk", index: 0, text: call.args };
     } else if (choice.finish_reason === "stop" && (calls == null || (Array.isArray(calls) && calls.length === 0)) &&
         typeof choice.message.content === "string") {
+      if (mode === "native") {
+        const reply = readAssistantDecision({ transport: "json", finished: true, text: choice.message.content });
+        if (reply?.kind !== "answer" && reply?.kind !== "none" && reply?.kind !== "clarify") return;
+      }
       yield { type: "start", transport: "json" };
       yield { type: "chunk", index: 0, text: choice.message.content };
     } else {
