@@ -77,6 +77,7 @@ interface RequestMetrics {
   validatedDecision?: string;
   proposedAmountMinor?: number;
   proposedReminderTime?: string;
+  proposedTargetDate?: string;
   failure?: "timeout" | "transport";
 }
 
@@ -191,6 +192,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
       metric.proposedAmountMinor = validated?.kind === "tool" && validated.call.name === "ledger.simulate"
         ? validated.call.arguments.amountMinor : undefined;
       metric.proposedReminderTime = validated?.kind === "reminder" && validated.action === "reschedule" ? validated.time : undefined;
+      metric.proposedTargetDate = validated?.kind === "reminder" && validated.action !== "undo" ? validated.targetDate : undefined;
       return new Response(body, { status: response.status });
     } catch {
       metric.failure = signal.aborted ? "timeout" : "transport";

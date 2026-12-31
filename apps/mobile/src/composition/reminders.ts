@@ -148,7 +148,8 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     return [date, ...rows].join("\n");
   }
 
-  function targetMatches(workspace: Workspace, scope: string, text: string, target: ReminderProposalTarget, sentAt: string): boolean {
+  function targetMatches(workspace: Workspace, scope: string, text: string, target: ReminderProposalTarget, sentAt: string,
+    useCancellationDate = false): boolean {
     const storage = db();
     if (!storage || recent?.scope !== scope || !authorize(workspace.id) || !text.includes(target.targetSource)) return false;
     const original = findReminder(storage, workspace.id, recent.id);
@@ -156,7 +157,10 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     const { targetTitle, targetDate, targetDateSource, targetTime, targetTimeSource, targetSource } = target;
     const explicit = target.targetKind === "explicit";
     if (explicit && (targetTitle !== original.title || !targetSource.includes(targetTitle))) return false;
-    const date = targetSource.normalize("NFKC").match(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g) ?? [];
+    const datePattern = /今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g;
+    const quotedDates = targetSource.normalize("NFKC").match(datePattern);
+    const date = quotedDates ?? (useCancellationDate && !explicit && targetDate && !targetDateSource
+      ? text.normalize("NFKC").match(datePattern) : null) ?? [];
     if (targetDateSource) {
       const evidence = parseReminderRequest(`提醒我${targetDateSource} 核对日期`, new Date(sentAt), true);
       if (!text.includes(targetDateSource) || evidence?.date !== original.date || evidence.title !== "核对日期") return false;

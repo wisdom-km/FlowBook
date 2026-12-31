@@ -145,7 +145,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             done("reminder_stale");
             return { text: "提醒已变化，请重新发起操作。" };
           }
-          if (decision.action !== "undo" && !reminder.targetMatches(workspace, initialScope, text, decision, sentAt)) {
+          if (decision.action !== "undo" && !reminder.targetMatches(workspace, initialScope, text, decision, sentAt, decision.action === "cancel")) {
             done("reminder_target");
             return { text: "没有匹配到单一提醒。请核对事项、日期和时间。" };
           }

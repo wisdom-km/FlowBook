@@ -24,7 +24,9 @@ it.each(["native", "json"] as const)("runs the five-turn reminder journey from a
       const { name, fields } = turns.find(turn => turn.text === request.text)!;
       if (transport === "native") yield { type: "start", transport, name };
       else yield { type: "start", transport };
-      yield { type: "chunk", index: 0, text: JSON.stringify(transport === "native" ? fields : { name, arguments: fields }) };
+      const args = transport === "json" && name === "reminder.cancel"
+        ? { ...fields, targetSource: "的", targetDate: "2026-12-27" } : fields;
+      yield { type: "chunk", index: 0, text: JSON.stringify(transport === "native" ? args : { name, arguments: args }) };
       yield { type: "complete" };
     },
   }, { reminderAlarms: { async reconcile(id) { schedules.push(id); return "exact"; }, async exactSettings() {}, async allowNotifications() {} } });
@@ -47,6 +49,26 @@ it.each(["native", "json"] as const)("runs the five-turn reminder journey from a
   expect(schedules).toEqual([original!.id, original!.id, copy!.id, undefined, original!.id]);
   expect(states).toEqual([undefined, "active", "active", "active", "cancelled"]);
   expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+});
+
+it("does not offer a day-only cancellation when more than one reminder matches", async () => {
+  const { controller } = openEnv({
+    async streamChat() { return err(domainError("gateway_failed", "unused")); },
+    async extractVision() { return err(domainError("gateway_failed", "unused")); },
+    async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
+    async *proposeAssistantTool() {
+      yield { type: "start", transport: "json" };
+      yield { type: "chunk", index: 0,
+        text: '{"name":"reminder.cancel","arguments":{"reference":"R1","source":"取消明天的","targetKind":"reference","targetSource":"的","targetDate":"2026-12-27"}}' };
+      yield { type: "complete" };
+    },
+  });
+  boot(controller);
+  await controller.sendMessage("提醒我明天9点核对款项");
+  await controller.sendMessage("提醒我明天10点开会");
+  const before = controller.localReminders("2026-12");
+  await expect(controller.sendMessage("取消明天的")).resolves.toMatchObject({ cards: [] });
+  expect(controller.localReminders("2026-12")).toEqual(before);
 });
 
 it("snoozes only the selected reminder that already fired, retaining its calendar time", async () => {
