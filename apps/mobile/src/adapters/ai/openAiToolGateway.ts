@@ -20,9 +20,14 @@ const tools = [
   { type: "function", function: { name: "reminder_snooze", description: "用户要求已响事项稍后再响时，提议延后 5 分钟。用户要求其他间隔时澄清。",
     parameters: { type: "object", properties: { reference: { type: "string" }, source: { type: "string" }, ...reminderTargetProperties },
       required: ["reference", "source", ...reminderTargetRequired], additionalProperties: false } } },
-  { type: "function", function: { name: "reminder_create", description: "为明确要求新增的个人事项提供本机提醒提案。",
-    parameters: { type: "object", properties: { date: { type: "string" }, time: { type: "string" }, title: { type: "string" }, source: { type: "string" },
-      claim: { type: "string" }, commitment: { type: "string", enum: ["explicit", "uncertain"] }, independentSource: { type: "string" } },
+  { type: "function", function: { name: "reminder_create", description: "用户明确要求在某个日期或时刻通知一件独立事项。根据语义判断，不要求特定动词。",
+    parameters: { type: "object", properties: {
+      date: { type: "string", description: "新事项日期，口语相对日期映射到 calendar。" },
+      time: { type: "string", description: "用户给出的时刻，HH:mm；没有钟点时省略。" },
+      title: { type: "string", description: "逐字引用要通知的事项本名。" },
+      source: { type: "string", description: "逐字引用日期和所给钟点，保留口语缩写。" },
+      claim: { type: "string", description: "完整 utterance。" }, commitment: { type: "string", enum: ["explicit", "uncertain"] },
+      independentSource: { type: "string", description: "只有已有近期事项且明确要求另建时，逐字引用独立新增指令。" } },
       required: ["date", "title", "source", "claim", "commitment"], additionalProperties: false } } },
   { type: "function", function: { name: "reminder_list", description: "按明确日期读取个人账本的本机提醒。",
     parameters: { type: "object", properties: { date: { type: "string" }, source: { type: "string" },
@@ -73,12 +78,16 @@ function instructionFor(mode: AssistantGatewayMode, state: ToolRequest["recentRe
     "account.lookup(reference,source) 取 accountReferences；ledger.simulate(amountMinor,source,superseded?) 仅演练，正整数分，superseded 引用被纠正金额。",
     "reminder.list(date,source,scope,querySource,offsetDays?,targetTitle?) 仅明确查看，不能替代拒绝的动作。source=日期引文，querySource=完整 utterance。整天选 day；具名选 item 并给完整 targetTitle。reminder.create(date,title,source,claim,commitment,time?,independentSource?) 仅明确新增，claim=完整话语，commitment=explicit；有近期事项时另引独立新增指令。",
   ];
+  if (state === undefined) {
+    lines.push("没有近期提醒时，用户指定一个将来日期并要求到时通知一件事项，按独立新增处理。日期口语按语义映射到 calendar；若有钟点，source 保留连在一起的日期时刻原话，title 只引用事项。");
+    if (mode === "json") lines.push('新增格式例 {"name":"reminder.create","arguments":{"date":"2031-06-16","time":"19:00","title":"给盆栽浇水","source":"明晚七点","claim":"给盆栽浇水这事，明晚七点叫我","commitment":"explicit"}}。实际使用用户的日期与时刻。');
+  }
   if (state === "active" || state === "fired") {
     lines.push("复制=另一天再做同一事项，保留原记录与原时刻；有新日期和原时刻仍是复制。改期=替换原时刻；取消=删除已有事项。标题保留自身修饰语，原日期或时刻另引用。");
     lines.push("改期及取消必填 reference/source/targetKind/targetSource；有事项名时 explicit+targetTitle，否则 reference。改期另填 time，source 引用新时刻。原值可用配对的 targetDate/targetDateSource、targetTime/targetTimeSource。");
     lines.push(mode === "native"
       ? "reminder.copy 与 JSON 使用同一字段：reference、source、targetTitle 或 targetSource。source=新日期；话语任何位置有原事项名就填完整 targetTitle，仅未命名才给纯指代引文 targetSource。原日期、原钟点另引，不用计算日期。"
-      : '复制示例 {"name":"reminder.copy","arguments":{"reference":"R1","targetTitle":"交水费","targetDateSource":"明天","source":"后天"}}。应用复算日期。无事项名才用 targetSource 指代引文。有明确钟点才给 targetTimeSource，沿用原时刻时省略。');
+      : '复制示例 {"name":"reminder.copy","arguments":{"reference":"R1","targetTitle":"交水费","targetDateSource":"明天","source":"后天"}}。应用复算日期。无事项名才用 targetSource 指代引文。只有原话给出原日期或钟点才分别填写 targetDateSource 或 targetTimeSource，沿用原安排不算日期或钟点。未提供就省略字段，不填空值、不造引文。');
     if (mode === "json") {
       lines.push('改期示例 {"name":"reminder.reschedule","arguments":{"reference":"R1","targetKind":"reference","targetSource":"那件事","source":"下午五点","time":"17:00"}}。');
       lines.push('取消示例 {"name":"reminder.cancel","arguments":{"reference":"R1","targetKind":"explicit","targetTitle":"寄书","targetSource":"寄书","source":"取消寄书"}}。');
