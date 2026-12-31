@@ -121,6 +121,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
       state,
       description: selected ? `${selected.date} ${selected.time} · ${selected.title}` : undefined,
       title: selected?.title,
+      hasMultipleNamedTargets: (text: string) => !!(storage && countReminderTargets(storage, workspace.id, text) > 1),
       matchesTitle: (title: string) => !!(selected && storage && title === selected.title &&
         queryReminders(storage, workspace.id, selected.date.slice(0, 7)).filter(row => row.date === selected.date && row.title === title).length === 1),
       valid: () => {

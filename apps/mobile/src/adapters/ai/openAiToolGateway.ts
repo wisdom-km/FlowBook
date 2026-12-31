@@ -99,11 +99,14 @@ function jsonInstruction(state: ToolRequest["recentReminderState"]) {
     'reminder.list_day(source,offsetDays?) 查看整天；reminder.list_item(source,targetTitle,offsetDays?) 查看指定事项。source 引用日期，offsetDays 仅日期无法直接读取时给距今天的日数。',
     'reminder.create(source,title,claim,commitment,independentSource?) 仅建独立事项。source 引用日期和钟点，claim 为完整原话，commitment 明确则 explicit，否则 uncertain。已有事项时另引独立新增指令。',
   ];
+  if (state === undefined) {
+    lines.push('新增示例 {"action":"reminder.create","source":"明晚七点","title":"浇水","claim":"明晚七点喊我浇水","commitment":"explicit"}。source 保留用户原本的日期缩写。');
+  }
   if (state === "active" || state === "fired") {
     lines.push(
       '复制在另一天增加同一事项，保留原项原时刻。事项不同不能当成复制。改期替换时刻，取消移除原项。保留事项全名的修饰语，日期和钟点单独引证。',
       '复制 {"action":"reminder.copy","source":"后天","targetTitle":"交水费","targetDateSource":"明天"}。source 仅新日期。未命名时用 targetSource 引用指代；原目标完全没引文可省略两者，由用户选。仅原话明确给出原日或原钟点时填 targetDateSource 或 targetTimeSource。',
-      'reminder.reschedule(source,targetTitle 或 targetSource,targetDateSource?,targetTimeSource?) 中 source 是新钟点引文。reminder.cancel 使用同样字段，source 是取消要求。无需抄近期引用。',
+      'reminder.reschedule(source,targetTitle 或 targetSource,targetDateSource?,targetTimeSource?) 中 source 是新钟点引文。reminder.cancel 使用同样字段，source 是取消要求。未给原对象引文时省略两种目标字段，由用户选择。无需抄近期引用。',
     );
     if (state === "fired") lines.push("reminder.snooze 同取消字段，仅已响提醒延后五分钟。");
   }

@@ -199,7 +199,8 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
       metric.validatedDecision = validated?.kind === "tool" ? validated.call.name :
         validated?.kind === "reminder" ? `reminder.${validated.action}` : validated?.kind === "reminder-list" ? "reminder.list" :
           validated?.kind === "reminder-create" ? "reminder.create" :
-            validated?.kind === "reminder-copy-selection" ? "reminder.copy_selection" : validated?.kind ?? "invalid";
+            validated?.kind === "reminder-copy-selection" ? "reminder.copy_selection" :
+              validated?.kind === "reminder-edit-selection" ? `reminder.${validated.action}_selection` : validated?.kind ?? "invalid";
       metric.proposedAmountMinor = validated?.kind === "tool" && validated.call.name === "ledger.simulate"
         ? validated.call.arguments.amountMinor : undefined;
       metric.proposedReminderTime = validated?.kind === "reminder" && validated.action === "reschedule" ? validated.time : undefined;
@@ -245,7 +246,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
         const requiresSelection = !!card?.reminderCandidate;
         const requestCount = requests.length - before;
         const metric = requestCount === 1 ? requests[before] : undefined;
-        const actualAction = metric?.validatedDecision === "reminder.copy_selection" ? "reminder.copy" : metric?.validatedDecision;
+        const actualAction = metric?.validatedDecision?.replace(/_selection$/, "");
         const actionMatched = spec.expected.action === undefined ||
           (actualAction === spec.expected.action && (!card || evaluationActionMatchesCard(spec.expected.action, actualAction, card)));
         const pressable = card && actionMatched && (!spec.expected.action || card.simulation === "pending");

@@ -26,6 +26,8 @@ export interface ReminderProposalTarget {
 export type AssistantDecision =
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
   | { readonly kind: "reminder-list"; readonly date: string; readonly source: string; readonly querySource: string; readonly offsetDays?: number; readonly targetTitle?: string }
+  | { readonly kind: "reminder-edit-selection"; readonly action: "cancel"; readonly reference: "R1"; readonly source: string }
+  | { readonly kind: "reminder-edit-selection"; readonly action: "reschedule"; readonly reference: "R1"; readonly source: string; readonly time: string }
   | { readonly kind: "reminder-copy-selection"; readonly reference: "R1"; readonly source: string }
   | { readonly kind: "reminder-create"; readonly date: string; readonly time?: string; readonly title: string; readonly source: string;
     readonly claim: string; readonly commitment: "explicit" | "uncertain"; readonly independentSource?: string }
@@ -180,6 +182,16 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
     if (!args.has("offsetDays")) return { kind: "reminder-list", date, source, querySource, ...target };
     return typeof offset === "string" && /^(?:[0-9]|[12][0-9]|3[01])$/.test(offset)
       ? { kind: "reminder-list", date, source, querySource, offsetDays: Number(offset), ...target } : null;
+  }
+  if (reply.transport === "json" && stringToken(args.get("reference")) === "R1") {
+    if (name === "reminder.cancel_selection" && args.size === 2) {
+      return { kind: "reminder-edit-selection", action: "cancel", reference: "R1", source };
+    }
+    const time = stringToken(args.get("time"));
+    if (name === "reminder.reschedule_selection" && args.size === 3 &&
+        typeof time === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+      return { kind: "reminder-edit-selection", action: "reschedule", reference: "R1", source, time };
+    }
   }
   if (name === "reminder.reschedule") {
     const ref = stringToken(args.get("reference"));

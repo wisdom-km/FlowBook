@@ -35,7 +35,7 @@ function normalizeTarget(args: Map<string, string>, fields: WireObject, action: 
   const dateQuote = stringToken(fields.get("targetDateSource"));
   const clockQuote = stringToken(fields.get("targetTimeSource"));
   if (title === undefined && pointer === undefined) {
-    return action === "reminder.copy" && dateQuote === undefined && clockQuote === undefined;
+    return action !== "reminder.snooze" && dateQuote === undefined && clockQuote === undefined;
   }
 
   args.set("targetKind", JSON.stringify(title === undefined ? "reference" : "explicit"));
@@ -105,6 +105,9 @@ export function normalizeAssistantJson(text: string, context: JsonRequestContext
     if (context.recentReminderReference !== "R1" || !allowed) return null;
     args.set("reference", '"R1"');
     if (action !== "reminder.undo" && !normalizeTarget(args, fields, action, now)) return null;
+    if ((action === "reminder.reschedule" || action === "reminder.cancel") && !args.has("targetSource")) {
+      name += "_selection";
+    }
     if (action === "reminder.reschedule") {
       const evidence = scheduleEvidence(source, now, true);
       if (!evidence?.time || evidence.suggestedTime) return null;

@@ -151,27 +151,36 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           return { text: "本机提醒暂不可用，请重试。" };
         }
       }
-      if (decision?.kind === "reminder-copy-selection") {
-        const source = decision.source;
-        const prepare = () => reminder.prepareCopy(workspace, initialScope, text, undefined, source, sentAt);
-        const inScope = () => active() && !hidden() && deps.gateway === gateway && frozenReminder.valid();
+      if (decision?.kind === "reminder-copy-selection" || decision?.kind === "reminder-edit-selection") {
+        const { source } = decision;
+        const action = decision.kind === "reminder-copy-selection" ? "copy" : decision.action;
+        const operation = { copy: "复制", cancel: "取消", reschedule: "改期" }[action];
+        const prepare = () => {
+          if (decision.kind === "reminder-copy-selection") return reminder.prepareCopy(workspace, initialScope, text, undefined, source, sentAt);
+          if (decision.action === "reschedule") return reminder.prepareReschedule(workspace, initialScope, text, decision.time, source, sentAt);
+          const original = reminder.cancellationTarget(workspace, initialScope, text, source, sentAt, "reference");
+          return original ? { ok: true as const, detail: `${original.date} ${original.time} · ${original.title}`,
+            apply: () => reminder.cancelRecent(initialScope, original) } : null;
+        };
+        const inScope = () => active() && !hidden() && deps.gateway === gateway && frozenReminder.valid() &&
+          !frozenReminder.hasMultipleNamedTargets(text);
         const candidate = frozenReminder.description;
         const prepared = inScope() && candidate ? prepare() : null;
         if (!candidate || !prepared?.ok) {
           done("reminder_target");
-          return { text: "请明确要复制的原提醒与目的日期。" };
+          return { text: "请明确一条原提醒及需要变更的日期和时间。" };
         }
         const id = deps.entryId();
-        const state: Simulation = { kind: "reminder", status: "pending", reminderAction: "copy",
+        const state: Simulation = { kind: "reminder", status: "pending", reminderAction: action,
           reminderCandidate: candidate, result: prepared.detail };
         cards.set(id, { scope: initialScope, requestId, state,
-          reminderSelectionValid: () => inScope() && prepare().ok,
+          reminderSelectionValid: () => inScope() && prepare()?.ok === true,
           applyReminder: async () => {
             const current = inScope() ? prepare() : null;
             return current?.ok ? current.apply() : { ok: false, text: "提醒已变化，请重新发起操作。" };
           } });
         done("reminder_selection");
-        return { text: "请先选择要复制的原提醒。选中后可核对日期并确认。", card: {
+        return { text: `请先选择要${operation}的原提醒。选中后可核对日期并确认。`, card: {
           id, title: "选择提醒事项", amountMinor: null, workspaceType: "personal", simulation: state,
         } };
       }

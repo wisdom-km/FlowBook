@@ -60,6 +60,10 @@ it.each([
   ['{"action":"reminder.copy","source":"后天"}', "copy", true],
   ['{"action":"reminder.copy","source":"后天","targetTitle":"信用卡还款"}', undefined, false],
   ['{"action":"reminder.reschedule","source":"下午三点","targetTitle":"核对款项"}', "reschedule", false],
+  ['{"action":"reminder.reschedule","source":"下午三点"}', "reschedule", true],
+  ['{"action":"reminder.reschedule","source":"下午三点","targetTitle":"开会"}', undefined, false],
+  ['{"action":"reminder.cancel","source":"取消明天的"}', "cancel", true],
+  ['{"action":"reminder.cancel","source":"取消后天的"}', undefined, false],
   ['{"action":"reminder.copy","source":"后天","source":"明天"}', undefined, false],
   ['{"action":"reminder.copy","source":"后天","reference":"R1"}', undefined, false],
 ] as const)("strictly decodes JSON reply %s through the controller", async (content, action, selection) => {
@@ -73,12 +77,18 @@ it.each([
   boot(controller);
   await controller.sendMessage("提醒我明天9点核对款项");
   const before = controller.localReminders("2026-12");
-  const reply = await controller.sendMessage(content.includes("三点") ? "核对款项改到下午三点" :
+  const rememberedCancel = content.includes('"reminder.cancel"');
+  const reply = await controller.sendMessage(rememberedCancel ? (content.includes("后天") ? "取消后天的" : "取消明天的") :
+    content.includes("三点") ? (content.includes("开会") ? "开会那项改到下午三点" : "核对款项改到下午三点") :
     content.includes("信用卡") ? "信用卡还款后天也提醒" : content.includes("targetTitle") ? "核对款项后天也提醒" : "后天也提醒");
   expect(requests).toBe(1);
   const card = "cards" in reply ? reply.cards[0] : undefined;
   expect(card?.reminderAction).toBe(action);
   expect(!!card?.reminderCandidate).toBe(selection);
+  if (selection && card) {
+    await expect(controller.resolveAssistantReminder(card.id, "confirm")).resolves.toBe("pending");
+    await expect(controller.resolveAssistantReminder(card.id, "select")).resolves.toBe("pending");
+  }
   expect(controller.localReminders("2026-12")).toEqual(before);
 });
 
@@ -97,15 +107,39 @@ it.each([
   expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
 });
 
+it("rejects ambiguous target selection and expires an edit after selection when the revision changes", async () => {
+  const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode: "json" }, vision: endpoint,
+    fetchFn: async () => Response.json({ choices: [{ finish_reason: "stop", message: {
+      content: '{"action":"reminder.reschedule","source":"下午三点"}',
+    } }] }) });
+  const { controller } = openEnv(gateway);
+  const { personalId } = boot(controller);
+  await controller.saveReminder({ workspaceId: personalId, title: "交水费", date: "2026-12-27", time: "10:00" });
+  await controller.sendMessage("提醒我明天9点核对款项");
+  const before = controller.localReminders("2026-12");
+  await expect(controller.sendMessage("核对款项和交水费都改到下午三点")).resolves.toMatchObject({ cards: [] });
+  await expect(controller.sendMessage("那条改到下午三点或下午四点")).resolves.toMatchObject({ cards: [] });
+  const reply = await controller.sendMessage("那条改到下午三点");
+  const card = "cards" in reply ? reply.cards[0] : undefined;
+  expect(card?.reminderCandidate).toBeDefined();
+  if (!card) throw new Error("missing reminder target");
+  await controller.resolveAssistantReminder(card.id, "select");
+  const original = before.find(row => row.title === "核对款项");
+  if (!original) throw new Error("missing original reminder");
+  await controller.saveReminder({ ...original, time: "11:00" });
+  expect(await controller.resolveAssistantReminder(card.id, "confirm")).toBe("expired");
+  expect(controller.localReminders("2026-12").find(row => row.id === original.id)).toMatchObject({ time: "11:00", revision: 2 });
+});
+
 it("uses the flat JSON contract across the reminder journey and preserves local results", async () => {
   const claim = "明早九点叫我查到账";
   const replies = [
     { action: "reminder.create", source: "明早九点", title: "查到账", claim, commitment: "uncertain" },
     { action: "reminder.create", source: "明早九点", title: "查到账", claim },
     { action: "reminder.create", source: "明早九点", title: "查到账", claim, commitment: "explicit" },
-    { action: "reminder.reschedule", source: "下午三点", targetSource: "那条" },
+    { action: "reminder.reschedule", source: "下午三点" },
     { action: "reminder.copy", source: "后天" },
-    { action: "reminder.cancel", source: "取消明天的", targetSource: "明天的", targetDateSource: "明天" },
+    { action: "reminder.cancel", source: "取消明天的" },
     { action: "reminder.undo", source: "撤销" },
     { action: "reminder.list_item", source: "后天", targetTitle: "查到账" },
   ];
