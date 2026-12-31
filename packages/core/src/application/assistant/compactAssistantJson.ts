@@ -35,7 +35,7 @@ function normalizeTarget(args: Map<string, string>, fields: WireObject, action: 
   const dateQuote = stringToken(fields.get("targetDateSource"));
   const clockQuote = stringToken(fields.get("targetTimeSource"));
   if (title === undefined && pointer === undefined) {
-    return action !== "reminder.snooze" && dateQuote === undefined && clockQuote === undefined;
+    return action !== "reminder.snooze";
   }
 
   args.set("targetKind", JSON.stringify(title === undefined ? "reference" : "explicit"));

@@ -23,12 +23,14 @@ export interface ReminderProposalTarget {
   readonly targetTimeSource?: string;
 }
 
+type SelectionEvidence = Pick<ReminderProposalTarget, "targetDateSource" | "targetTimeSource">;
+
 export type AssistantDecision =
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
   | { readonly kind: "reminder-list"; readonly date: string; readonly source: string; readonly querySource: string; readonly offsetDays?: number; readonly targetTitle?: string }
-  | { readonly kind: "reminder-edit-selection"; readonly action: "cancel"; readonly reference: "R1"; readonly source: string }
-  | { readonly kind: "reminder-edit-selection"; readonly action: "reschedule"; readonly reference: "R1"; readonly source: string; readonly time: string }
-  | { readonly kind: "reminder-copy-selection"; readonly reference: "R1"; readonly source: string }
+  | ({ readonly kind: "reminder-edit-selection"; readonly action: "cancel"; readonly reference: "R1"; readonly source: string } & SelectionEvidence)
+  | ({ readonly kind: "reminder-edit-selection"; readonly action: "reschedule"; readonly reference: "R1"; readonly source: string; readonly time: string } & SelectionEvidence)
+  | ({ readonly kind: "reminder-copy-selection"; readonly reference: "R1"; readonly source: string } & SelectionEvidence)
   | { readonly kind: "reminder-create"; readonly date: string; readonly time?: string; readonly title: string; readonly source: string;
     readonly claim: string; readonly commitment: "explicit" | "uncertain"; readonly independentSource?: string }
   | ({ readonly kind: "reminder"; readonly action: "reschedule"; readonly reference: "R1"; readonly time: string; readonly source: string } & ReminderProposalTarget)
@@ -42,6 +44,18 @@ export type AssistantDecision =
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? value as Record<string, unknown> : null;
+}
+
+function selectionEvidence(args: WireObject, base: number): SelectionEvidence | null {
+  const targetDateSource = stringToken(args.get("targetDateSource"));
+  const targetTimeSource = stringToken(args.get("targetTimeSource"));
+  const hasDate = args.has("targetDateSource");
+  const hasTime = args.has("targetTimeSource");
+  if (args.size !== base + Number(hasDate) + Number(hasTime) ||
+      (hasDate && (typeof targetDateSource !== "string" || !targetDateSource.trim() || targetDateSource.length > 100)) ||
+      (hasTime && (typeof targetTimeSource !== "string" || !targetTimeSource.trim() || targetTimeSource.length > 100))) return null;
+  return { ...(typeof targetDateSource === "string" ? { targetDateSource } : {}),
+    ...(typeof targetTimeSource === "string" ? { targetTimeSource } : {}) };
 }
 
 function reminderTarget(args: WireObject, base: number, compactCopy = false): ReminderProposalTarget | null {
@@ -184,13 +198,15 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
       ? { kind: "reminder-list", date, source, querySource, offsetDays: Number(offset), ...target } : null;
   }
   if (reply.transport === "json" && stringToken(args.get("reference")) === "R1") {
-    if (name === "reminder.cancel_selection" && args.size === 2) {
-      return { kind: "reminder-edit-selection", action: "cancel", reference: "R1", source };
+    if (name === "reminder.cancel_selection") {
+      const evidence = selectionEvidence(args, 2);
+      return evidence ? { kind: "reminder-edit-selection", action: "cancel", reference: "R1", source, ...evidence } : null;
     }
-    const time = stringToken(args.get("time"));
-    if (name === "reminder.reschedule_selection" && args.size === 3 &&
-        typeof time === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) {
-      return { kind: "reminder-edit-selection", action: "reschedule", reference: "R1", source, time };
+    if (name === "reminder.reschedule_selection") {
+      const time = stringToken(args.get("time"));
+      const evidence = selectionEvidence(args, 3);
+      return evidence && typeof time === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
+        ? { kind: "reminder-edit-selection", action: "reschedule", reference: "R1", source, time, ...evidence } : null;
     }
   }
   if (name === "reminder.reschedule") {
@@ -210,8 +226,9 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
       ? { kind: "reminder", action: "undo", reference: "R1", source } : null;
   }
   if (name === "reminder.copy") {
-    if (args.size === 2 && stringToken(args.get("reference")) === "R1") {
-      return { kind: "reminder-copy-selection", reference: "R1", source };
+    const evidence = selectionEvidence(args, 2);
+    if (evidence && (reply.transport === "json" || args.size === 2) && stringToken(args.get("reference")) === "R1") {
+      return { kind: "reminder-copy-selection", reference: "R1", source, ...evidence };
     }
     const date = stringToken(args.get("date"));
     const hasDate = args.has("date");

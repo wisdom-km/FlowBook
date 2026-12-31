@@ -152,7 +152,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
   }
 
   function targetMatches(workspace: Workspace, scope: string, text: string, target: ReminderProposalTarget, sentAt: string,
-    action: "copy" | "cancel" | "reschedule" | "snooze"): boolean {
+    action: "copy" | "cancel" | "reschedule" | "snooze", requireQuotedClock = false): boolean {
     const storage = db();
     if (!storage || recent?.scope !== scope || !authorize(workspace.id) || !text.includes(target.targetSource)) return false;
     const original = findReminder(storage, workspace.id, recent.id);
@@ -173,7 +173,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     if ((explicit || targetDate) && date[0] && parseReminderRequest(`提醒我${date[0]} 核对日期`, new Date(sentAt), true)?.date !== original.date) return false;
     if (targetTime && targetTime !== original.time) return false;
     if (targetTimeSource && !text.includes(targetTimeSource)) return false;
-    if ((explicit || targetTime || targetTimeSource) && !matchesClaimedReminderTime(targetTimeSource ?? targetSource, original.date, original.time, new Date(sentAt), !!targetTime || (action !== "copy" && !!targetTimeSource))) return false;
+    if ((explicit || targetTime || targetTimeSource) && !matchesClaimedReminderTime(targetTimeSource ?? targetSource, original.date, original.time, new Date(sentAt), !!targetTime || ((action !== "copy" || requireQuotedClock) && !!targetTimeSource))) return false;
     if (!explicit) return true;
     return countReminderTargets(storage, workspace.id, targetSource, date.length || targetDateSource ? original.date : undefined, targetTime) === 1;
   }

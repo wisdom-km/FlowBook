@@ -162,8 +162,11 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           return original ? { ok: true as const, detail: `${original.date} ${original.time} · ${original.title}`,
             apply: () => reminder.cancelRecent(initialScope, original) } : null;
         };
+        const { targetDateSource, targetTimeSource } = decision;
+        const targetSource = targetDateSource ?? targetTimeSource;
         const inScope = () => active() && !hidden() && deps.gateway === gateway && frozenReminder.valid() &&
-          !frozenReminder.hasMultipleNamedTargets(text);
+          !frozenReminder.hasMultipleNamedTargets(text) && (!targetSource || reminder.targetMatches(workspace, initialScope, text,
+            { targetKind: "reference", targetSource, targetDateSource, targetTimeSource }, sentAt, action, true));
         const candidate = frozenReminder.description;
         const prepared = inScope() && candidate ? prepare() : null;
         if (!candidate || !prepared?.ok) {
