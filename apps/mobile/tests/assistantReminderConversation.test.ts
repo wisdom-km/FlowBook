@@ -3,6 +3,39 @@ import { expect, it } from "vitest";
 import { boot, openEnv, switchTo } from "./phase14ScanFixture";
 
 it.each([
+  ["native", "2026-12-27", "08:00", true],
+  ["json", "2026-12-27", "08:00", true],
+  ["json", "2026-12-28", "08:00", false],
+  ["native", "2026-12-27", "10:00", false],
+] as const)("checks semantic reminder creation with %s date %s time %s", async (transport, date, time, valid) => {
+  const { controller } = openEnv({
+    async streamChat() { return err(domainError("gateway_failed", "unused")); },
+    async extractVision() { return err(domainError("gateway_failed", "unused")); },
+    async testModelConnection() { return err(domainError("gateway_failed", "unused")); },
+    async *proposeAssistantTool() {
+      const name = "reminder.create";
+      const args = { date, time, title: "核对款项", source: "明天早上八点" };
+      if (transport === "native") yield { type: "start", transport, name };
+      else yield { type: "start", transport };
+      yield { type: "chunk", index: 0, text: JSON.stringify(transport === "native" ? args : { name, arguments: args }) };
+      yield { type: "complete" };
+    },
+  });
+  boot(controller);
+  const reply = await controller.sendMessage("给核对款项定个闹钟，就明天早上八点吧");
+  expect(controller.localReminders("2026-12")).toEqual([]);
+  if (!("cards" in reply)) throw new Error("missing reply");
+  if (!valid) {
+    expect(reply.cards).toEqual([]);
+    return;
+  }
+  expect(reply.cards[0]).toMatchObject({ simulation: "pending", toolResult: expect.stringContaining("2026-12-27 08:00 · 核对款项") });
+  await expect(controller.resolveAssistantReminder(reply.cards[0]!.id, "confirm")).resolves.toBe("confirmed");
+  expect(controller.localReminders("2026-12")).toMatchObject([{ date, time, title: "核对款项" }]);
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+});
+
+it.each([
   ["native", "2026-12-27", "明天", undefined, true],
   ["json", "2026-12-27", "明天", undefined, true],
   ["json", "2026-12-28", "明天", undefined, false],

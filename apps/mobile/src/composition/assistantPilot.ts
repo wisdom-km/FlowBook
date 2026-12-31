@@ -22,7 +22,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   let recent: { readonly scope: string; readonly accountId: string } | undefined;
 
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
-    reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "freezeReference" | "targetMatches" | "prepareReschedule" | "prepareCopy" | "cancellationTarget" | "cancelRecent" | "undoCancellation">,
+    reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "freezeReference" | "targetMatches" | "prepareCreate" | "prepareReschedule" | "prepareCopy" | "cancellationTarget" | "cancelRecent" | "undoCancellation">,
   ): Promise<{ readonly text: string; readonly card?: StoredCard } | null> {
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
     const simulation = /^模拟记账\s*([0-9]+)(?:\.([0-9]{1,2}))?\s*元$/.exec(text.normalize("NFKC").trim());
@@ -88,6 +88,22 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       if (!active() || hidden() || deps.gateway !== gateway) {
         done("scope");
         return { text: "当前状态已变化，请重新发起操作。" };
+      }
+      if (decision?.kind === "reminder-create") {
+        const prepared = reminder.prepareCreate(workspace, initialScope, text, decision, sentAt);
+        if (!prepared) {
+          done("reminder_evidence");
+          return { text: "请核对提醒的日期、时间和事项，填写明确的未来时间。" };
+        }
+        const id = deps.entryId();
+        const state: Simulation = { kind: "reminder", status: "pending", reminderAction: "create", result: prepared.detail };
+        cards.set(id, { scope: initialScope, requestId, state, applyReminder: async () => {
+          return active() && !hidden() && deps.gateway === gateway ? prepared.apply()
+            : { ok: false, text: "当前状态已变化，请重新发起操作。" };
+        } });
+        done("reminder_create");
+        return { text: "请核对要新增的提醒。", card: { id, title: "新增提醒", amountMinor: null,
+          workspaceType: "personal", simulation: state } };
       }
       if (decision?.kind === "reminder-list") {
         try {

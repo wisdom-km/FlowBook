@@ -19,7 +19,7 @@ it.each(["native", "json"] as const)("runs the semantic controller through the %
       expect(body.stream).toBe(false);
       expect(body.messages).toHaveLength(2);
       expect(body.tools?.map((tool: {function: {name: string}}) => tool.function.name)).toEqual(
-        mode === "native" ? ["account_lookup", "ledger_simulate", "reminder_reschedule", "reminder_cancel", "reminder_undo", "reminder_copy"] : undefined);
+        mode === "native" ? ["reminder_create", "reminder_list", "account_lookup", "ledger_simulate", "reminder_reschedule", "reminder_cancel", "reminder_undo", "reminder_copy"] : undefined);
       expect(body.tool_choice).toBe(mode === "native" ? "auto" : undefined);
       const request = JSON.parse(body.messages[1].content);
       expect(body.messages[0].content).toContain("修正");
@@ -66,6 +66,29 @@ it.each(["native", "json"] as const)("runs the semantic controller through the %
       exchanges: evidence, outcomes: ["read", "none", "answer"], journalWrites: 0,
     }, null, 2));
   }
+});
+
+it.each(["native", "json"] as const)("allows a bounded completion budget and never executes a truncated %s reply", async mode => {
+  const requests: unknown[] = [];
+  const gateway = createOpenAiGateway({
+    logger, chat: { ...endpoint, assistantToolMode: mode }, vision: endpoint,
+    fetchFn: async (_url, init) => {
+      requests.push(JSON.parse(init.body));
+      return Response.json({ choices: [{ finish_reason: "length", message: {
+        content: '{"kind":"none"}',
+        ...(mode === "native" ? { tool_calls: [{ type: "function", function: {
+          name: "reminder_cancel", arguments: '{"reference":"R1"}',
+        } }] } : {}),
+      } }] });
+    },
+  });
+  const { controller } = openEnv(gateway);
+  boot(controller);
+  await controller.sendMessage("提醒我明天9点核对款项");
+  const before = controller.localReminders("2026-12");
+  await expect(controller.sendMessage("把刚才那条取消吧")).resolves.toMatchObject({ cards: [] });
+  expect(requests).toEqual([expect.objectContaining({ max_tokens: 2048, stream: false })]);
+  expect(controller.localReminders("2026-12")).toEqual(before);
 });
 
 it("leaves the actual tool gateway disabled unless the chat endpoint opts in", () => {

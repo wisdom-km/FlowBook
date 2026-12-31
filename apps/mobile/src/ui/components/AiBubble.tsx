@@ -162,7 +162,8 @@ export function AiBubble(props: AiBubbleProps) {
                   <Pressable accessibilityRole="button" onPress={() => props.onSimulation?.(card.id, card.reminderCandidate ? "select" : "confirm", card.toolKind)} style={styles.simulationButton}>
                     <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{card.reminderCandidate ? `选择 ${card.reminderCandidate}` :
                       card.reminderAction === "cancel" ? "确认取消" : card.reminderAction === "reschedule" ? "确认改期" :
-                        card.reminderAction === "copy" ? "确认复制" : card.toolKind === "account" ? "确认查看" : "确认模拟"}</Text>
+                        card.reminderAction === "copy" ? "确认复制" : card.reminderAction === "create" ? "确认保存提醒" :
+                          card.toolKind === "account" ? "确认查看" : "确认模拟"}</Text>
                   </Pressable>
                 ) : null}
               </View>

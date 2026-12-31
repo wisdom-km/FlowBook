@@ -116,7 +116,7 @@ export interface ChatCardModel {
   readonly toolKind?: "account" | "reminder";
   readonly toolResult?: string;
   readonly reminderCandidate?: string;
-  readonly reminderAction?: "cancel" | "copy" | "reschedule";
+  readonly reminderAction?: "cancel" | "copy" | "reschedule" | "create";
 }
 
 export interface ChatMessageModel {
