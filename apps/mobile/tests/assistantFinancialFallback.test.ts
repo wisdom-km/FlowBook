@@ -109,3 +109,23 @@ it("saves a clearly requested date-only renewal reminder with the local suggeste
   expect(controller.localReminders("2026-12")).toMatchObject([{ title: "续费", date: "2026-12-27", time: "09:00" }]);
   expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
 });
+
+it("keeps an unverified renewal reminder manual when the model rewrites an otherwise clear request", async () => {
+  const claim = "到明天早上九点，记得叫我看看订阅扣款";
+  const endpoint = { baseUrl: "https://provider.invalid/v3", apiKey: "fixture-key", model: "fixture" };
+  const candidate = { action: "reminder.create", source: "明天早上九点", title: "查看订阅扣款", claim, commitment: "explicit" };
+  const gateway = createOpenAiGateway({ logger: { info() {}, warn() {}, error() {} },
+    chat: { ...endpoint, assistantToolMode: "json" }, vision: endpoint,
+    fetchFn: async () => Response.json({ choices: [{
+      finish_reason: "stop", message: { content: JSON.stringify(candidate) },
+    }] }),
+  });
+  const { controller } = openEnv(gateway);
+  boot(controller);
+  const reply = await controller.sendMessage(claim);
+  expect(reply).toMatchObject({ cards: [], financialReminder: { title: "手动设置财务提醒" } });
+  if (!("financialReminder" in reply) || !reply.financialReminder) throw new Error("Expected manual reminder");
+  expect(controller.reminderDraft(reply.financialReminder.id)).toMatchObject({ title: claim, date: "2026-12-27", time: "09:00" });
+  expect(controller.localReminders("2026-12")).toEqual([]);
+  expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
+});

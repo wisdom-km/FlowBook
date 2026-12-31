@@ -110,12 +110,12 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       if (decision?.kind === "reminder-create") {
         if (decision.claim !== request.utterance || decision.commitment !== "explicit") {
           done("reminder_claim");
-          return { text: "请明确是否要新增一条提醒。" };
+          return manualReminder("请明确是否要新增一条提醒。");
         }
         const prepared = reminder.prepareCreate(workspace, initialScope, text, decision, sentAt);
         if (!prepared) {
           done("reminder_evidence");
-          return { text: "请核对提醒的日期、时间和事项，填写明确的未来时间。" };
+          return manualReminder("请核对提醒的日期、时间和事项，填写明确的未来时间。");
         }
         const { independentSource, title } = decision;
         const recentTitle = frozenReminder.title;

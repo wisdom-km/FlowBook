@@ -103,7 +103,7 @@ function jsonInstruction(state: ToolRequest["recentReminderState"]) {
     '只输出一层 JSON，用 action 标明用户最终意图。否定、撤回、假设、引述或要求保留不变，用 {"action":"none"}。问答用 answer，判断不清用 clarify。引文逐字取自 utterance，省略未给出的可选项（?）。应用核算日期和时刻。',
     'account.lookup(reference,source) 使用已有账户引用；ledger.simulate(amountMinor,source,superseded?) 只演练，整数分，被更正金额取 superseded 引文。',
     'reminder.list_day(source,offsetDays?) 查看整天；reminder.list_item(source,targetTitle,offsetDays?) 查看指定事项。source 引用日期，offsetDays 仅日期无法直接读取时给距今天的日数。',
-    'reminder.create(source,title,claim,commitment,independentSource?) 仅建独立提醒。source 引用日期及已给钟点，只给日期也成立，默认时刻由本机处理。claim 是完整原话；明确为 explicit，否则 uncertain。已有事项时另引独立新增指令。提醒不用推断实扣或续费周期；转写不确定用 clarify。',
+    'reminder.create(source,title,claim,commitment,independentSource?) 仅建独立提醒。title 和 source 必须连续逐字出现在原话，不改写事项；source 只引日期及已给钟点，只给日期也成立，默认时刻由本机处理。claim 是完整原话；明确为 explicit，否则 uncertain。已有事项时另引独立新增指令。提醒不用推断实扣或续费周期；转写不确定用 clarify。',
   ];
   if (state === undefined) {
     lines.push('新增示例 {"action":"reminder.create","source":"明晚七点","title":"浇水","claim":"明晚七点喊我浇水","commitment":"explicit"}。source 保留用户原本的日期缩写。');
