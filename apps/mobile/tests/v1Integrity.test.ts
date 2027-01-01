@@ -1,3 +1,4 @@
+import { manualDescription } from "../src/composition/manualEntryChoices";
 import { expect, it } from "vitest";
 import { account, DAY, must, mustPost, openBooks, rule } from "./dailyBooksFixture";
 
@@ -69,4 +70,23 @@ it("AC-11 mobile due subscriptions stay visible and never post or draft on resta
   expect(c.personalHub()).toMatchObject({subscriptions:[expect.anything(),expect.anything()]});
   expect(must(store.listEntries(actor,"ws-p"))).toHaveLength(0);
   expect(c.pendingCount()).toBe(0);
+});
+
+it("does not carry a hidden meal chip into transfer or debt descriptions", () => {
+  expect(manualDescription("transfer", "", "餐饮")).toBe("转账");
+  expect(manualDescription("borrowing", " ", "工资")).toBe("借入");
+  expect(manualDescription("lending", "", "工资")).toBe("借出");
+  expect(manualDescription("expense", "", "餐饮")).toBe("餐饮");
+  expect(manualDescription("transfer", "还花呗", "餐饮")).toBe("还花呗");
+});
+
+it("only offers a refund on an expense, never on a transfer", () => {
+  const {store, actor, controller:c} = openBooks();
+  mustPost(c.postEntryForm(form));
+  mustPost(c.postEntryForm({...form,kind:"transfer",otherAccountId:"card2",description:"转账"}));
+  const entries = must(store.listEntries(actor,"ws-p"));
+  expect(entries).toHaveLength(2);
+  for (const entry of entries) {
+    expect(c.entryDetail(entry.id)).toMatchObject({ok:true, canRefund:entry.entryKind==="standard"});
+  }
 });

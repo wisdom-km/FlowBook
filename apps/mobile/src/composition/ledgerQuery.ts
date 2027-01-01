@@ -233,6 +233,7 @@ export function readEntryDetail(
   }
   return {
     ok: true,
+    canRefund: entry.entryKind === "standard" && entry.categoryKind === "expense" && entry.approvalStatus === "posted" && entry.lockedAt === null,
     ...(entry.entryKind === "standard" && entry.source === ASSISTANT_PERSONAL_SOURCE ? { canCorrectAssistantAmount: true as const } : {}),
     entryId: entry.id,
     description: entry.description,

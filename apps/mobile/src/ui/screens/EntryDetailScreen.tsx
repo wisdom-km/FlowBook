@@ -119,21 +119,23 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
         />
         {model.canCorrectAssistantAmount ? <AssistantAmountCorrection entry={model} controller={props.controller} disabled={blocked || hidden}
           onSaved={entryId => { reload(entryId); props.onChange(); }} /> : null}
-        <Text style={[styles.label, { color: theme.ink }]}>发起退款 / AA 冲抵</Text>
-        <TextInput value={refundText} onChangeText={setRefundText} editable={!blocked} keyboardType="decimal-pad" placeholder="退款金额" placeholderTextColor={theme.inkSubtle} style={field} />
-        <SecondaryButton
-          kind={kind}
-          label="确认退款"
-          disabled={blocked}
-          onPress={() => {
-            const saved = props.controller.refundEntry({ entryId: model.entryId, amountText: refundText });
-            setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
-            if (saved.posted) {
-              setRefundText("");
-              props.onChange();
-            }
-          }}
-        />
+        {model.canRefund && !blocked ? <>
+          <Text style={[styles.label, { color: theme.ink }]}>发起退款 / AA 冲抵</Text>
+          <TextInput value={refundText} onChangeText={setRefundText} editable={!blocked} keyboardType="decimal-pad" placeholder="退款金额" placeholderTextColor={theme.inkSubtle} style={field} />
+          <SecondaryButton
+            kind={kind}
+            label="确认退款"
+            disabled={blocked}
+            onPress={() => {
+              const saved = props.controller.refundEntry({ entryId: model.entryId, amountText: refundText });
+              setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
+              if (saved.posted) {
+                setRefundText("");
+                props.onChange();
+              }
+            }}
+          />
+        </> : null}
         <Pressable accessibilityRole="button" disabled={blocked} onPress={() => setConfirmVoid(true)} style={styles.hit}>
           <Text style={[styles.voidText, blocked ? { color: theme.inkSubtle } : null]}>红字冲销</Text>
         </Pressable>

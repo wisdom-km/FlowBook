@@ -55,6 +55,7 @@ export interface EntryLineModel {
 }
 
 export interface EntryDetailModel {
+  readonly canRefund: boolean;
   readonly canCorrectAssistantAmount?: true;
   readonly ok: true;
   readonly entryId: string;
