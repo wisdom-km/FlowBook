@@ -1,6 +1,7 @@
 import { ScreenTopBar } from "../components/ScreenTopBar";
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActionSheet } from "../components/ActionSheet";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
 import { BankBadge } from "../components/BankBadge";
 import { FlowSwitch } from "../components/FlowSwitch";
@@ -33,6 +34,7 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
   const [model, setModel] = useState<AccountDetailModel | ScreenFailure | null>(null);
   const [amountText, setAmountText] = useState("");
   const [open, setOpen] = useState(false);
+  const [remove,setRemove]=useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   function reload(): void {
     setModel(props.controller.accountDetail(props.accountId));
@@ -90,6 +92,15 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
           />
         </View>
         <PrimaryButton kind={kind} label={ACTION_LABEL[model.action]} onPress={() => setOpen(true)} />
+        {kind==="personal" && !hidden && <Pressable onPress={()=>setRemove(true)} style={{padding:14}}>
+          <Text style={styles.warn}>移除账户</Text></Pressable>}
+        {remove && !hidden && <ActionSheet title="移除账户？" detail={model.name+"\n归档后不再用于新交易，历史流水保留。仅限余额为零且没有活跃订阅的账户。"}
+          close={()=>setRemove(false)} confirm="确认移除" apply={()=>{
+            setRemove(false);
+            const message=props.controller.archivePersonalAccount(model.accountId);
+            if(message)setNotice(message);
+            else {props.onChange();props.onClose();}
+          }}/>}
         {notice !== null ? <Text selectable style={styles.warn}>{notice}</Text> : null}
         <Text style={[styles.section, { color: theme.ink }]}>绑定在此卡的活跃订阅</Text>
         <GroupedCard>

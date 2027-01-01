@@ -1,3 +1,4 @@
+import { repaymentChanges } from "./repaymentChange";
 import { createAssistantToolExecution, type AssistantToolCall, type Workspace } from "@flowbook/core";
 import { readToolStream } from "../adapters/ai/assistantToolStream";
 import { executePersonalPosting, presentPersonalPosting } from "./assistantPostingTurn";
@@ -9,13 +10,12 @@ import { hasAssistantProposalEvidence } from "./assistantProposalEvidence";
 import type { AppControllerDeps } from "./appControllerTypes";
 import type { AssistantTurnDiagnostic, AssistantTurnReply, StoredCard } from "./chatThread";
 import type { bindReminders } from "./reminders";
-
 export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string, hidden: () => boolean) {
   const finance = bindAssistantFinance(deps);
   const cards = new Map<string, ScopedSimulation>();
+  const changes=repaymentChanges(deps,cards,finance.afterPosting);
   let recent: { readonly scope: string; readonly accountId: string } | undefined;
   let clarifyCopy: ((title: string) => StoredCard | null) | undefined;
-
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
     reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "makeFinancialDraft" | "freezeReference" | "targetMatches" | "prepareCreate" | "prepareReschedule" | "prepareCopy" | "prepareSnooze" | "cancellationTarget" | "cancelRecent" | "prepareUndo">,
     diagnostic?: AssistantTurnDiagnostic,
@@ -27,7 +27,6 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     const shortcut = /^查询账户\s+([^\r\n,，。;；！？!?]{1,80})$/.exec(text.trim())?.[1]?.trim();
     const gateway = deps.gateway;
     if (!simulation && !shortcut && !gateway?.proposeAssistantTool) return null;
-
     const requestId = diagnostic?.requestId ?? deps.requestId();
     const route = simulation || shortcut ? "local" : "semantic";
     const started = Date.now();
@@ -49,7 +48,6 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       done("reminder_proposal");
       return { text: "已核对原提醒。请确认复制。", card: clarified };
     }
-
     const list = () => {
       const result = deps.store.listAccounts(deps.actor, workspace.id);
       return result.ok ? result.value.filter(item => item.archivedAt === null && (item.includeInNetWorth || !isTransitionAccount(item.name))) : [];
@@ -81,6 +79,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       }
       references = request.references;
       semantic = true;
+      const frozen=changes.freeze();
       let decision;
       const frozenReminder = reminder.freezeReference(workspace, initialScope);
       try {
@@ -102,14 +101,18 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         done("scope");
         return { text: "当前状态已变化，请重新发起操作。" };
       }
+      if(decision?.kind==="repayment-change"){
+        done("repayment_preview");
+        return changes.preview(frozen,initialScope,workspace,decision.operation,decision.source,request.utterance,references,requestId,()=>active()&&!hidden()&&deps.gateway===gateway);
+      }
       if (decision?.kind === "personal-posting") {
         try {
-          return await presentPersonalPosting(
+          return changes.remember(initialScope,await presentPersonalPosting(
             executePersonalPosting(deps, workspace, decision, request.utterance, references, sentAt, requestId,
               () => active() && !hidden() && deps.gateway === gateway, 10_000 - (Date.now() - started)),
             cards, deps.entryId, initialScope, requestId, done,
             ids => finance.afterPosting(initialScope, ids),
-          );
+          ));
         } catch {
           done("posting_storage");
           return { text: "无法确认记账结果，请先查看本机流水。" };
@@ -363,7 +366,6 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       id, title: "模拟记账", amountMinor: receipt.amountMinor, currency: "CNY", workspaceType: "personal", simulation: state,
     } satisfies StoredCard };
   }
-
   async function resolveReminder(id: string, decision: "select" | "confirm" | "cancel"): Promise<ScopedSimulation["state"]["status"]> {
     const card = cards.get(id);
     if (!card?.applyReminder) return "expired";
@@ -392,7 +394,6 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     });
     return card.state.status;
   }
-
   return { handle, resolveReminder,
     resolve: (id: string, decision: "confirm" | "cancel") => resolveAssistantCard(cards, scope(), deps.logger, id, decision),
   };

@@ -25,7 +25,7 @@ const reminderTargetProperties = {
 const reminderTargetRequired = ["targetKind", "targetSource"];
 const financeInstruction = "finance.read(queryKind,source,accountRef?,secondAccountRef?,accountTitle?,scope?,period?,month?,periodSource?,startDate?,endDate?,categoryTitle?,categoryScope?,subscriptionTitle?,currency?,continuation?,page?)。本机只读：balances 是时点余额，不能带期间。bills 是期间消费、收入、退款或净支出。subscriptions 是订阅计划和估算。account_identity 核对币种。source=完整原话；A 引用指定账户，scope=all 表示全账户。类别与事项逐字；全部分类用 categoryScope=all。相对月份只给 period=current_month/previous_month/next_month；全年用 current_year。明确月份仅给 month=YYYY-MM 和逐字 periodSource；range 仅用于明确起止日期。追问 continuation=previous；pendingAccount 后有 A 引用则查余额；合计用近期两个引用。";
 
-const postingInstruction = "ledger.post 仅明确授权已发生单笔。source=完整utterance，direction=income/expense/repayment，逐字directionSource动作、amountSource含单位、description用途或动作，amountMinor整数分，currency=CNY，accountRef收付A。信用消费expense；仅还款另给creditRef信用A，两账户须本句明示。任一缺失或不唯一只返回clarify，reason=account，禁止猜测或补空字段。commitment=explicit，settlement=occurred，scope=single。明确日期才给date及dateSource。计划、多笔禁记。";
+const postingInstruction = "ledger.post 单笔已发生：source完整原话，direction=income/expense/repayment，directionSource动作、amountSource含单位、description用途逐字，amountMinor整数分，currency=CNY，accountRef收付A。信用消费expense；还款加creditRef信用A，双账户本句明示，缺则clarify account。commitment=explicit，settlement=occurred，scope=single。有日期含相对日期必给date=YYYY-MM-DD及逐字dateSource，否则省略。";
 
 const tools = [
   { type: "function", function: { name: "reminder_snooze", description: "用户要求已响事项稍后再响时，提议延后 5 分钟。用户要求其他间隔时澄清。",
@@ -60,6 +60,9 @@ const tools = [
         month: { type: "string" }, periodSource: { type: "string" }, startDate: { type: "string" }, endDate: { type: "string" },
         categoryTitle: { type: "string" }, categoryScope: { const: "all" }, subscriptionTitle: { type: "string" }, currency: { type: "string" },
         continuation: { const: "previous" }, page: { type: "integer", minimum: 1, maximum: 9999 } } } } },
+  { type: "function", function: { name: "ledger_change", description:"预览最近一笔还款的金额更正或撤销，须本人确认。",
+    parameters:{type:"object",additionalProperties:false,required:["operation","target","source"],properties:{
+      operation:{enum:["edit","void"]},target:{enum:["latest"]},source:{type:"string"}}} } },
   { type: "function", function: { name: "ledger_post", description: "单笔已发生且用户明确授权记录的人民币收支，软件有独立写入核验。",
     parameters: { type: "object", additionalProperties: false,
       required: ["source", "direction", "directionSource", "amountMinor", "amountSource", "currency", "accountRef", "description", "commitment", "settlement", "scope"],
@@ -87,7 +90,7 @@ const tools = [
     }, required: ["reference", "source"], oneOf: [{ required: ["targetTitle"] }, { required: ["targetSource"] }], additionalProperties: false } } },
 ];
 function toolScope(state: ToolRequest["recentReminderState"]) {
-  const enabled = new Set(["account_lookup", "ledger_simulate", "reminder_list", "reminder_create", "finance_read", "ledger_post"]);
+  const enabled = new Set(["account_lookup", "ledger_simulate", "reminder_list", "reminder_create", "finance_read", "ledger_post", "ledger_change"]);
   if (state === "active" || state === "fired") {
     enabled.add("reminder_copy").add("reminder_reschedule").add("reminder_cancel");
     if (state === "fired") enabled.add("reminder_snooze");
@@ -98,6 +101,7 @@ function toolScope(state: ToolRequest["recentReminderState"]) {
 
 function nativeInstruction(state: ToolRequest["recentReminderState"]) {
   const lines = [
+    "最近还款纠错 ledger_change(operation=edit改金额/void撤销,target=latest,source=完整原话)，勿新增或模拟。",
     "只判断修正后的最终意图。你提取证据，应用匹配并执行。否定、撤回、假设、引述无动作。只输出一个决策。",
     '无动作 {"kind":"none"}；通用问答 {"kind":"answer"}；不确定 {"kind":"clarify","reason":"intent"}（可选 reason: amount/account/intent）。',
     "引文须逐字来自 utterance。日期 YYYY-MM-DD 直接取 calendar，时间 HH:mm。只使用给出的临时引用。",
@@ -120,25 +124,25 @@ function nativeInstruction(state: ToolRequest["recentReminderState"]) {
 
 function jsonInstruction(state: ToolRequest["recentReminderState"]) {
   const lines = [
-    '只输出一层 JSON，用 action 标明用户最终意图。否定、撤回、假设、引述或要求保留不变，用 {"action":"none"}。问答用 answer，判断不清用 clarify。引文逐字取自 utterance，省略未给出的可选项（?）。应用核算日期和时刻。',
-    'account.lookup(reference,source) 使用已有账户引用；ledger.simulate(amountMinor,source,superseded?) 只演练，整数分，被更正金额取 superseded 引文。',
-    'reminder.list_day(source,offsetDays?) 查看整天；reminder.list_item(source,targetTitle,offsetDays?) 查看指定事项。source 引用日期，offsetDays 仅日期无法直接读取时给距今天的日数。',
-    'reminder.create(source,title,claim,commitment,independentSource?) 仅建独立提醒。title 和 source 必须连续逐字出现在原话，不改写事项；source 只引日期及已给钟点，只给日期也成立，默认时刻由本机处理。claim 是完整原话；明确为 explicit，否则 uncertain。已有事项时另引独立新增指令。提醒不用推断实扣或续费周期；转写不确定用 clarify。',
+    '最终意图扁平JSON。否定、假设、引述或保留不变用 {"action":"none"}。问答用 answer，不明clarify。逐字引文，?缺省略。',
+    'account.lookup(reference,source) 使用已有账户引用；ledger.simulate(amountMinor,source,superseded?) 仅演练，整数分，引旧金额。',
+    'reminder.list_day(source,offsetDays?)整天；reminder.list_item(source,targetTitle,offsetDays?)指定事项。source引日期，不明确补偏移天数。',
+    'reminder.create(source,title,claim,commitment,independentSource?)独立提醒。title事项和source日期含可选时刻均连续逐字，claim完整原话，明确explicit否则uncertain。已有事项另引新增指令。',
   ];
   if (state === undefined) {
     lines.push('新增示例 {"action":"reminder.create","source":"明晚七点","title":"浇水","claim":"明晚七点喊我浇水","commitment":"explicit"}。source 保留用户原本的日期缩写。');
   }
   if (state === "active" || state === "fired") {
     lines.push(
-      '复制在另一天增加同一事项，保留原项原时刻。事项不同不能当成复制。改期替换时刻，取消移除原项。保留事项全名的修饰语，日期和钟点单独引证。',
-      '复制 {"action":"reminder.copy","source":"后天","targetTitle":"交水费","targetDateSource":"明天"}。source 仅新日期。未命名时用 targetSource 引用指代；原目标完全没引文可省略两者，由用户选。仅原话明确给出原日或原钟点时填 targetDateSource 或 targetTimeSource。',
-      'reminder.reschedule(source,targetTitle 或 targetSource,targetDateSource?,targetTimeSource?) 中 source 是新钟点引文。reminder.cancel 使用同样字段，source 是取消要求。未给原对象引文时省略两种目标字段，由用户选择。无需抄近期引用。',
+      '复制沿用时刻保留原项。事项不同不能当成复制。改期替换时刻，取消移除原项。保留事项全名的修饰语，日期和钟点单独引证。',
+      '复制 {"action":"reminder.copy","source":"后天","targetTitle":"交水费","targetDateSource":"明天"}。source 仅新日期。未命名时用 targetSource 引用指代；无引文省略。明示原值才填 targetDateSource 或 targetTimeSource。',
+      'reminder.reschedule(source,targetTitle 或 targetSource,targetDateSource?,targetTimeSource?) 中 source 是新钟点引文。reminder.cancel 使用同样字段，source 是取消要求。无引文省略目标。',
     );
     if (state === "fired") lines.push("reminder.snooze 同取消字段，仅已响提醒延后五分钟。");
   }
   if (state === "cancelled") lines.push("reminder.undo(source) 恢复刚取消的事项，source 引用恢复要求。");
   const clarification = '{"action":"clarify","reason":"amount"}限amount/account/intent/posting_change，外币非整分用amount。';
-  return [...lines, financeInstruction, postingInstruction + clarification].join("\n");
+  return [...lines, financeInstruction, postingInstruction + clarification + ' 最近还款更正金额仅返回{"action":"repayment.edit"}，撤销还款仅{"action":"repayment.void"}，禁止其他字段、另记或演练。不明确用clarify。'].join("\n");
 }
 
 type RequestOutcome = "parsed" | "http_failed" | "invalid_json" | "timeout" | "transport";
@@ -151,7 +155,7 @@ export interface ProviderResponse {
     readonly message?: { readonly content?: unknown; readonly tool_calls?: readonly unknown[] };
   }[];
 }
-const providerNames = new Map([["ledger_post", "ledger.post"], ["finance_read", "finance.read"], ["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_snooze", "reminder.snooze"], ["reminder_create", "reminder.create"], ["reminder_list", "reminder.list"], ["reminder_reschedule", "reminder.reschedule"],
+const providerNames = new Map([["ledger_change","ledger.change"],["ledger_post", "ledger.post"], ["finance_read", "finance.read"], ["account_lookup", "account.lookup"], ["ledger_simulate", "ledger.simulate"], ["reminder_snooze", "reminder.snooze"], ["reminder_create", "reminder.create"], ["reminder_list", "reminder.list"], ["reminder_reschedule", "reminder.reschedule"],
   ["reminder_cancel", "reminder.cancel"], ["reminder_undo", "reminder.undo"], ["reminder_copy", "reminder.copy"]]);
 
 function nativeAction(value: unknown): { readonly name: string; readonly args: string } | null {

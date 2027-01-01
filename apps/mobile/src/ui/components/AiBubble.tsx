@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActionSheet } from "./ActionSheet";
+import { Clipboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Sparkles } from "lucide-react-native";
 import { parseReplyBlocks, type FormatBlock } from "@flowbook/core";
 import { FinanceReadPanel } from "./FinanceReadPanel";
@@ -41,7 +42,7 @@ function RichLine(props: { readonly text: string; readonly heading?: boolean; re
   const theme = useAppTheme();
   const parts = props.text.split("**");
   return (
-    <Text selectable style={[props.heading ? styles.heading : styles.body, { color: props.heading ? theme.primary : theme.ink }, props.inRow ? styles.flexFill : null, props.callout ? styles.calloutText : null]}>
+    <Text style={[props.heading ? styles.heading : styles.body, { color: props.heading ? theme.primary : theme.ink }, props.inRow ? styles.flexFill : null, props.callout ? styles.calloutText : null]}>
       {parts.map((part, index) =>
         index % 2 === 1 ? (
           <Text key={`${index}-${part}`} style={styles.bold}>{part}</Text>
@@ -140,8 +141,16 @@ export function AiBubble(props: AiBubbleProps) {
       props.onLayoutExpand?.();
     }
   };
+  const [copy,setCopy]=useState(false);
+  const receipt=props.financeRead;
+  const content=[props.text,props.alert,receipt?.title,receipt?.source,...(receipt?.facts??[]),
+    ...(receipt?.rows.map(row=>[row.label,...row.parts].join(" · "))??[]),
+    ...props.cards.flatMap(card=>[card.title,card.amountLabel,card.toolResult])].filter(Boolean).join("\n");
+  const openCopy=()=>{ if(content && !live)setCopy(true); };
+  const sheet=copy && content ? <ActionSheet title="复制消息" detail={content} confirm="复制" close={()=>setCopy(false)}
+    apply={()=>{Clipboard.setString(content);setCopy(false);}}/> : null;
   const body = user ? (
-    props.text.trim().length > 0 ? <Text selectable style={[styles.body, { color: chatSurface.white }]}>{props.text}</Text> : null
+    props.text.trim().length > 0 ? <Text style={[styles.body, { color: chatSurface.white }]}>{props.text}</Text> : null
   ) : blocks.length > 0 ? (
     <ReplyBlocks blocks={blocks} />
   ) : null;
@@ -149,7 +158,7 @@ export function AiBubble(props: AiBubbleProps) {
     <>
       {props.alert !== null ? (
         <View style={styles.alert}>
-          <Text selectable style={styles.alertText}>{props.alert}</Text>
+          <Text style={styles.alertText}>{props.alert}</Text>
         </View>
       ) : null}
       {props.financeRead ? <FinanceReadPanel receipt={props.financeRead} onDetail={props.onFinanceDetail} /> : null}
@@ -169,12 +178,12 @@ export function AiBubble(props: AiBubbleProps) {
             {card.simulation === "pending" ? (
               <View style={styles.simulationActions}>
                 <Pressable accessibilityRole="button" onPress={() => props.onSimulation?.(card.id, "cancel", card.toolKind)} style={styles.simulationButton}>
-                  <Text style={{ color: theme.ink }}>{card.toolKind === "posting" ? "保留原记录" : card.reminderCandidate ? "取消选择" : card.reminderAction === "cancel" ? "保留提醒" :
+                  <Text style={{ color: theme.ink }}>{card.toolKind === "posting" ? "取消" : card.reminderCandidate ? "取消选择" : card.reminderAction === "cancel" ? "保留提醒" :
                     card.reminderAction === "reschedule" ? "保留原时间" : card.reminderAction === "copy" ? "放弃" : "取消"}</Text>
                 </Pressable>
                 {card.reminderCandidate || card.toolKind !== "reminder" || card.toolResult ? (
                   <Pressable accessibilityRole="button" onPress={() => props.onSimulation?.(card.id, card.reminderCandidate ? "select" : "confirm", card.toolKind)} style={styles.simulationButton}>
-                    <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{card.toolKind === "posting" ? "仍记另一笔" : card.reminderCandidate ? `选择 ${card.reminderCandidate}` :
+                    <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{card.toolKind === "posting" ? (card.title==="核对重复交易"?"仍记另一笔":card.title) : card.reminderCandidate ? `选择 ${card.reminderCandidate}` :
                       card.reminderAction === "cancel" ? "确认取消" : card.reminderAction === "reschedule" ? "确认改期" :
                         card.reminderAction === "copy" ? "确认复制" : card.reminderAction === "create" ? "确认保存提醒" :
                           card.reminderAction === "snooze" ? "确认 5 分钟后再响" :
@@ -213,7 +222,7 @@ export function AiBubble(props: AiBubbleProps) {
     </>
   );
   if (user) {
-    return <View style={[styles.userBubble, { backgroundColor: theme.primary, borderColor: theme.border }]}>{body}</View>;
+    return <Pressable accessible={false} onLongPress={openCopy} style={[styles.userBubble, { backgroundColor: theme.primary, borderColor: theme.border }]}>{body}{sheet}</Pressable>;
   }
   const wide = blocks.some((block) => block.kind === "ul" || block.kind === "ol" || block.kind === "callout") || hasThinking || props.cards.length > 0 || !!props.financialReminder || !!props.financeRead;
   const collapsedGap = hasThinking && !openThinking && hasBody;
@@ -258,10 +267,10 @@ export function AiBubble(props: AiBubbleProps) {
           </View>
         ) : null}
         {hasThinking && openThinking && hasBody ? <View style={[styles.rule, { backgroundColor: theme.border }]} /> : null}
-        <View style={collapsedGap ? styles.afterThought : null}>
+        <Pressable accessible={false} onLongPress={openCopy} style={collapsedGap ? styles.afterThought : null}>
           {body}
-          {extras}
-        </View>
+          {extras}{sheet}
+        </Pressable>
       </View>
     </View>
   );

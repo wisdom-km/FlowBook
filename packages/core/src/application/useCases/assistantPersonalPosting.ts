@@ -184,3 +184,52 @@ export function correctAssistantPersonal(
     ctx.logger.info("entry_saved", ctx.requestId, LEDGER_MODULE, { entry_kind: "standard" });
   });
 }
+
+// The preview identifies a single immutable transfer. Never resolve "latest" again at confirmation.
+export function changeAssistantRepayment(store: LedgerStore, ctx: CommandContext, input: {
+  workspaceId:string; entryId:string; payer:string; target:string; date:string; old:number; amount:number|null;
+  voidId:string; replacementId:string; description:string;
+}) {
+  return runCommand(store, ctx, "transfer", tx => {
+    const reject = () => err(domainError(REASON.unbalancedEntry, "还款已变化、重复或金额超限。"));
+    const ws = tx.getWorkspace(ctx.actor,input.workspaceId);
+    if (!ws.ok || ws.value.type !== "personal" || ws.value.archivedAt || ws.value.baseCurrency !== "CNY") return reject();
+    const entries = tx.listEntries(ctx.actor,input.workspaceId);
+    const accounts = tx.listAccounts(ctx.actor,input.workspaceId);
+    if (!entries.ok || !accounts.ok) return reject();
+    const original = entries.value.find(e=>e.id===input.entryId);
+    const from = accounts.value.find(a=>a.id===input.payer);
+    const to = accounts.value.find(a=>a.id===input.target);
+    if (!original || original.entryKind!=="transfer" || original.source!==ASSISTANT_PERSONAL_SOURCE ||
+        original.approvalStatus!=="posted" || original.createdBy!==ctx.actor.userId || original.txDate!==input.date ||
+        original.description!==input.description || from?.groupKind!=="liquid" || to?.groupKind!=="liability" ||
+        from.archivedAt || to.archivedAt || from.currency!=="CNY" || to.currency!=="CNY") return reject();
+    const matches = (id:string, amount:number) => {
+      const l = tx.listEntryLines(ctx.actor,id);
+      return l.ok && l.value.length===2 && l.value.every(v=>v.currency==="CNY" && v.amountMinor===amount)
+        && l.value.some(v=>v.direction==="credit" && v.accountId===from.id)
+        && l.value.some(v=>v.direction==="debit" && v.accountId===to.id);
+    };
+    if (!matches(original.id,input.old)) return reject();
+    const amount = input.amount;
+    if (amount!==null) {
+      const lines=tx.listAccountLines(ctx.actor,to.id);
+      if (!lines.ok || !Number.isSafeInteger(amount) || amount<=0 || amount===input.old ||
+          amount-input.old>nativeBalance(to,lines.value)) return reject();
+      for (const e of entries.value) {
+        if (e.entryKind!=="transfer" || e.approvalStatus!=="posted" || e.txDate!==original.txDate) continue;
+        const check=tx.listEntryLines(ctx.actor,e.id);
+        if (!check.ok || matches(e.id,amount)) return reject();
+      }
+    }
+    const reversed=voidEntryInTransaction(tx,ctx,{workspaceId:input.workspaceId,entryId:original.id,voidEntryId:input.voidId});
+    if (!reversed.ok || amount===null) return reversed;
+    return transferInTransaction(tx,ctx,{workspaceId:input.workspaceId,entryId:input.replacementId,
+      fromAccountId:from.id,toAccountId:to.id,fromAmountMinor:amount,toAmountMinor:amount,
+      txDate:original.txDate,accrualPeriod:original.accrualPeriod,description:original.description},
+      {source:ASSISTANT_PERSONAL_SOURCE,importFingerprint:ASSISTANT_PERSONAL_SOURCE+":replace:"+original.id,parentEntryId:original.id});
+  }, () => {
+    ctx.logger.info("entry_voided",ctx.requestId,LEDGER_MODULE,{entry_kind:"void"});
+    if(input.amount!==null) ctx.logger.info("entry_saved",ctx.requestId,LEDGER_MODULE,{entry_kind:"transfer"});
+  });
+}

@@ -33,6 +33,40 @@ it("calls live Kimi only for isolated synthetic messages", async () => {
     if(!made.ok) throw Error("seed");
     ids.push(made.accountId);
   }
+  if(process.env.FLOWBOOK_CHANGE_TEST==="YES"){
+    const name=suite==="cards"?"信用卡":"花呗", index=suite==="cards"?1:2;
+    const pay="今天用测试卡还了"+name+"20元，记录一下";
+    const questions=[name+"买菜实际扣了六十块，帮忙记账",pay,
+      "把刚才那笔还款改成30元",suite==="cards"?"刚才还款金额记错了，改为三十元":"上一笔还花呗的金额应该是30元，帮我更正",
+      "还欠多少？","撤销刚才那笔还款",suite==="cards"?"把刚才那笔还款冲掉":"刚才还花呗那条帮我撤回",
+      "撤销刚才那笔还款",pay];
+    const balances=()=>[ids[0]!,ids[index]!].map(id=>{const d=c.accountDetail(id);return d.ok?d.balanceMinor:null;});
+    for(const [i,q] of questions.entries()){
+      const mark=lines.length;
+      const r=await c.sendMessage(q);
+      if(!("cards" in r))throw Error("reply");
+      const before=balances();
+      const card=r.cards.find(v=>v.toolKind==="posting");
+      const expected=i===2||i===3?"确认修改还款":i===5||i===6?"确认撤销还款":undefined;
+      let status,again;
+      if(card && expected && card.title===expected){
+        status=c.resolveAssistantSimulation(card.id,i===2||i===5?"cancel":"confirm");
+        again=c.resolveAssistantSimulation(card.id,"confirm");
+      }
+      const after=balances();
+      const reasons=lines.slice(mark).map(line=>JSON.parse(line).fields?.reason_code).filter(Boolean);
+      results.push({i,before,after,status,again,title:card?.title,reasons,facts:r.financeRead?.facts});
+      writeFileSync("../../apk/assistant-roadmap/change-"+suite+".json",JSON.stringify(results));
+      expect(prod.accountDetail(saved.accountId)).toMatchObject({balanceMinor:7500});
+      if(i>=2)expect.soft(before).toEqual(i<=3?[40198,4000]:i<=6?[39198,3000]:[42198,6000]);
+      expect.soft(after).toEqual(i===0||i>=6?[42198,6000]:i<3?[40198,4000]:[39198,3000]);
+      if(expected)expect.soft(status).toBe(i===2||i===5?"cancelled":"confirmed");
+      if(i===4)expect.soft(r.financeRead?.facts).toContain("欠款合计 30.00 CNY");
+      if(i===7)expect.soft(card).toBeUndefined();
+      if(i===8)expect.soft(r.postingReceipt?.replayed).toBe(true);
+    }
+    return;
+  }
   const coffee="今天用尾号1307花了20.99元买咖啡，记一笔";
   const cases: [string,string,number[]][] = suite==="cards" ? [
     [coffee,"expense",[40099,0,0,0,0]],

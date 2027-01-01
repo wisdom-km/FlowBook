@@ -14,7 +14,7 @@ export { REASON, domainError, err, ok } from "./domain/result";
 export type { DomainError, ReasonCode, Result } from "./domain/result";
 export { APP_VERSION, DB_SCHEMA_VERSION } from "./version";
 export { readPersonalPostingReview, type PersonalPostingProposal, type PersonalPostingReview } from "./application/assistant/personalPostingTool";
-export { ASSISTANT_PERSONAL_SOURCE, correctAssistantPersonal, postAssistantPersonal } from "./application/useCases/assistantPersonalPosting";
+export { changeAssistantRepayment, ASSISTANT_PERSONAL_SOURCE, correctAssistantPersonal, postAssistantPersonal } from "./application/useCases/assistantPersonalPosting";
 export { createAssistantToolExecution } from "./application/assistant/toolExecution";
 export { supportsArkKimiLowReasoning } from "./application/assistant/arkKimiReasoning";
 export { normalizeAssistantJson } from "./application/assistant/compactAssistantJson";

@@ -299,3 +299,6 @@ prepareAccountContext 根据当前账本档案映射账户名称、预设别名�
 真实回归使用已有 FLOWBOOK_LAB_TEST 安全注入方式，FLOWBOOK_CREDIT_SUITE 取 cards 或 wallets，分别运行 pnpm --dir apps/mobile exec vitest run --config vitest.credit-live.config.mts。仅使用合成数据和真实方舟 Kimi，另存每步余额及动作类型，限制每组最多 20 次 HTTP 调用，不自动重试。
 
 同一会话中，从单一账户余额追问账单时，只有模型延续该账户或明确引用已展示的同一账户才沿用。全部账户汇总清除单卡范围，不将查询上下文当作下一笔还款的账户授权。
+
+## 还款纠错
+JSON 预览只接收单字段 repayment.edit / repayment.void，原生 ledger_change 使用完整原话。两者交给 repaymentChange 用本地金额证据与本轮开始之前冻结的账本、对话及交易标识创建预览。changeAssistantRepayment 在事务中重新校验原分录、重复及余额，先冲销后按需重记。FLOWBOOK_CHANGE_TEST=YES 配合原 credit-live 的 cards 和 wallets 两组进行独立合成数据验证。

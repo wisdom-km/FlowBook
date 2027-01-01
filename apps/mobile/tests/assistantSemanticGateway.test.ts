@@ -118,7 +118,7 @@ it.each(["native", "json"] as const)("runs the semantic controller through the %
       expect(body.stream).toBe(false);
       expect(body.messages).toHaveLength(2);
       expect(body.tools?.map((tool: {function: {name: string}}) => tool.function.name)).toEqual(
-        mode === "native" ? ["reminder_create", "reminder_list", "account_lookup", "ledger_simulate", "finance_read", "ledger_post"] : undefined);
+        mode === "native" ? ["reminder_create", "reminder_list", "account_lookup", "ledger_simulate", "finance_read", "ledger_change", "ledger_post"] : undefined);
       expect(body.tool_choice).toBe(mode === "native" ? "auto" : undefined);
       const request = JSON.parse(body.messages[1].content);
       expect(body.messages[0].content).toContain("最终意图");

@@ -29,6 +29,7 @@ type SelectionEvidence = Pick<ReminderProposalTarget, "targetDateSource" | "targ
 
 export type AssistantDecision =
   | FinanceProposal
+  | { kind:"repayment-change"; operation:"edit"|"void"; source:string }
   | PersonalPostingProposal
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
   | { readonly kind: "reminder-list"; readonly date: string; readonly source: string; readonly querySource: string; readonly offsetDays?: number; readonly targetTitle?: string }
@@ -168,6 +169,11 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
   const source = stringToken(args?.get("source"));
   const superseded = stringToken(args?.get("superseded"));
   if (!args || typeof source !== "string" || !source.trim() || source.length > 2000) return null;
+  if (name === "ledger.change") {
+    const operation = stringToken(args.get("operation"));
+    return args.size === 3 && stringToken(args.get("target")) === "latest" && (operation === "edit" || operation === "void")
+      ? { kind:"repayment-change", operation, source } : null;
+  }
   if (name === "ledger.post") return readPersonalPostingProposal(args, source);
   if (name === "finance.read") return readFinanceProposal(args, source);
   if (name === "reminder.create") {

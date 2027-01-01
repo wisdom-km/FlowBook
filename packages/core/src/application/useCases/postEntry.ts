@@ -78,7 +78,7 @@ export function postTransfer(
 }
 
 export function transferInTransaction(tx: LedgerTx, ctx: CommandContext, input: PostTransferInput,
-  provenance?: {source: string; importFingerprint: string}): Result<JournalEntry, DomainError> {
+  provenance?: {source: string; importFingerprint: string; parentEntryId?: string}): Result<JournalEntry, DomainError> {
     const workspace = tx.getWorkspace(ctx.actor, input.workspaceId);
     const from = tx.getAccount(ctx.actor, input.fromAccountId);
     const to = tx.getAccount(ctx.actor, input.toAccountId);
@@ -112,8 +112,8 @@ export function transferInTransaction(tx: LedgerTx, ctx: CommandContext, input: 
       categoryKind: null,
       source: provenance?.source ?? null,
       importFingerprint: provenance?.importFingerprint,
+      parentEntryId: provenance?.parentEntryId ?? null,
       linkedEntryId: null,
-      parentEntryId: null,
       debit: { lineId: `${input.entryId}:to`, accountId: to.value.id, locked: locked.value.priced },
       credit: { lineId: `${input.entryId}:from`, accountId: from.value.id, locked: locked.value.settled },
     });

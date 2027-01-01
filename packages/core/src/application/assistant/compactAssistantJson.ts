@@ -14,6 +14,7 @@ const passive = new Set(["none", "answer", "clarify"]);
 const argumentsByAction = {
   "finance.read": financeWireKeys,
   "account.lookup": ["reference", "source"],
+  "ledger.change": ["operation","source","target"],
   "ledger.post": personalPostingWireKeys,
   "ledger.simulate": ["amountMinor", "source", "superseded"],
   "reminder.create": ["source", "title", "claim", "commitment", "independentSource"],
@@ -67,6 +68,11 @@ export function normalizeAssistantJson(text: string, context: JsonRequestContext
   if (!fields.has("action")) return text;
   const action = stringToken(fields.get("action"));
   if (typeof action !== "string") return null;
+  if (action === "repayment.edit" || action === "repayment.void") {
+    if (fields.size !== 1) return null;
+    return JSON.stringify({name:"ledger.change",arguments:{operation:action==="repayment.edit"?"edit":"void",
+      target:"latest",source:context.utterance}});
+  }
   if (passive.has(action)) {
     if (fields.size === 1) return JSON.stringify({ kind: action });
     const reason = stringToken(fields.get("reason"));

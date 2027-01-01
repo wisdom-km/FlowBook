@@ -133,8 +133,10 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
               <View style={styles.legend}>
                 {personal && Object.values(personalCalendarKinds).map(kind =>
                   <Text key={kind.label} style={{ color: kind.ink }}>● {kind.label}</Text>)}
-                <SemanticBadge tone="danger" label="逾期" dot />
-                <SemanticBadge tone="warning" label="临期" dot />
+                <View style={styles.statusPair}>
+                  <SemanticBadge tone="warning" label="临期" dot />
+                  <SemanticBadge tone="danger" label="逾期" dot />
+                </View>
                 {!personal && <SemanticBadge tone="info" label="计划" dot />}
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="导出日历" onPress={props.onOpenExport} style={styles.hit}>
@@ -199,6 +201,7 @@ const styles = StyleSheet.create({
   legendLine: { height: 1, marginVertical: 8 },
   hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
   legendRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
+  statusPair: { flexDirection: "row", gap: 6 },
   legend: { flexDirection: "row", flexWrap: "wrap", flexShrink: 1, gap: 6 },
   dayCard: { borderRadius: radius.card, borderWidth: 1, marginTop: 12, padding: 12 },
   dayTitle: { fontWeight: typeRole.emphasis },

@@ -1,3 +1,4 @@
+import { ok } from "@flowbook/core";
 import { correctAssistantPersonal, minorScale, type PersonalPeriodSelection, type Workspace } from "@flowbook/core";
 import type { ScreenFailure } from "../ui/model/core5Models";
 import type { EntryFormInput, RatePreviewInput, StreamFilter } from "../ui/model/dailyModels";
@@ -163,6 +164,20 @@ export function bindDaily(
           return missing();
         }
         return postForm(envFor(deps.requestId()), workspace, input);
+      },
+      archivePersonalAccount(accountId:string) {
+        const workspace=book();
+        if(!workspace || workspace.type!=="personal")return "请回到个人账本";
+        const result=deps.store.runInTransaction(tx=>{
+          const account=tx.getAccount(deps.actor,accountId);
+          if(!account.ok)return account;
+          const detail=readAccountDetail(envFor(deps.requestId()),workspace,accountId);
+          if(!detail.ok || detail.balanceMinor!==0 || detail.subscriptions.length)
+            return ok("请先核对并结清余额、解绑活跃订阅，再移除账户。");
+          tx.updateAccount({...account.value,archivedAt:deps.now()});
+          return ok("");
+        });
+        return result.ok ? result.value : "未移除，请重新检查账户。";
       },
       accountDetail(accountId: string) {
         const workspace = book();

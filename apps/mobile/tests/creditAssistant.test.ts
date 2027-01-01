@@ -71,3 +71,66 @@ it("separates the masked account and the next price and never exposes the card t
   expect(prepare("信用卡８８元")?.utterance).toBe("A1 ８８元");
   expect(prepare("尾号1307花了20.99元")?.utterance).toBe("A1花了20.99元");
 });
+
+for (const preset of CREDIT_PRESETS) it("changes a verified transfer once for "+preset.name, async () => {
+  let repay = false; let change="";
+  const gateway: AiGatewayPort = {
+    ...testGateway,
+    async *proposeAssistantTool({text}) {
+      if(change){
+        yield {type:"start",transport:"json"};
+        yield {type:"chunk",index:0,text:JSON.stringify({name:"ledger.change",arguments:{operation:change,target:"latest",source:text}})};
+        yield {type:"complete"};
+        return;
+      }
+      const args = { source:text, direction:repay?"repayment":"expense", accountRef: "A1",
+        ...(repay ? {creditRef:"A2"} : {}), amountMinor:8808, amountSource:"88.08元",currency:"CNY",
+        commitment:"explicit", settlement:"occurred",scope:"single", description:repay?"不可信的摘要":"超市",
+        directionSource:repay?"还款":"消费" };
+      yield {type:"start",transport:"json"};
+      yield {type:"chunk",index:0,text:JSON.stringify({name:"ledger.post",arguments:args})};
+      yield {type:"complete"};
+    },
+    async verifyPersonalPosting(){return {verdict:"allow",direction:repay?"repayment":"expense",
+      scope:"single",currency:"CNY",intent:"record",settlement:"occurred"};}
+  };
+  const c=openEnv(gateway).controller;
+  boot(c);
+  function make(name:string,last4:string,credit:boolean){
+    const result=c.createAccountFromPicker({name,last4,currency:"CNY",groupKind:credit?"liability":"liquid",
+      openingBalanceText:credit?"0":"200",includeInNetWorth:true,presetCode:credit?preset.code:null});
+    if(!result.ok)throw Error(result.message);
+    return result.accountId;
+  }
+  const cash=make("备用卡","1307",false), debt=make(preset.name,"8612",true);
+  const spend="记一下，尾号8612超市消费88.08元";
+  const pay="记账，从尾号一三零七给尾号8612实际还款88.08元";
+  expect(await c.sendMessage(spend)).toHaveProperty("postingReceipt");
+  expect(c.accountDetail(debt)).toMatchObject({balanceMinor:8808});
+  expect(c.accountDetail(cash)).toMatchObject({balanceMinor:20000});
+  repay=true;
+  expect(await c.sendMessage(pay)).toHaveProperty("postingReceipt");
+  change="edit";
+  async function card(text:string){
+    const r=await c.sendMessage(text);
+    if(!("cards" in r) || !r.cards[0])throw Error("no preview");
+    return r.cards[0].id;
+  }
+  const first=await card("更正为30元");
+  const other=await card("改为40元");
+  expect(c.resolveAssistantSimulation(first,"confirm")).toBe("confirmed");
+  expect(c.resolveAssistantSimulation(first,"confirm")).toBe("confirmed");
+  expect(c.resolveAssistantSimulation(other,"confirm")).toBe("expired");
+  expect(c.accountDetail(cash)).toMatchObject({balanceMinor:17000});
+  expect(c.accountDetail(debt)).toMatchObject({balanceMinor:5808});
+  change="void";
+  expect(c.resolveAssistantSimulation(await card("撤销上一笔"),"cancel")).toBe("cancelled");
+  expect(c.accountDetail(cash)).toMatchObject({balanceMinor:17000});
+  expect(c.resolveAssistantSimulation(await card("撤回还款"),"confirm")).toBe("confirmed");
+  expect(c.accountDetail(cash)).toMatchObject({balanceMinor:20000});
+  expect(c.accountDetail(debt)).toMatchObject({balanceMinor:8808});
+  expect(c.archivePersonalAccount(debt)).toBeTruthy();
+  const spare=make("备用信用","9911",true);
+  expect(c.archivePersonalAccount(spare)).toBe("");
+  expect(c.accountDetail(spare).ok).toBe(false);
+});
