@@ -57,7 +57,7 @@ export function recoverInterruptedRestore(target: RestoreTarget): boolean {
   const {fs}=target;
   const data=fs.readBytes(marker(target));
   if (data===null) return false;
-  const archive=unpackZip(data);
+  const archive=unpackZip(data, { verifyIntegrity: true });
   if (!archive.ok || !archive.value["prior/db"]?.length) throw Error("UnreadableRecoveryJournal");
   const files=new Map<string,Uint8Array|null>();
   for (const [key,bytes] of Object.entries(archive.value)) {

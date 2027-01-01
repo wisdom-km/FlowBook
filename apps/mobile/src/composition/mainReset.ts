@@ -88,7 +88,7 @@ export function bindMainReset(host: UtilityHost) {
         if(JSON.stringify(counts(db))!==preview.signature) return fail(id,"数据有变化，请重新预览。");
         const backup=exportBackup(host);
         if(!backup.ok) return backup;
-        const unpacked=unpackZip(backup.bytes);
+        const unpacked=unpackZip(backup.bytes, { verifyIntegrity: true });
         if(!unpacked.ok || !unpacked.value["ledger.db"] || !/^[a-zA-Z0-9_-]+$/.test(id)) throw Error("Invalid");
         const root=device.filesRoot, fs=device.fs;
         const dir=joinPath(root,"snapshots/reset-"+Date.now()+"-"+id);

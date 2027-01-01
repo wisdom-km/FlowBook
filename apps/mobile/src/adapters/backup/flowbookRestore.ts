@@ -80,7 +80,7 @@ function restoreBody(input: FlowbookRestoreInput): Result<number, DomainError> {
   if (!raw) {
     return fail(input, "not_zip", "找不到备份文件。");
   }
-  const unpacked = unpackZip(raw);
+  const unpacked = unpackZip(raw, { verifyIntegrity: true });
   if (!unpacked.ok) {
     const cause = unpacked.error.message.includes("魔数") ? "not_zip" : "corrupt_zip";
     backupFailed(input.logger, input.requestId, "flowbook", cause);

@@ -158,6 +158,7 @@ D:\FlowBook
 - **备份与报销包（`.flowbook` / `.flowclaim`）**：
   - 标准 ZIP 封装，识别只看前 4 字节魔数（`PK\x03\x04` / `PK\x05\x06`），不信任文件后缀。
   - 仅打包被引用的原票据文件。单张图片 > 512 KB 时，适配器**不解码图片**，只把压缩包内的副本交给注入的 `ImageCompressor`；本机原图字节不动。长边 1600px / JPEG 82 是压缩器约定，不是本适配器内置编码器。PDF 原件完整保留，字节一致。
+  - 对本应用生成的 ZIP32 账本备份和恢复日志，解包时检查目录、条目长度及逐文件 CRC32，校验失败按原有 `corrupt_zip` 拒绝恢复。此检查用于识别意外损坏，不验证文件来源。
   - 恢复前在互斥锁内自动生成 `before-restore-YYYYMMDD-HHmmss-SSS.db` 安全快照（留最近 5 份）。读取现有账本前可调用 `onBeforeSnapshot`。若旁边已有 `-wal` / `-shm`，先读入内存；替换失败时连同数据库一起回写。临时库的 `-wal` / `-shm` 不留在快照目录。包内引用的票据按相对路径写回目标 `files/`。
   - `.flowclaim` 导入前确认目标工作区是 `company`，且清单里的附件都在包内。个人账本记 `backup_failed`，`cause` 为 `workspace_not_company`，不写分录。通过后只进待审队列（`approval_status = pending`），不静默 `posted`。当前入账只接受已锁定汇率的 CNY。
 - **会计包（仅公司账本）**：文件名 `FlowBook-Accountant-<账本名>-<YYYY-MM>.zip`，前 4 字节仍是 ZIP 魔数。当前身份的 `authorizedWorkspaceIds` 不含该账本时直接拒绝。`workspace.type !== company` 时装配层与 `accountantPackager` 都拒绝，个人账本数据不进包。包内只有 `ledger-<period>.xlsx`（流水明细、应收应付、项目毛利、报销清单四张表，金额用 `formatMinor`）、`manifest.json`（`kind: accountant_pack`，含 `entriesCount` 与相对路径，不含金额）和该公司账本 `attachments` 引用的原文件。PDF 以存储方式放入（压缩级别 0）。路径必须是安全相对路径，且不得是 `sessions.json`、`chat-sessions-*.json`、`logs/`、`secrets.json` 或 `.env`。成功记 `backup_exported`，`kind` 为 `accountant_pack`，只带 `entries`。
