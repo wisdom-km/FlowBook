@@ -123,7 +123,7 @@ function nativeInstruction(state: ToolRequest["recentReminderState"]) {
     ...[...lines, financeInstruction, postingInstruction].map(line => line.replace(/\b(account|ledger|reminder|finance)\./g, "$1_"))].join("\n");
 }
 
-function jsonInstruction(state: ToolRequest["recentReminderState"]) {
+function jsonInstruction(state: ToolRequest["recentReminderState"], noRecentPosting = false) {
   const lines = [
     '最终意图扁平JSON。否定、假设、引述或保留不变用 {"action":"none"}。问答用 answer，不明clarify。逐字引文，?缺省略。',
     'account.lookup(reference,source) 已有引用；ledger.simulate(amountMinor,source,superseded?) 仅演练，整数分，引旧金额。',
@@ -144,10 +144,11 @@ function jsonInstruction(state: ToolRequest["recentReminderState"]) {
   if (state === "cancelled") lines.push("reminder.undo(source) 恢复刚取消的事项，source 引用恢复要求。");
   const clarification = '{"action":"clarify","reason":"amount"}限amount/account/intent/posting_change，外币非整分用amount。';
   lines.push(
+    noRecentPosting ? "无可纠错的近期流水，更正或撤销仅clarify，禁新增。收支无账户默认scope=all。" :
     '按recentPostingDirection更正最近流水，普通收支改金额仅{"action":"entry.edit"}，撤销仅{"action":"entry.void"}。点名收支加direction=income/expense。非最近clarify。收支无账户默认scope=all。',
     '本地订阅subscription.add(source完整原话,title名称,accountRef本句A,cycle月monthly/年yearly,dateSource首扣日期)需人民币金额。停用subscription.cancel(source完整原话,title全名)。仅提醒用reminder.create。',
   );
-  return [...lines, financeInstruction, postingInstruction + clarification + ' 最近还款改金额仅{"action":"repayment.edit"}，撤销仅{"action":"repayment.void"}，禁另记或演练。'].join("\n");
+  return [...lines, financeInstruction, postingInstruction + clarification + (noRecentPosting ? '' : ' 最近还款改金额仅{"action":"repayment.edit"}，撤销仅{"action":"repayment.void"}，禁另记或演练。')].join("\n");
 }
 
 type RequestOutcome = "parsed" | "http_failed" | "invalid_json" | "timeout" | "transport";
@@ -179,6 +180,8 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
   const streaming = endpoint.assistantToolMode === "json-stream";
   const reasoning = options?.reasoning ??
     (endpoint.assistantToolReasoning === "low" && supportsArkKimiLowReasoning(endpoint) ? "low" : undefined);
+  const kimiLow = reasoning === "low" && supportsArkKimiLowReasoning(endpoint);
+  const jsonObject = options?.jsonObject ?? kimiLow;
   async function* proposeAssistantTool(request: ToolRequest): AsyncGenerator<AssistantToolFrame> {
     const timing = options?.diagnostics && logger ? createAssistantTiming() : undefined;
     if (!allowed(request.requestId)) { yield {type:"failure", reason:"rate_limit"}; return; }
@@ -194,7 +197,7 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
       model: endpoint.model, stream: streaming, max_tokens: 2048,
       ...(reasoning === "low" ? { reasoning_effort: "low" } :
         reasoning === "off" ? { thinking: { type: "disabled" } } : {}),
-      messages: [{ role: "system", content: mode === "native" ? nativeInstruction(request.recentReminderState) : jsonInstruction(request.recentReminderState) }, { role: "user", content: JSON.stringify({
+      messages: [{ role: "system", content: mode === "native" ? nativeInstruction(request.recentReminderState) : jsonInstruction(request.recentReminderState, kimiLow && !request.recentPostingDirection) }, { role: "user", content: JSON.stringify({
         utterance: request.text, accountReferences: request.accountReferences, creditReferences: request.creditReferences,
         recentPostingDirection: request.recentPostingDirection, recentAccountReference: request.recentAccountReference, recentReminderReference: request.recentReminderReference,
         previousReminderList: request.previousReminderList, recentReminderState: request.recentReminderState, recentFinanceQuery: request.recentFinanceQuery,
@@ -202,8 +205,9 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
         sentAt: request.sentAt, timeZone: request.timeZone, calendar,
       }) }],
       ...(mode === "native" ? { tools: availableTools, tool_choice: "auto" } :
-        options?.jsonObject ? { response_format: { type: "json_object" } } : {}),
+        jsonObject ? { response_format: { type: "json_object" } } : {}),
     };
+    const started = performance.now();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let parsed: ProviderResponse | null = null;
@@ -234,6 +238,7 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
           : await withinAssistantDeadline(controller.signal, response.json()) as ProviderResponse | null;
         mark("parsed");
       }
+      if (performance.now() - started >= timeoutMs) controller.abort();
       if (!failure) outcome = controller.signal.aborted ? "timeout" : "parsed";
       if (controller.signal.aborted) failure = "timeout";
     } catch (error) {
@@ -276,7 +281,7 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
     }
     yield { type: "complete" };
   };
-  return { proposeAssistantTool, verifyPersonalPosting: bindPersonalPostingReview(endpoint, post, allowed, reasoning === "low", logger) };
+  return { proposeAssistantTool, verifyPersonalPosting: bindPersonalPostingReview(endpoint, post, allowed, reasoning === "low", logger, kimiLow && jsonObject) };
 }
 
 function reminderCalendar(sentAt?: string) {

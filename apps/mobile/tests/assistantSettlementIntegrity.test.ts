@@ -231,3 +231,38 @@ it("reconciles equivalent calendar days only with a fully verifiable original cl
   await c.sendMessage(claim);
   expect(c.localReminders("2026-12")).toMatchObject([{date:"2026-12-27",time:"09:00"}]);
 });
+
+it("uses constrained JSON only for the tested Ark low-thinking stream and independent review",async()=>{
+  for (const official of [true,false]) {
+    const sent: {response_format?: unknown; reasoning_effort?: string; messages:{content:string}[]}[]=[];
+    const api=createOpenAiGateway({logger,vision:endpoint,chat:{...endpoint,model:"kimi-k3.2-flash",
+      baseUrl:official?"https://ark.cn-beijing.volces.com/api/plan/v3":endpoint.baseUrl,
+      assistantToolReasoning:"low",assistantToolMode:"json-stream"},fetchFn:async (_url,init)=>{
+        sent.push(JSON.parse(init.body));
+        return sent.length===1?new Response(null,{status:503}):wire({verdict:"allow"});
+      }});
+    await readToolStream(api.proposeAssistantTool!(context));
+    expect(await api.verifyPersonalPosting!({text:context.text,requestId:"review",remainingMs:1000})).toBeNull();
+    expect(sent).toHaveLength(2);
+    for(const body of sent) {
+      expect(body.response_format).toEqual(official?{type:"json_object"}:undefined);
+      expect(body.reasoning_effort).toEqual(official?"low":undefined);
+    }
+    if(official) {
+      expect(sent[0]?.messages[0]?.content).not.toContain("repayment.edit");
+      expect(sent[0]?.messages[0]?.content).toContain("ledger.post");
+    }
+  }
+});
+
+it("refuses a late success even if a suspended event loop has not run its abort timer",async()=>{
+  let elapsed=1;
+  const clock=vi.spyOn(performance,"now").mockImplementation(()=>elapsed);
+  try {
+    const api=provider(async()=>{
+      elapsed+=11000;
+      return wire({verdict:"allow",direction:"expense",scope:"single",settlement:"occurred",intent:"record",currency:"CNY"});
+    });
+    expect(await api.verifyPersonalPosting!({text:context.text,requestId:"paused",remainingMs:2000})).toBeNull();
+  } finally { clock.mockRestore(); }
+});

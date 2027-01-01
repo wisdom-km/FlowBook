@@ -1,5 +1,6 @@
 package io.github.wisdomkm.flowbook
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -30,6 +31,13 @@ class MainActivity : ReactActivity() {
       }
     }
     return super.dispatchTouchEvent(event)
+  }
+
+  // A retained task can receive the notification before React subscribes to URLs.
+  // Keep the latest intent available to Linking.getInitialURL during cold start.
+  override fun onNewIntent(intent: Intent) {
+    setIntent(intent)
+    super.onNewIntent(intent)
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {

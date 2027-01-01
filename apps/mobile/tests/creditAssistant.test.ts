@@ -6,6 +6,7 @@ import { openEnv, boot } from "./phase14ScanFixture";
 
 for (const preset of CREDIT_PRESETS) it("posts and repays once for "+preset.name, async () => {
   let repay = false;
+  let review: "allow" | "deny" | "missing" = "allow";
   const gateway: AiGatewayPort = {
     ...testGateway,
     async *proposeAssistantTool({text}) {
@@ -17,7 +18,10 @@ for (const preset of CREDIT_PRESETS) it("posts and repays once for "+preset.name
       yield {type:"chunk",index:0,text:JSON.stringify({name:"ledger.post",arguments:args})};
       yield {type:"complete"};
     },
-    async verifyPersonalPosting(){return {verdict:"allow",direction:repay?"repayment":"expense",
+    async verifyPersonalPosting(){
+      if (review === "missing") return null;
+      if (review === "deny") return {verdict:"deny"};
+      return {verdict:"allow",direction:repay?"repayment":"expense",
       scope:"single",currency:"CNY",intent:"record",settlement:"occurred"};}
   };
   const c=openEnv(gateway).controller;
@@ -47,6 +51,17 @@ for (const preset of CREDIT_PRESETS) it("posts and repays once for "+preset.name
   ])});
   expect(c.accountDetail(debt)).toMatchObject({balanceMinor:0});
   expect(c.accountDetail(cash)).toMatchObject({balanceMinor:11192});
+  review = "missing";
+  const warned = await c.sendMessage("记账，备用卡已经还款88.08元到"+preset.name);
+  expect(warned).toMatchObject({text: expect.stringContaining("可能重复"), cards: []});
+  expect(warned).not.toHaveProperty("postingReceipt");
+  expect(c.accountDetail(cash)).toMatchObject({balanceMinor:11192});
+  expect(c.accountDetail(debt)).toMatchObject({balanceMinor:0});
+  make("另一张卡","9922",false);
+  expect(await c.sendMessage("另一张卡给尾号8612还款88.08元，记账")).toMatchObject({text:expect.not.stringContaining("可能重复")});
+  review = "deny";
+  expect(await c.sendMessage(pay+"。")).toMatchObject({text:expect.not.stringContaining("可能重复")});
+  review = "allow";
   const changed=await c.sendMessage(pay+"。");
   expect(changed).toMatchObject({cards:[{toolKind:"posting"}]});
   if(!("cards" in changed)) throw Error("missing duplicate check");
@@ -54,6 +69,9 @@ for (const preset of CREDIT_PRESETS) it("posts and repays once for "+preset.name
   expect(c.accountDetail(debt)).toMatchObject({balanceMinor:0});
   expect(c.voidEntry(id).posted).toBe(true);
   expect(c.voidEntry(id).posted).toBe(false);
+  review = "missing";
+  expect(await c.sendMessage(pay+"。")).toMatchObject({text:expect.not.stringContaining("可能重复")});
+  review = "allow";
   expect(await c.sendMessage(pay)).toMatchObject({postingReceipt:{entryId:id,status:"voided"}});
   expect(c.accountDetail(debt)).toMatchObject({balanceMinor:8808});
   expect(c.accountDetail(cash)).toMatchObject({balanceMinor:20000});

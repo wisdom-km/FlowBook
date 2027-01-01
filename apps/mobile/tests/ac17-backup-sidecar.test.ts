@@ -347,6 +347,23 @@ describe("AC-17 backup and sidecar", () => {
     expect(companyRows.ok && companyRows.value).toHaveLength(0);
   });
 
+  it("preserves device lock preferences after exit between atomic renames", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "flowbook-rename-"));
+    dirs.push(dir);
+    const fs = nodeFileSystem();
+    const file = path.join(dir, "preferences.json");
+    const log = {logger:logger().app,requestId:"rename"};
+    const original={biometricLock:true, privacyHidden:true};
+    await writePreferences(fs,file,original);
+    fs.rename(file,file+".replacing");
+    fs.writeBytes(file+".tmp", encodeText("{"));
+    expect(await readPreferences(fs,file,log)).toEqual(original);
+    expect(fs.exists(file)).toBe(true);
+    fs.writeBytes(file+".replacing",encodeText("{}"));
+    expect(await readPreferences(fs,file,log)).toEqual(original);
+    expect(fs.exists(file+".replacing")).toBe(false);
+  });
+
   it("writes sidecar json atomically, quarantines corrupt files, and trims sessions", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "flowbook-sidecar-"));
     dirs.push(dir);

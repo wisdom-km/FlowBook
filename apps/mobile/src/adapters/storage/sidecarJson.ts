@@ -173,7 +173,21 @@ function readParsed<T>(fs: FileSystemPort, file: string, parse: (json: string) =
 }
 
 export function readPreferences(fs: FileSystemPort, file: string, log: SidecarLog): Promise<Record<string, unknown>> {
-  return enqueue(file, () => readParsed(fs, file, parsePreferences, {}, log));
+  return enqueue(file, () => {
+    // Atomic replacement may have stopped after moving the previous preferences aside.
+    const previous = file + ".replacing";
+    if (fs.exists(previous)) {
+      if (fs.exists(file)) {
+        const bytes = fs.readBytes(file);
+        let complete = false;
+        try { complete = !!bytes && parsePreferences(decodeText(bytes)) !== null; } catch { /* torn JSON */ }
+        if (complete) fs.remove(previous);
+        else quarantine(fs, file);
+      }
+      if (!fs.exists(file)) fs.rename(previous, file);
+    }
+    return readParsed(fs, file, parsePreferences, {}, log);
+  });
 }
 
 export function writePreferences(fs: FileSystemPort, file: string, value: Record<string, unknown>): Promise<void> {

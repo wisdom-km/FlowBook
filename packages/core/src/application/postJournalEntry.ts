@@ -86,7 +86,7 @@ export function postJournalEntry(
     return locked;
   }
   if (locked.value) {
-    return err(domainError(REASON.periodLocked, "已封账月份禁止写入。见 PRD.md 第 7 节。"));
+    return err(domainError(REASON.periodLocked, "这个月已封账，不能再记入流水。请核对交易日期。"));
   }
   const balanced = assertBalanced(draft.lines);
   if (!balanced.ok) {

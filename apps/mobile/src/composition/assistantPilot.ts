@@ -34,10 +34,10 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
     if (!simulation && !shortcut && !gateway?.proposeAssistantTool) return null;
     const requestId = diagnostic?.requestId ?? deps.requestId();
     const route = simulation || shortcut ? "local" : "semantic";
-    const started = Date.now();
+    const started = performance.now();
     function done(reason: string) {
       deps.logger.info("assistant_tool_pilot", requestId, "mobile.assistant", {
-        route, reason_code: reason, duration_ms: Date.now() - started,
+        route, reason_code: reason, duration_ms: Math.round(performance.now() - started),
       });
     }
     const active = () => scope() === initialScope && deps.actor.authorizedWorkspaceIds.includes(workspace.id);
@@ -122,7 +122,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         try {
           return changes.remember(initialScope,await presentPersonalPosting(
             executePersonalPosting(deps, workspace, decision, request.utterance, references, sentAt, requestId,
-              () => active() && !hidden() && deps.gateway === gateway, 10_000 - (Date.now() - started)),
+              () => active() && !hidden() && deps.gateway === gateway, Math.floor(10_000 - (performance.now() - started))),
             cards, deps.entryId, initialScope, requestId, done,
             ids => finance.afterPosting(initialScope, ids),
           ));

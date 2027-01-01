@@ -21,14 +21,17 @@ export function BiometricGate(props: BiometricGateProps) {
   const [requestId, setRequestId] = useState<string | undefined>(undefined);
   const previous = useRef(AppState.currentState);
   useEffect(() => {
+    let latest = 0;
     let live = true;
     const refresh = () => {
+      const check = ++latest;
       void props.controller.readBiometricStatus().then((status) => {
-        if (!live) {
+        if (!live || check !== latest) {
           return;
         }
         if (!status.ok) {
-          setPhase("open");
+          setPhase("locked");
+          setDetail(status.message);
           return;
         }
         if (status.locked) {
@@ -42,12 +45,17 @@ export function BiometricGate(props: BiometricGateProps) {
           return;
         }
         setPhase("open");
+      }).catch(() => {
+        if (!live || check !== latest) return;
+        setPhase("locked");
+        setDetail("暂时无法读取解锁状态，请重试。");
       });
     };
     refresh();
     const sub = AppState.addEventListener("change", (next) => {
       const prior = previous.current;
       previous.current = next;
+      if (next === "background") latest++;
       if (shouldRelockOnForeground(prior, next)) {
         props.controller.relockBiometric();
       }
@@ -80,7 +88,7 @@ export function BiometricGate(props: BiometricGateProps) {
               }
               setRequestId(undefined);
               setPhase("open");
-            });
+            }).catch(() => setDetail("验证未完成，请重试。"));
           }}
         />
         {requestId !== undefined ? <ScreenNotice title="还没有解锁" detail={detail} requestId={requestId} /> : null}

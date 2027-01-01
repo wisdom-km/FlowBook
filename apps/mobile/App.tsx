@@ -24,8 +24,11 @@ export default function App() {
       setSpace(next);
     };
     let live = true;
+    const listener = Linking.addEventListener("url", event => {
+      live = false;
+      accept(event.url);
+    });
     void Linking.getInitialURL().then(url => { if (live) accept(url); }, () => undefined);
-    const listener = Linking.addEventListener("url", event => accept(event.url));
     return () => { live = false; listener.remove(); };
   }, []);
   return (

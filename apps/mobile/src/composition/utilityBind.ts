@@ -46,6 +46,7 @@ export function bindUtility(host: UtilityHost, chats: ChatSelection) {
   let backupBytes: Uint8Array | null = null;
   let claimBytes: Uint8Array | null = null;
   let biometricUnlocked = false;
+  let lockRevision = 0;
   return {
     ...bindMainReset(host),
     workspaceCount(): number {
@@ -155,17 +156,22 @@ export function bindUtility(host: UtilityHost, chats: ChatSelection) {
       return readBiometricStatus(host, biometricUnlocked);
     },
     setBiometricEnabled(enabled: boolean) {
+      const revision = ++lockRevision;
       return setBiometricEnabled(host, enabled, (value) => {
-        biometricUnlocked = value;
+        if (revision === lockRevision) biometricUnlocked = value;
       });
     },
     relockBiometric(): void {
+      lockRevision++;
       biometricUnlocked = false;
     },
-    unlockBiometric() {
-      return unlockBiometric(host, (value) => {
-        biometricUnlocked = value;
+    async unlockBiometric() {
+      const revision = ++lockRevision;
+      const result = await unlockBiometric(host, (value) => {
+        if (revision === lockRevision) biometricUnlocked = value;
       });
+      if (revision !== lockRevision) return { ok:false as const, requestId:host.deps.requestId(), message:"账本已重新锁定，请重新验证。" };
+      return result;
     },
     shareBackupFile() {
       return shareBackupFile(host);

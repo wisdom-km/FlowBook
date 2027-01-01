@@ -40,7 +40,7 @@ interface Env {
   readonly live: Live;
   readonly shared: SharedFile[];
   readonly queue: Uint8Array[];
-  readonly bio: { available: boolean; pass: boolean };
+  readonly bio: { available: boolean; pass: boolean; wait?: () => Promise<boolean> };
 }
 const opened: Env[] = [];
 
@@ -70,7 +70,7 @@ function openEnv(): Env {
   const events: Env["events"] = [];
   const shared: SharedFile[] = [];
   const queue: Uint8Array[] = [];
-  const bio = { available: true, pass: true };
+  const bio: Env["bio"] = { available: true, pass: true };
   const secrets: SecretStorePort = { async getSecret() { return null; }, async setSecret() { return undefined; }, async deleteSecret() { return undefined; } };
   let seq = 0;
   const logger: AppLogger & { exportMergedLogs(id: string): Promise<string> } = {
@@ -81,7 +81,7 @@ function openEnv(): Env {
   };
   const biometric: BiometricPort = {
     async isAvailable() { return bio.available; },
-    async authenticate() { return bio.pass; },
+    async authenticate() { return bio.wait ? bio.wait() : bio.pass; },
   };
   const share: ShareAndPickPort = {
     async shareBytes(filename, mimeType, bytes) { shared.push({ filename, mimeType, bytes }); },
@@ -216,6 +216,33 @@ describe("phase 4c native export", () => {
     expect(logged?.fields?.entries).toBe(3);
     expect(JSON.stringify(logged)).not.toContain("12.34");
     expect(JSON.stringify(logged)).not.toContain(COMPANY);
+  });
+
+  it("keeps the existing lock when a biometric check temporarily fails",async()=>{
+    const env = openEnv();
+    mustOk(await env.controller.setBiometricEnabled(true));
+    env.controller.relockBiometric();
+    Object.defineProperty(env.bio, "available", { get(){ throw new Error("temporary"); }, configurable:true });
+    const status = await env.controller.readBiometricStatus();
+    expect(status.ok && !status.locked).toBe(false);
+    expect((await env.controller.unlockBiometric()).ok).toBe(false);
+    Object.defineProperty(env.bio,"available",{value:true});
+    expect(await env.controller.readBiometricStatus()).toMatchObject({locked:true});
+    mustOk(await env.controller.unlockBiometric());
+  });
+
+  it("discards a successful authentication delivered after re-lock",async()=>{
+    const env = openEnv();
+    mustOk(await env.controller.setBiometricEnabled(true));
+    env.controller.relockBiometric();
+    let complete!: (result:boolean)=>void;
+    const pending = new Promise<boolean>(resolve => { complete=resolve; });
+    env.bio.wait = () => pending;
+    const request = env.controller.unlockBiometric();
+    env.controller.relockBiometric();
+    complete(true);
+    expect((await request).ok).toBe(false);
+    expect(await env.controller.readBiometricStatus()).toMatchObject({locked:true});
   });
 
   it("persists the biometric switch and refuses to lock a device without hardware", async () => {

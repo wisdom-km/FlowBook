@@ -328,6 +328,14 @@ describe("phase 8 release readiness", () => {
     expect(joined).not.toContain("zz-apikey");
   });
 
+  it("keeps the latest notification URL through Android task recreation", () => {
+    const activity = source("android/app/src/main/java/io/github/wisdomkm/flowbook/MainActivity.kt");
+    expect(activity).toContain("override fun onNewIntent(intent: Intent)");
+    expect(activity).toContain("setIntent(intent)\n    super.onNewIntent(intent)");
+    const app = source("App.tsx");
+    expect(app.indexOf('Linking.addEventListener("url"')).toBeLessThan(app.indexOf("Linking.getInitialURL()"));
+  });
+
   it("keeps Android IME padding in the activity and out of the JS keyboard pad", () => {
     const activity = source("android/app/src/main/java/io/github/wisdomkm/flowbook/MainActivity.kt");
     expect(activity).toContain("WindowInsetsCompat.Type.ime()");

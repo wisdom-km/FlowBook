@@ -1,6 +1,6 @@
 import { LEDGER_MODULE, type CommandContext } from "../commandContext";
 import { loadEntry, postJournalEntry } from "../postJournalEntry";
-import type { LedgerStore } from "../ports/ledgerStore";
+import type { LedgerReader, LedgerStore } from "../ports/ledgerStore";
 import { runCommand } from "../runCommand";
 import { buildStandardDraft } from "../standardDraft";
 import type { Account, JournalEntry, JournalLine } from "../../domain/ledgerTypes";
@@ -37,12 +37,33 @@ function internalAccount(account: Account, direction: PostStandardInput["categor
     account.openingBalanceMinor === 0;
 }
 
-function paymentLine(lines: readonly JournalLine[], input: AssistantPersonalStandardInput): JournalLine | undefined {
+type PaymentIdentity = Pick<AssistantPersonalStandardInput, "categoryKind" | "paymentAccountId" | "amountMinor">
+  & { readonly repaymentAccountId?: string };
+
+function paymentLine(lines: readonly JournalLine[], input: PaymentIdentity): JournalLine | undefined {
   if (input.categoryKind === null && (lines.length !== 2 || !lines.some(line =>
     line.accountId === input.repaymentAccountId && line.direction === "debit" &&
     line.amountMinor === input.amountMinor && line.currency === "CNY"))) return undefined;
   const direction = input.categoryKind === "income" ? "debit" : "credit";
   return lines.find(line => line.accountId === input.paymentAccountId && line.direction === direction && line.currency === "CNY");
+}
+
+// A failed review can only produce a read-only warning, never an approval snapshot.
+export function hasPostedRepayment(
+  store: LedgerReader, actor: CommandContext["actor"],
+  input: { workspaceId: string; txDate: string; paymentAccountId: string; repaymentAccountId: string; amountMinor: number },
+): boolean {
+  const workspace = store.getWorkspace(actor, input.workspaceId);
+  if (!workspace.ok || workspace.value.type !== "personal" || workspace.value.archivedAt !== null ||
+      workspace.value.baseCurrency !== "CNY") return false;
+  const entries = store.listEntries(actor, input.workspaceId);
+  if (!entries.ok) return false;
+  return entries.value.some(entry => {
+    if (entry.entryKind !== "transfer" || entry.categoryKind !== null ||
+        entry.approvalStatus !== "posted" || entry.txDate !== input.txDate) return false;
+    const lines = store.listEntryLines(actor, entry.id);
+    return lines.ok && paymentLine(lines.value, { ...input, categoryKind: null })?.amountMinor === input.amountMinor;
+  });
 }
 
 export function postAssistantPersonal(

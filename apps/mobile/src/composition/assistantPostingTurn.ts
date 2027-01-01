@@ -1,5 +1,5 @@
 import type { ScopedSimulation } from "./assistantPilotCards";
-import { CREDIT_PRESETS, postAssistantPersonal, type PersonalPostingProposal, type Workspace } from "@flowbook/core";
+import { CREDIT_PRESETS, hasPostedRepayment, postAssistantPersonal, type PersonalPostingProposal, type Workspace } from "@flowbook/core";
 import type { PostingReceipt } from "../ui/model/financeReadView";
 import { formatDisplayMoney } from "../ui/tokens/moneyFormat";
 import type { AppControllerDeps } from "./appControllerTypes";
@@ -48,9 +48,20 @@ export async function executePersonalPosting(deps: AppControllerDeps, workspace:
   }
   const categoryAccountId = decision.direction === "repayment" ? target?.id : transitionAccountId(usable, decision.direction);
   if (!payment || !categoryAccountId) return { text: "当前个人账本缺少对应人民币账户。请核对账户后重试。" };
-  const review = await deps.gateway?.verifyPersonalPosting?.({ requestId, text: utterance, remainingMs });
+  const reviewStarted = performance.now();
+  const reply = remainingMs > 0 ? await deps.gateway?.verifyPersonalPosting?.({ requestId, text: utterance, remainingMs }) : null;
+  const review = performance.now() - reviewStarted < remainingMs ? reply : null;
   if (!active()) return { text: "当前状态已变化，请重新发起操作。" };
-  if (!confirmedPostingReview(review ?? null, decision)) return { failureCode: review ? "posting_review_denied" : "posting_review_incomplete", text: "这笔交易尚未核实，本次没有记账。" };
+  if (!confirmedPostingReview(review ?? null, decision)) {
+    if (!review && repayment && hasPostedRepayment(deps.store, deps.actor, {
+      workspaceId: workspace.id, txDate: date, paymentAccountId, repaymentAccountId: categoryAccountId,
+      amountMinor: decision.amountMinor,
+    })) {
+      return { failureCode: "posting_unverified_duplicate",
+        text: "这笔还款可能重复。同一天这两个账户间已有同方向、同金额的还款。本次核验未完成，没有新增记录，请先查看流水。" };
+    }
+    return { failureCode: review ? "posting_review_denied" : "posting_review_incomplete", text: "这笔交易尚未核实，本次没有记账。" };
+  }
   const route = repayment ? [categoryAccountId] : [];
   const label = repayment && target ? payment.name + " → " + target.name : payment.name;
   const description = repayment ? label + " 还款" : decision.description;

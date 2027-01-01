@@ -182,7 +182,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
   const logger = { info() {}, warn() {}, error() {} };
   const config = { baseUrl: base.href, model, apiKey: key };
   const gateway = createOpenAiGateway({ logger, chat: { ...config, assistantToolMode, ...(configuredKimiLow ? { assistantToolReasoning: "low" } : {}) }, vision: config, fetchFn,
-    timeoutMs: 10_000, assistantProvider: { reasoning: configuredKimiLow ? undefined : reasoning, jsonObject: jsonObject === "YES",
+    timeoutMs: 10_000, assistantProvider: { reasoning: configuredKimiLow ? undefined : reasoning, jsonObject: jsonObject === "YES" || configuredKimiLow,
       onStreamPhase: stage => observePhase?.(stage), onStreamResult: (data, outcome) => observeStream?.(data, outcome) } });
   try {
     for (const row of cases) {
@@ -298,7 +298,7 @@ it("runs only an explicitly authorized synthetic provider evaluation", async () 
     }
     expect(outcomes.every(outcome => !!(outcome as { matched?: boolean }).matched), "synthetic case expectations did not match").toBe(true);
   } finally {
-    writeFileSync(reportPath, JSON.stringify({ mode, streaming, model, reasoning: reasoning ?? "default", jsonObject: jsonObject === "YES",
+    writeFileSync(reportPath, JSON.stringify({ mode, streaming, model, reasoning: reasoning ?? "default", jsonObject: jsonObject === "YES" || configuredKimiLow,
       limit, actualRequests: requests.length, requests, outcomes }, null, 2), { flag: "wx" });
   }
 });
