@@ -52,3 +52,9 @@ export function formatDisplayMoney(
   const prefix = sign === "expense" || (sign !== "income" && amountMinor < 0) ? "-" : sign === "income" ? "+" : "";
   return `${prefix}${formatAbsMinor(amountMinor, currency)} ${currency}`;
 }
+
+// Keep all columns in a group at the same width. Preserve the full amount, including cents.
+export function stackAmounts(width: number, scale: number, currency: CurrencyCode, amounts: number[]): boolean {
+  const longest = Math.max(...amounts.map(value => formatNumberOnly(value, currency, false).length));
+  return (Math.max(longest * 12, 64) * scale + 16) * amounts.length > width - 32;
+}

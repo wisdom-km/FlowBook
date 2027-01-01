@@ -2,7 +2,7 @@ import { localDay, parseIsoDate, type PersonalPostingProposal, type PersonalPost
 import { readMoneyMentions } from "./assistantMoneyEvidence";
 import { reminderDateMentions, reminderDatesIn } from "./reminderTimeEvidence";
 
-function dateOf(source: string, sentAt: string): string | undefined {
+export function dateOf(source: string, sentAt: string): string | undefined {
   const quote = source.trim().normalize("NFKC");
   if (parseIsoDate(quote).ok) return quote;
   if (quote === "昨天") {

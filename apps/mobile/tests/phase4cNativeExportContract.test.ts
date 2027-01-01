@@ -261,7 +261,14 @@ describe("phase 4c native export", () => {
     if (started.companyId === null) {
       throw new Error("公司账本没有创建");
     }
+    expect((await env.controller.shareCalendarFile(1)).ok).toBe(false);
+    expect(env.shared).toHaveLength(0);
+    expect(env.controller.exportCalendarRange(1, "gemini_prompt")).toMatchObject({ text: "", itemCount: 0 });
+    const ws = env.controller.currentWorkspace()!;
+    await env.controller.saveReminder({workspaceId:ws.id, title:"会员续费", date:"2026-12-28", time:"09:35"});
+    expect(env.controller.exportCalendarRange(1,"gemini_prompt")).toMatchObject({text:expect.stringContaining("09:35")});
     mustOk(await env.controller.shareCalendarFile(1));
+    expect(new TextDecoder().decode(env.shared[0]?.bytes ?? new Uint8Array())).toContain("DTSTART:20261228T093500");
     expect(env.shared[0]?.filename).toBe("flowbook-1m.ics");
     expect(new TextDecoder().decode(env.shared[0]?.bytes ?? new Uint8Array())).toContain("BEGIN:VCALENDAR");
     const funding = env.controller.accountChoices().find((item) => item.name === "微信零钱")?.id ?? "";

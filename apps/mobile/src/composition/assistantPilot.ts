@@ -3,7 +3,8 @@ import { createAssistantToolExecution, type AssistantToolCall, type Workspace } 
 import { readToolStream } from "../adapters/ai/assistantToolStream";
 import { executePersonalPosting, presentPersonalPosting } from "./assistantPostingTurn";
 import { bindAssistantFinance } from "./assistantFinanceTurn";
-import { resolveAssistantCard, type ScopedSimulation } from "./assistantPilotCards";
+import { subscriptionPreview } from "./subscriptionPreview";
+import { bindReminderResolution, resolveAssistantCard, type ScopedSimulation } from "./assistantPilotCards";
 import { isTransitionAccount } from "./manualEntryChoices";
 import { prepareAccountContext } from "./assistantUtterance";
 import { hasAssistantProposalEvidence } from "./assistantProposalEvidence";
@@ -86,8 +87,9 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         decision = await readToolStream(gateway.proposeAssistantTool({
           requestId, text: request.utterance, accountReferences: [...references.keys()],
           creditReferences: [...references].filter(([,id]) => creditIds.has(id)).map(([ref]) => ref),
-          recentAccountReference: request.recentAccountReference, sentAt, timeZone: context.timeZone,
-          recentFinanceQuery: previous || awaitingAccount ? {
+          recentAccountReference: request.recentAccountReference ?? (previous?.posted ? request.priorReferences[0] : undefined), sentAt, timeZone: context.timeZone,
+          recentPostingDirection: frozen?.scope === initialScope ? frozen.direction : undefined,
+          recentFinanceQuery: (previous && !previous.posted) || awaitingAccount ? {
             queryKind: previous?.query.kind ?? "balances", period: previous?.period, pendingAccount: awaitingAccount ? true : undefined,
             accountReferences: request.priorReferences,
           } : undefined,
@@ -101,11 +103,17 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         done("scope");
         return { text: "当前状态已变化，请重新发起操作。" };
       }
-      if(decision?.kind==="repayment-change"){
-        done("repayment_preview");
-        return changes.preview(frozen,initialScope,workspace,decision.operation,decision.source,request.utterance,references,requestId,()=>active()&&!hidden()&&deps.gateway===gateway);
+      if(decision?.kind==="repayment-change" || decision?.kind==="entry-change"){
+        done(decision.kind === "entry-change" ? "entry_preview" : "repayment_preview");
+        return changes.preview(frozen,initialScope,workspace,decision.operation,decision.source,request.utterance,references,requestId,()=>active()&&!hidden()&&deps.gateway===gateway,
+          decision.kind==="entry-change" ? decision.direction : "repayment");
       }
       if (decision?.kind !== "finance-read") changes.clear();
+      if (decision?.kind === "subscription-change") {
+        done("subscription_preview");
+        return subscriptionPreview(deps,cards,workspace,initialScope,requestId,request.utterance,decision,references,sentAt,
+          () => active() && !hidden() && deps.gateway === gateway);
+      }
       if (decision?.kind === "personal-posting") {
         try {
           return changes.remember(initialScope,await presentPersonalPosting(
@@ -366,34 +374,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       id, title: "模拟记账", amountMinor: receipt.amountMinor, currency: "CNY", workspaceType: "personal", simulation: state,
     } satisfies StoredCard };
   }
-  async function resolveReminder(id: string, decision: "select" | "confirm" | "cancel"): Promise<ScopedSimulation["state"]["status"]> {
-    const card = cards.get(id);
-    if (!card?.applyReminder) return "expired";
-    if (card.busy || card.state.status !== "pending") return card.state.status;
-    if (card.scope !== scope()) card.state.status = "expired";
-    else if (decision === "cancel") card.state.status = "cancelled";
-    else if (decision === "select") {
-      if (!card.reminderSelectionValid?.()) card.state.status = "expired";
-      else delete card.state.reminderCandidate;
-    }
-    else if (card.state.reminderCandidate) return "pending";
-    else {
-      card.busy = true;
-      try {
-        const result = await card.applyReminder();
-        card.state.result = result.text;
-        card.state.status = result.ok ? "confirmed" : "expired";
-      } catch {
-        card.state.status = "expired";
-      } finally {
-        card.busy = false;
-      }
-    }
-    deps.logger.info("assistant_tool_pilot", card.requestId, "mobile.assistant", {
-      route: "reminder", reason_code: card.state.status,
-    });
-    return card.state.status;
-  }
+  const resolveReminder = bindReminderResolution(cards, scope, deps.logger);
   return { handle, resolveReminder,
     resolve: (id: string, decision: "confirm" | "cancel") => resolveAssistantCard(cards, scope(), deps.logger, id, decision),
   };

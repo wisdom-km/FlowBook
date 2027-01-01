@@ -1,3 +1,5 @@
+import { useWindowDimensions } from "react-native";
+import { stackAmounts } from "../tokens/moneyFormat";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react-native";
@@ -33,6 +35,7 @@ const MODES = [
 type HubMode = (typeof MODES)[number]["id"];
 
 export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
+  const {width, fontScale} = useWindowDimensions();
   const theme = useAppTheme();
   const [model, setModel] = useState<PersonalHubModel | ScreenFailure | null>(null);
   const [selection, setSelection] = useState<PersonalPeriodSelection | null>(null);
@@ -95,7 +98,7 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
             <Text style={[styles.name, { color: theme.ink }]}>{`${model.periodShortTitle}收支概览`}</Text>
             <Text style={{ color: theme.inkMuted }}>{`单位 ${model.currency}`}</Text>
           </View>
-          <View style={styles.columns}>
+          <View style={stackAmounts(width, fontScale, model.currency, [model.expenseMinor, model.netExpenseMinor, model.incomeMinor]) ? styles.stack : styles.columns}>
             <Metric label="支出" amountMinor={model.expenseMinor} currency={model.currency} hidden={hidden} />
             <Metric label="净支出" amountMinor={model.netExpenseMinor} currency={model.currency} hidden={hidden} />
             <Metric label="收入" amountMinor={model.incomeMinor} currency={model.currency} hidden={hidden} tone={theme.primary} />
@@ -121,7 +124,7 @@ export function FinanceHubPersonalScreen(props: FinanceHubPersonalScreenProps) {
             <Text style={[styles.name, { color: theme.ink }]}>订阅雷达</Text>
             <Text style={{ color: theme.inkMuted }}>{`单位 ${model.currency}`}</Text>
           </View>
-          <View style={styles.columns}>
+          <View style={stackAmounts(width, fontScale, model.currency, [model.monthlyMinor, model.annualMinor]) ? styles.stack : styles.columns}>
             <Metric label={model.subscriptionEstimate ? "月均折算（估算）" : "月均折算"} amountMinor={model.monthlyMinor} currency={model.currency} hidden={hidden} />
             <Metric label={model.subscriptionEstimate ? "全年折算（估算）" : "全年预计"} amountMinor={model.annualMinor} currency={model.currency} hidden={hidden} />
           </View>
@@ -214,16 +217,17 @@ const styles = StyleSheet.create({
   content: { padding: 12, gap: 12 },
   head: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingTop: 12 },
   columns: { flexDirection: "row" },
-  metric: { alignItems: "center", flex: 1, gap: 4, paddingHorizontal: 6, paddingVertical: 12 },
+  stack: { flexDirection: "column" },
+  metric: { alignItems: "center", flexGrow: 1, flexBasis: "auto", gap: 4, paddingHorizontal: 6, paddingVertical: 12 },
   rule: { height: 1, marginHorizontal: 14 },
   section: { fontWeight: typeRole.emphasis, paddingHorizontal: 14, paddingTop: 10 },
   share: { gap: 4, paddingHorizontal: 14, paddingVertical: 6 },
-  shareHead: { alignItems: "center", flexDirection: "row", gap: 8 },
+  shareHead: { flexWrap: "wrap", alignItems: "center", flexDirection: "row", gap: 8 },
   track: { borderRadius: 3, height: 6, overflow: "hidden" },
   fill: { height: 6 },
-  row: { alignItems: "center", flexDirection: "row", gap: 8 },
+  row: { flexWrap: "wrap", alignItems: "center", flexDirection: "row", gap: 8 },
   name: { fontWeight: typeRole.emphasis },
-  grow: { flex: 1 },
+  grow: { flexGrow: 1, flexBasis: 92 },
   muted: { paddingBottom: 8, paddingHorizontal: 14 },
   shortcut: { alignItems: "center", flexDirection: "row", gap: 8 },
   shortcutCopy: { flex: 1 },

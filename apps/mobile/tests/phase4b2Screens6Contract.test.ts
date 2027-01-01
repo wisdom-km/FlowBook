@@ -279,6 +279,8 @@ describe("phase 4b2 six screens", () => {
     mustOk(quarterPrompt);
     expect(month.itemCount).toBe(1);
     expect(quarter.itemCount).toBe(3);
+    expect(quarter.text).not.toContain("RRULE:");
+    expect(quarter.text.split("BEGIN:VEVENT")).toHaveLength(4);
     for (const text of [month.text, quarter.text, monthIcs.text, quarterPrompt.text]) {
       expect(text).toContain("CNY 10.00");
       expect(text.includes("1000")).toBe(false);

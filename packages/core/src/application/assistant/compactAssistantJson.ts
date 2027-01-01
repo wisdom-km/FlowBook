@@ -14,10 +14,13 @@ const passive = new Set(["none", "answer", "clarify"]);
 const argumentsByAction = {
   "finance.read": financeWireKeys,
   "account.lookup": ["reference", "source"],
+  "subscription.add": ["source","title","cycle","dateSource","accountRef"],
+  "subscription.cancel": ["source","title"],
+  "entry.change": ["source","operation","direction"],
   "ledger.change": ["operation","source","target"],
   "ledger.post": personalPostingWireKeys,
   "ledger.simulate": ["amountMinor", "source", "superseded"],
-  "reminder.create": ["source", "title", "claim", "commitment", "independentSource"],
+  "reminder.create": ["source", "timeSource", "title", "claim", "commitment", "independentSource"],
   "reminder.list_day": ["source", "offsetDays"],
   "reminder.list_item": ["source", "offsetDays", "targetTitle"],
   "reminder.undo": ["source"],
@@ -68,6 +71,11 @@ export function normalizeAssistantJson(text: string, context: JsonRequestContext
   if (!fields.has("action")) return text;
   const action = stringToken(fields.get("action"));
   if (typeof action !== "string") return null;
+  if (action === "entry.edit" || action === "entry.void") {
+    const direction = fields.size === 1 ? "latest" : stringToken(fields.get("direction"));
+    if (fields.size > 2 || (direction !== "income" && direction !== "expense" && direction !== "latest")) return null;
+    return JSON.stringify({name:"entry.change",arguments:{operation:action==="entry.edit"?"edit":"void",direction,source:context.utterance}});
+  }
   if (action === "repayment.edit" || action === "repayment.void") {
     if (fields.size !== 1) return null;
     return JSON.stringify({name:"ledger.change",arguments:{operation:action==="repayment.edit"?"edit":"void",
@@ -104,8 +112,10 @@ export function normalizeAssistantJson(text: string, context: JsonRequestContext
     args.set("scope", JSON.stringify(action === "reminder.list_item" ? "item" : "day"));
     name = "reminder.list";
   } else if (action === "reminder.create") {
-    const evidence = scheduleEvidence(source, now);
-    if (!evidence) return null;
+    const clock = stringToken(args.get("timeSource"));
+    if (args.has("timeSource") && (typeof clock !== "string" || !clock.trim() || !context.utterance.includes(clock))) return null;
+    const evidence = scheduleEvidence(clock ? source + clock : source, now);
+    if (!evidence || (clock && evidence.suggestedTime)) return null;
     args.set("date", JSON.stringify(evidence.date));
     if (!evidence.suggestedTime && evidence.time) args.set("time", JSON.stringify(evidence.time));
   } else if (action.startsWith("reminder.")) {

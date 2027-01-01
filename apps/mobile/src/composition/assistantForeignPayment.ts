@@ -12,6 +12,10 @@ const decimal = "\\d+(?:\\.\\d{1,2})?";
 function code(name: string | undefined) { return name ? currencyNames[name.toUpperCase()] : undefined; }
 
 const currencyNotation = new RegExp(`(?:${currencyWords}|\\p{Sc})`, "iu");
+export function hasForeignUnit(text: string): boolean {
+  return [...text.normalize("NFKC").matchAll(new RegExp(currencyWords + "|\\p{Sc}", "giu"))]
+    .some(match => code(match[0]) !== "CNY" && match[0] !== "¥");
+}
 export function hasCurrencyNotation(text: string): boolean {
   return currencyNotation.test(text.normalize("NFKC"));
 }

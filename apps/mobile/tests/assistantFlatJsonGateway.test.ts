@@ -155,3 +155,18 @@ it("uses the flat JSON contract across the reminder journey and preserves local 
   expect(controller.searchLedger("", "all")).toEqual({ ok: true, days: [] });
   expect(replies).toHaveLength(0);
 });
+
+it("verifies separate verbatim date and time evidence without defaulting a conflicting clock",async()=>{
+  const claim = "后天帮我盯一下云盘续费，上午十一点叫我";
+  const replies = ["下午两点","上午十一点"];
+  const gateway = createOpenAiGateway({ logger, chat: { ...endpoint, assistantToolMode:"json" }, vision:endpoint,
+    fetchFn: async()=>Response.json({choices:[{finish_reason:"stop",message:{content:JSON.stringify({
+      action:"reminder.create",source:"后天",timeSource:replies.shift(),title:"云盘续费",claim,commitment:"explicit",
+    })}}]}) });
+  const {controller}=openEnv(gateway);
+  boot(controller);
+  await controller.sendMessage(claim);
+  expect(controller.localReminders("2026-12")).toHaveLength(0);
+  await controller.sendMessage(claim);
+  expect(controller.localReminders("2026-12")).toMatchObject([{date:"2026-12-28",time:"11:00",title:"云盘续费"}]);
+});

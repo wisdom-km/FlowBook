@@ -84,18 +84,19 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
   }
 
   function prepareCreate(workspace: Workspace, scope: string, text: string, input: {
-    date: string; time?: string; source: string; title: string;
+    date: string; time?: string; source: string; title: string; timeSource?: string;
   }, sentAt: string) {
-    const { date, time, source, title } = input;
+    const { date, time, source, title, timeSource } = input;
+    if (timeSource && (!text.includes(timeSource) || title.includes(timeSource) || source.includes(timeSource))) return null;
     if (!text.includes(source) || !text.includes(title) || source.includes(title)) return null;
     const datePattern = /今天|明天|后天|\d{4}-\d{2}-\d{2}|(?:\d{4}\s*年\s*)?(?:\d{1,2}\s*月\s*)?\d{1,2}\s*[日号]/g;
     const temporalText = expandCompactDayPart(text.replace(title, ""));
     if (temporalText.match(datePattern)?.length !== 1) return null;
-    const dateTime = parseReminderRequest(`提醒我${expandCompactDayPart(source)} 核对时间`, new Date(sentAt), true);
+    const dateTime = parseReminderRequest(`提醒我${expandCompactDayPart(source + (timeSource ?? ""))} 核对时间`, new Date(sentAt), true);
     if (!dateTime?.time || dateTime.title !== "核对时间" || dateTime.date !== date ||
         (time === undefined ? !dateTime.suggestedTime : dateTime.suggestedTime || dateTime.time !== time) ||
         !matchesClaimedReminderTime(temporalText, date, dateTime.time, new Date(sentAt), !!time)) return null;
-    const originalBody = text.replace(source, "").trim();
+    const originalBody = text.replace(source, "").replace(timeSource ?? "", "").trim();
     const keepOriginal = /[\p{Nd}]/u.test(originalBody.normalize("NFKC")) || hasCurrencyNotation(originalBody);
     const fields = { date, time: dateTime.time, title: keepOriginal ? originalBody : title };
     if ((reminderTime(fields) ?? 0) <= new Date(deps.now()).valueOf()) return null;

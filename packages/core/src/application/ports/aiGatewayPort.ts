@@ -78,6 +78,7 @@ export interface AiGatewayPort {
     readonly accountReferences?: readonly string[];
     readonly creditReferences?: readonly string[];
     readonly recentAccountReference?: string;
+    readonly recentPostingDirection?: "income" | "expense" | "repayment";
     readonly recentFinanceQuery?: {
       readonly queryKind: FinanceQueryKind;
       readonly period?: FinancePeriod;

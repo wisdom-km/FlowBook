@@ -23,7 +23,7 @@ const reminderTargetProperties = {
   targetTimeSource: { type: "string", description: "与 targetTime 配对的原时刻逐字片段，不能包含目的时刻。" },
 };
 const reminderTargetRequired = ["targetKind", "targetSource"];
-const financeInstruction = "finance.read(queryKind,source,accountRef?,secondAccountRef?,accountTitle?,scope?,period?,month?,periodSource?,startDate?,endDate?,categoryTitle?,categoryScope?,subscriptionTitle?,currency?,continuation?,page?)。本机只读：balances 是时点余额，不能带期间。bills 是期间消费、收入、退款或净支出。subscriptions 是订阅计划和估算。account_identity 核对币种。source=完整原话；A 引用指定账户，scope=all 表示全账户。类别与事项逐字；全部分类用 categoryScope=all。相对月份只给 period=current_month/previous_month/next_month；全年用 current_year。明确月份仅给 month=YYYY-MM 和逐字 periodSource；range 仅用于明确起止日期。追问 continuation=previous；pendingAccount 后有 A 引用则查余额；合计用近期两个引用。";
+const financeInstruction = "finance.read(queryKind,source,accountRef?,secondAccountRef?,accountTitle?,scope?,period?,month?,periodSource?,startDate?,endDate?,categoryTitle?,categoryScope?,subscriptionTitle?,currency?,continuation?,page?)。balances余额禁期间，bills收支退款，subscriptions订阅估算，account_identity币种。source完整原话，账户用A，全部scope=all，全部分类categoryScope=all。period=current_month/previous_month/next_month/current_year，range需起止日期。明确月份仅month=YYYY-MM及逐字periodSource。追问沿用recentFinanceQuery.queryKind并给continuation=previous，未变字段省略。pendingAccount补A查余额，合计用近期两个引用。";
 
 const postingInstruction = "ledger.post 单笔已发生：source完整原话，direction=income/expense/repayment，directionSource动作、amountSource含单位、description用途逐字，amountMinor整数分，currency=CNY，accountRef收付A。信用消费expense；还款加creditRef信用A，双账户本句明示，缺则clarify account。commitment=explicit，settlement=occurred，scope=single。有日期含相对日期必给date=YYYY-MM-DD及逐字dateSource，否则省略。";
 
@@ -125,12 +125,12 @@ function nativeInstruction(state: ToolRequest["recentReminderState"]) {
 function jsonInstruction(state: ToolRequest["recentReminderState"]) {
   const lines = [
     '最终意图扁平JSON。否定、假设、引述或保留不变用 {"action":"none"}。问答用 answer，不明clarify。逐字引文，?缺省略。',
-    'account.lookup(reference,source) 使用已有账户引用；ledger.simulate(amountMinor,source,superseded?) 仅演练，整数分，引旧金额。',
+    'account.lookup(reference,source) 已有引用；ledger.simulate(amountMinor,source,superseded?) 仅演练，整数分，引旧金额。',
     'reminder.list_day(source,offsetDays?)整天；reminder.list_item(source,targetTitle,offsetDays?)指定事项。source引日期，不明确补偏移天数。',
-    'reminder.create(source,title,claim,commitment,independentSource?)独立提醒。title事项和source日期含可选时刻均连续逐字，claim完整原话，明确explicit否则uncertain。已有事项另引新增指令。',
+    'reminder.create(source,title,claim,commitment,timeSource?,independentSource?)独立提醒。title事项和source日期含相邻时刻均连续逐字，分离时刻填timeSource，claim完整原话，明确explicit否则uncertain。已有事项另引新增指令。',
   ];
   if (state === undefined) {
-    lines.push('新增示例 {"action":"reminder.create","source":"明晚七点","title":"浇水","claim":"明晚七点喊我浇水","commitment":"explicit"}。source 保留用户原本的日期缩写。');
+    lines.push('新增示例 {"action":"reminder.create","source":"明晚七点","title":"浇水","claim":"明晚七点喊我浇水","commitment":"explicit"}。日期保留缩写。');
   }
   if (state === "active" || state === "fired") {
     lines.push(
@@ -142,7 +142,11 @@ function jsonInstruction(state: ToolRequest["recentReminderState"]) {
   }
   if (state === "cancelled") lines.push("reminder.undo(source) 恢复刚取消的事项，source 引用恢复要求。");
   const clarification = '{"action":"clarify","reason":"amount"}限amount/account/intent/posting_change，外币非整分用amount。';
-  return [...lines, financeInstruction, postingInstruction + clarification + ' 最近还款更正金额仅返回{"action":"repayment.edit"}，撤销还款仅{"action":"repayment.void"}，禁止其他字段、另记或演练。不明确用clarify。'].join("\n");
+  lines.push(
+    '最近普通流水改金额仅{"action":"entry.edit"}，撤销仅{"action":"entry.void"}。点名收支加direction=income/expense。非最近clarify。收支无账户默认scope=all。',
+    '本地订阅subscription.add(source完整原话,title名称,accountRef本句A,cycle月monthly/年yearly,dateSource首扣日期)需人民币金额。停用subscription.cancel(source完整原话,title全名)。仅提醒用reminder.create。',
+  );
+  return [...lines, financeInstruction, postingInstruction + clarification + ' 最近还款更正金额仅返回{"action":"repayment.edit"}，撤销还款仅{"action":"repayment.void"}，禁另记或演练。'].join("\n");
 }
 
 type RequestOutcome = "parsed" | "http_failed" | "invalid_json" | "timeout" | "transport";
@@ -191,7 +195,7 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
         reasoning === "off" ? { thinking: { type: "disabled" } } : {}),
       messages: [{ role: "system", content: mode === "native" ? nativeInstruction(request.recentReminderState) : jsonInstruction(request.recentReminderState) }, { role: "user", content: JSON.stringify({
         utterance: request.text, accountReferences: request.accountReferences, creditReferences: request.creditReferences,
-        recentAccountReference: request.recentAccountReference, recentReminderReference: request.recentReminderReference,
+        recentPostingDirection: request.recentPostingDirection, recentAccountReference: request.recentAccountReference, recentReminderReference: request.recentReminderReference,
         recentReminderState: request.recentReminderState, recentFinanceQuery: request.recentFinanceQuery,
         financeMonth: calendar?.today.slice(0, 7), previousFinanceMonth: month && localDay(month).slice(0, 7),
         sentAt: request.sentAt, timeZone: request.timeZone, calendar,

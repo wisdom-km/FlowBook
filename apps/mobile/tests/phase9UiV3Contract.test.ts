@@ -132,8 +132,8 @@ describe("phase 9 ui v3 contract", () => {
     expect(assets).toContain("split={split}");
     expect(assets).not.toContain("fxCard");
     expect(assets).not.toContain("splitRow");
-    expect(assets).toContain("原币");
-    expect(assets).toContain("占比");
+    expect(assets).toContain("props.split ? native");
+    expect(assets).not.toContain("占比");
   });
 
   it("keeps the launcher mark inside the 56 percent safe circle on a full-bleed background", () => {
@@ -186,8 +186,8 @@ describe("phase 9 ui v3 contract", () => {
     expect(icon).toContain("<gradient");
     const assets = source("src/ui/screens/AssetsOverviewScreen.tsx");
     expect(assets).not.toContain("Math.round");
-    expect(assets).toContain("row.percent");
-    expect(assets).toContain('"**%"');
+    expect(assets).not.toContain("row.percent");
+    expect(assets).toContain("formatNumberOnly(props.nativeMinor, props.currency, props.hidden)");
     const bubble = source("src/ui/components/AiBubble.tsx");
     const rich = bubble.slice(bubble.indexOf("function RichLine"), bubble.indexOf("function ListBlock"));
     expect(rich).not.toContain("flex: 1");

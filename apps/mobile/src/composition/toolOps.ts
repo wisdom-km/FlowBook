@@ -23,7 +23,8 @@ import type {
   PdfPlanView,
   PendingDraftView,
 } from "../ui/model/utilityModels";
-import { calendarQuery, commandOf, financeDay, shiftMonth, todayOf } from "./controllerSupport";
+import { queryReminders } from "../adapters/sqlite/localReminders";
+import { calendarQuery, commandOf, financeDay, shiftMonth } from "./controllerSupport";
 import { notPosted, type PostOutcome } from "./invoicePost";
 import { accountNamed } from "./onboardingOps";
 import type { UtilityHost } from "./utilityHost";
@@ -196,9 +197,9 @@ export function exportCalendarRange(host: UtilityHost, months: 1 | 3, channel: "
   if (months !== 1 && months !== 3) {
     return fail(requestId, "只能导出本月或未来 3 个月。");
   }
-  const today = todayOf(host.deps.now());
+  const today = financeDay(host.deps.now(), workspace.type);
   const start = { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
-  const filter = host.deps.chat.getState().book(workspace.id).calendar.filter;
+  const filter = "all";
   const items: CalendarItem[] = [];
   for (let index = 0; index < months; index += 1) {
     const month = shiftMonth(start.year, start.month, index);
@@ -211,7 +212,21 @@ export function exportCalendarRange(host: UtilityHost, months: 1 | 3, channel: "
       return fail(requestId, board.error.message);
     }
     for (const cell of Object.values(board.value.cells)) {
-      items.push(...cell.items);
+      for (const item of cell.items) {
+        items.push({ ...item, singleOccurrence: true, id: item.kind === "card_due" ? item.id + ":" + item.date : item.id });
+      }
+    }
+    const db = host.database();
+    if (db && workspace.type === "personal") {
+      try {
+        const key = month.year + "-" + String(month.month).padStart(2, "0");
+        for (const row of queryReminders(db, workspace.id, key)) {
+          if (row.state === "dismissed") continue;
+          items.push({ id: "reminder:" + row.id, date: row.date, localTime: row.time, singleOccurrence: true,
+            tone: "info", family: "reminder", kind: "reminder", title: row.title, amountMinor: null,
+            currency: null, cycle: null, intervalDays: null, remindDaysBefore: 0, accountId: null });
+        }
+      } catch { return fail(requestId, "读取本机提醒失败，请稍后重试。"); }
     }
   }
   const exported = exportCalendar({ requestId, logger: host.deps.logger }, items, channel);

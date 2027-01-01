@@ -29,6 +29,8 @@ type SelectionEvidence = Pick<ReminderProposalTarget, "targetDateSource" | "targ
 
 export type AssistantDecision =
   | FinanceProposal
+  | { kind:"subscription-change"; operation:"add"|"cancel"; name:string; source:string; accountRef?:string; cycle?:"monthly"|"yearly"; dateSource?:string }
+  | { kind:"entry-change"; operation:"edit"|"void"; source:string; direction:"income"|"expense"|"latest" }
   | { kind:"repayment-change"; operation:"edit"|"void"; source:string }
   | PersonalPostingProposal
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
@@ -37,7 +39,7 @@ export type AssistantDecision =
   | ({ readonly kind: "reminder-edit-selection"; readonly action: "reschedule"; readonly reference: "R1"; readonly source: string; readonly time: string } & SelectionEvidence)
   | ({ readonly kind: "reminder-copy-selection"; readonly reference: "R1"; readonly source: string } & SelectionEvidence)
   | { readonly kind: "reminder-create"; readonly date: string; readonly time?: string; readonly title: string; readonly source: string;
-    readonly claim: string; readonly commitment: "explicit" | "uncertain"; readonly independentSource?: string }
+    readonly timeSource?: string; readonly claim: string; readonly commitment: "explicit" | "uncertain"; readonly independentSource?: string }
   | ({ readonly kind: "reminder"; readonly action: "reschedule"; readonly reference: "R1"; readonly time: string; readonly source: string } & ReminderProposalTarget)
   | ({ readonly kind: "reminder"; readonly action: "cancel"; readonly reference: "R1"; readonly source: string } & ReminderProposalTarget)
   | ({ readonly kind: "reminder"; readonly action: "snooze"; readonly reference: "R1"; readonly source: string } & ReminderProposalTarget)
@@ -169,6 +171,24 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
   const source = stringToken(args?.get("source"));
   const superseded = stringToken(args?.get("superseded"));
   if (!args || typeof source !== "string" || !source.trim() || source.length > 2000) return null;
+  if (name === "subscription.add" || name === "subscription.cancel") {
+    const title = stringToken(args.get("title"));
+    if (typeof title !== "string" || !title.trim() || title.length > 60 || !source.includes(title)) return null;
+    if (name === "subscription.cancel") return args.size === 2 ? {kind:"subscription-change",operation:"cancel",source,name:title} : null;
+    const cycle = stringToken(args.get("cycle"));
+    const dateSource = stringToken(args.get("dateSource"));
+    const accountRef = stringToken(args.get("accountRef"));
+    return args.size === 5 && (cycle === "monthly" || cycle === "yearly") &&
+      typeof dateSource === "string" && !!dateSource && source.includes(dateSource) &&
+      typeof accountRef === "string" && source.includes(accountRef)
+      ? {kind:"subscription-change",operation:"add",source,name:title,accountRef,cycle,dateSource} : null;
+  }
+  if (name === "entry.change") {
+    const operation = stringToken(args.get("operation"));
+    const direction = stringToken(args.get("direction"));
+    return args.size === 3 && (direction === "income" || direction === "expense" || direction === "latest") &&
+      (operation === "edit" || operation === "void") ? {kind:"entry-change",operation,direction,source} : null;
+  }
   if (name === "ledger.change") {
     const operation = stringToken(args.get("operation"));
     return args.size === 3 && stringToken(args.get("target")) === "latest" && (operation === "edit" || operation === "void")
@@ -185,13 +205,15 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
     const commitment = stringToken(args.get("commitment"));
     const hasTime = args.has("time");
     const hasIndependent = args.has("independentSource");
-    return args.size === 5 + Number(hasTime) + Number(hasIndependent) && typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    const timeSource = stringToken(args.get("timeSource"));
+    if (args.has("timeSource") && (!hasTime || typeof timeSource !== "string" || !timeSource.trim())) return null;
+    return args.size === 5 + Number(hasTime) + Number(hasIndependent) + Number(args.has("timeSource")) && typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
       (!hasTime || (typeof time === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))) &&
       typeof claim === "string" && claim.trim().length > 0 && claim.length <= 2000 &&
       (commitment === "explicit" || commitment === "uncertain") &&
       (!hasIndependent || (typeof independentSource === "string" && independentSource.trim().length > 0 && independentSource.length <= 2000)) &&
       typeof title === "string" && title.trim() === title && title.length > 0 && title.length <= 120
-      ? { kind: "reminder-create", date, title, source, claim, commitment, ...(typeof time === "string" ? { time } : {}),
+      ? { kind: "reminder-create", date, title, source, claim, commitment, ...(typeof timeSource === "string" ? {timeSource} : {}), ...(typeof time === "string" ? { time } : {}),
         ...(typeof independentSource === "string" ? { independentSource } : {}) } : null;
   }
   if (name === "reminder.list") {

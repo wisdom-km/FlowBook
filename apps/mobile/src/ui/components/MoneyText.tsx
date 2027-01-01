@@ -31,6 +31,9 @@ export function MoneyText(props: MoneyTextProps) {
     : formatDisplayMoney(props.amountMinor, props.currency, props.hidden, props.sign);
   return (
     <Text
+      numberOfLines={size === "hero" || size === "metric" ? 1 : undefined}
+      adjustsFontSizeToFit minimumFontScale={size === "hero" ? 0.32 : 0.55}
+      accessibilityLabel={label}
       style={[
         styles.money,
         {
@@ -48,6 +51,7 @@ export function MoneyText(props: MoneyTextProps) {
 
 const styles = StyleSheet.create({
   money: {
+    maxWidth: "100%", flexShrink: 1,
     fontVariant: tabularNums,
     fontWeight: typeRole.emphasis,
   },

@@ -204,6 +204,7 @@ export async function shareCalendarFile(host: UtilityHost, months: 1 | 3): Promi
   if (!exported.ok) {
     return exported;
   }
+  if (!exported.itemCount) return fail(exported.requestId, "所选范围没有可分享的日程。");
   return share(host, `flowbook-${months}m.ics`, "text/calendar", new TextEncoder().encode(exported.text));
 }
 

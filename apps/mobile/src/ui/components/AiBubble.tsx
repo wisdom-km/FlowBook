@@ -176,7 +176,7 @@ export function AiBubble(props: AiBubbleProps) {
         card.simulation ? (
           <View key={card.id} style={[styles.card, { borderColor: theme.border }]}>
             <Text style={[styles.cardTitle, { color: theme.ink }]}>{card.title}</Text>
-            <Text style={[styles.cardAmount, { color: theme.inkMuted }]}>{card.amountLabel}</Text>
+            {card.amountLabel ? <Text style={[styles.cardAmount, { color: theme.inkMuted }]}>{card.amountLabel}</Text> : null}
             {card.simulation === "pending" && card.toolResult ? <Text style={{ color: theme.ink }}>{card.toolResult}</Text> : null}
             {card.simulation === "pending" ? (
               <View style={styles.simulationActions}>

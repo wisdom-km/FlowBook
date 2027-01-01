@@ -190,6 +190,6 @@ const styles = StyleSheet.create({
   remove:{alignSelf:"center",minHeight:44,paddingHorizontal:12,borderRadius:14,borderWidth:1,borderColor:color.danger,flexDirection:"row",alignItems:"center",gap:7},
   warn: { color: color.danger },
   switchRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: MIN_TOUCH_TARGET },
-  between: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  between: { flexWrap: "wrap", gap: 6, alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   input: { borderRadius: radius.thumb, borderWidth: 1, marginVertical: 8, minHeight: MIN_TOUCH_TARGET, paddingHorizontal: 12 },
 });

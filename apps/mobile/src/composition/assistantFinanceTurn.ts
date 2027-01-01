@@ -110,7 +110,7 @@ export function bindAssistantFinance(deps: AppControllerDeps) {
       const priorBalance = previous?.posted && priorQuery?.kind === "balances" &&
         decision.scope !== "all" && !decision.accountTitle;
       // A balance-to-bills follow-up may reuse only the account actually displayed in the last turn.
-      const previousBalance = previous?.scope === scope && previous.query.kind === "balances"
+      const previousBalance = previous?.scope === scope && !previous.posted && previous.query.kind === "balances"
         ? previous.query.accountIds : undefined;
       const billContext = decision.queryKind === "bills" && previousBalance?.length === 1 &&
         decision.scope !== "all" && !decision.accountTitle && !decision.secondAccountRef &&
@@ -126,7 +126,7 @@ export function bindAssistantFinance(deps: AppControllerDeps) {
           rows: [{ id: account.id, label: account.name, parts: [account.currency], detail: "account" }],
         } } : { text: "请指定单个账户或卡片尾号。" };
       }
-      if (decision.continuation && !earlier && !billContext && (decision.queryKind !== "balances" || !resolved?.length)) {
+      if (decision.continuation && !earlier && !billContext && decision.scope !== "all" && (decision.queryKind !== "balances" || !resolved?.length)) {
         return { text: "没有可承接的同账本查询，请重新指定查询内容。" };
       }
       const implicitCategoryFollowup = priorQuery?.kind === "bills" && decision.queryKind === "bills" &&

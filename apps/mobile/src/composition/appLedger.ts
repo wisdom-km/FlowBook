@@ -27,6 +27,7 @@ export interface AccountProfile {
 
 export interface AppLedger extends LedgerStore {
   listWorkspaces(actor: ActorContext): Result<readonly Workspace[], DomainError>;
+  saveRecurringRule(actor: ActorContext, rule: RecurringRule): Result<RecurringRule, DomainError>;
   listRecurringRules(actor: ActorContext, workspaceId: string): Result<readonly RecurringRule[], DomainError>;
   readAccountProfiles?(actor: ActorContext, workspaceId: string): Result<readonly AccountProfile[], DomainError>;
   readAccountProfile(actor: ActorContext, accountId: string): Result<AccountProfile, DomainError>;

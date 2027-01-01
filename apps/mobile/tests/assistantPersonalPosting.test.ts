@@ -232,3 +232,73 @@ it("checks the offline posting fixtures against the local date and duplicate gat
   await send("今天现金户实际收到50.75元合成咨询费，帮我记账");
   expect(entries()).toHaveLength(2);
 });
+
+function changingFixture() {
+  const baseline = gateway(expense,"json");
+  let change: Record<string,string> | undefined;
+  const env = postingFixture({...baseline,
+    async *proposeAssistantTool(request) {
+      if (!change) {
+        yield* baseline.proposeAssistantTool!(request);
+        return;
+      }
+      const {name,...args}=change;
+      yield {type:"start",transport:"json"};
+      yield {type:"chunk",index:0,text:JSON.stringify({name,arguments:{source:request.text,...args}})};
+      yield {type:"complete"};
+    },
+  });
+  return {...env, propose:(next:Record<string,string>)=>{change=next;}};
+}
+
+it("edits only the verified expense and invalidates its other pending card", async()=>{
+  const {controller:c,store,actor,propose}=changingFixture();
+  const rows=()=>must(store.listEntries(actor,"ws-p"));
+  await c.sendMessage(paid);
+  propose({name:"entry.change",operation:"edit",direction:"expense"});
+  for(const q of ["改成30美元","第二卡改30元","改成30元或50元"]) {
+    expect(await c.sendMessage(q)).toMatchObject({cards:[]});
+  }
+  const first=await c.sendMessage("把刚才那笔改成30元");
+  const second=await c.sendMessage("改成20元");
+  if(!("cards" in first && "cards" in second))throw Error("preview missing");
+  expect(rows()).toHaveLength(1);
+  const id=first.cards[0]!.id;
+  expect(c.resolveAssistantSimulation(id,"confirm")).toBe("confirmed");
+  expect(c.resolveAssistantSimulation(id,"confirm")).toBe("confirmed");
+  expect(c.resolveAssistantSimulation(second.cards[0]!.id,"confirm")).toBe("expired");
+  expect(rows()).toHaveLength(3);
+  expect(c.accountDetail("cash")).toMatchObject({balanceMinor:497000});
+  propose({name:"entry.change",operation:"void",direction:"latest"});
+  const undo=await c.sendMessage("撤销刚才那笔");
+  if(!("cards" in undo))throw Error("no confirmation");
+  expect(c.resolveAssistantSimulation(undo.cards[0]!.id,"confirm")).toBe("confirmed");
+  expect(rows()).toHaveLength(4);
+  expect(c.accountDetail("cash")).toMatchObject({balanceMinor:500000});
+  expect(await c.sendMessage("再撤销")).toMatchObject({cards:[]});
+});
+
+it("adds one local recurring plan, ignores a duplicate confirmation and cancels without posting",async()=>{
+  const {controller:c,store,actor,propose}=changingFixture();
+  const rules=()=>must(store.listRecurringRules(actor,"ws-p"));
+  propose({name:"subscription.add",title:"报刊",cycle:"monthly",dateSource:"明天",accountRef:"A1"});
+  const q="给现金户加报刊订阅，每月15元，明天开始";
+  const a=await c.sendMessage(q), b=await c.sendMessage(q);
+  if(!("cards" in a && "cards" in b))throw Error("no preview");
+  expect(rules()).toHaveLength(0);
+  expect(c.resolveAssistantSimulation(a.cards[0]!.id,"confirm")).toBe("confirmed");
+  expect(c.resolveAssistantSimulation(b.cards[0]!.id,"confirm")).toBe("expired");
+  expect(rules()).toMatchObject([{mode:"floating_draft",amountMinor:1500,nextRunDate:"2026-12-11"}]);
+  expect(await c.sendMessage(q)).toMatchObject({cards:[]});
+  propose({name:"subscription.cancel",title:"报刊"});
+  const stop=await c.sendMessage("停掉报刊订阅");
+  if(!("cards" in stop))throw Error("no preview");
+  expect(c.resolveAssistantSimulation(stop.cards[0]!.id,"cancel")).toBe("cancelled");
+  expect(rules()[0]?.status).toBe("active");
+  const again=await c.sendMessage("取消报刊订阅");
+  if(!("cards" in again))throw Error("no preview");
+  expect(c.resolveAssistantSimulation(again.cards[0]!.id,"confirm")).toBe("confirmed");
+  expect(rules()[0]?.status).toBe("cancelled");
+  expect(must(store.listEntries(actor,"ws-p"))).toEqual([]);
+  expect(must(store.listRecurringRules(actor,"ws-c"))).toEqual([]);
+});
