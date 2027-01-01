@@ -152,6 +152,15 @@ export function voidEntryInTransaction(
   if (original.value.lockedAt !== null) {
     return err(domainError(REASON.periodLocked, "已封账分录禁止修改。见 PRD.md 第 7 节。"));
   }
+  if (original.value.linkedEntryId !== null) {
+    return err(domainError(REASON.workspaceForbidden, "这笔流水关联另一账本，不能单独冲销。"));
+  }
+  const entries = tx.listEntries(ctx.actor, input.workspaceId);
+  if (!entries.ok) return entries;
+  if (entries.value.some(item => item.parentEntryId === original.value.id && item.entryKind !== "void" &&
+      item.approvalStatus !== "voided" && item.approvalStatus !== "rejected")) {
+    return err(domainError(REASON.openAmountExceeded, "这笔流水有关联退款或核销，请先处理关联流水。"));
+  }
   const lines = tx.listEntryLines(ctx.actor, original.value.id);
   if (!lines.ok) {
     return lines;

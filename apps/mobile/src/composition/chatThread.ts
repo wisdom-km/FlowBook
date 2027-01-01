@@ -177,6 +177,10 @@ export async function sendAssistantMessage(input: {
   thread.push({ id: deps.entryId(), role: "user", text: input.text, alert: null, cards: [], degraded: false, thinking: null, thoughtSeconds: 0 });
   input.threads.set(workspace.id, thread);
   await recordChatTurn(deps, input.selection, workspace.id, "user", input.text, { valid: input.scopeValid });
+  if (input.scopeValid && !input.scopeValid()) {
+    return presentTurn({ id:deps.entryId(),role:"assistant",text:"账本或会话已变化，请重新发送。",
+      alert:null,cards:[],degraded:true,thinking:null,thoughtSeconds:0 },true,workspace.baseCurrency);
+  }
   deps.chat.getState().setDraft(workspace.id, "");
   const show = async (turn: StoredTurn): Promise<ChatMessageModel> => {
     if (input.scopeValid && !input.scopeValid()) return presentTurn(turn, true, workspace.baseCurrency);

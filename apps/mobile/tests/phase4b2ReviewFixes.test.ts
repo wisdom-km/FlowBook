@@ -305,3 +305,63 @@ it("损坏的 SQLite 镜像即使打包成功也不能清空",()=>{
   expect(c.confirmMainReset(a.token,"RESET").ok).toBe(false);
   expect(c.workspaceCount()).toBe(2);
 });
+
+it("rejects blank and newer ledgers before replacing the current workspace", () => {
+  const {controller:c}=boot();
+  const packed=c.exportBackup();
+  mustOk(packed);
+  const zip=unpackZip(packed.bytes);
+  mustOk(zip);
+  const future=zip.value["ledger.db"]!.slice();
+  new DataView(future.buffer,future.byteOffset).setUint32(60,999);
+  for(const bytes of [new Uint8Array(0),future]){
+    expect(c.restoreBackup(packZip({...zip.value,"ledger.db":bytes})).ok).toBe(false);
+    expect(c.workspaceCount()).toBe(2);
+  }
+});
+
+it("expires in-flight local reminder requests across a same-ID restore", async () => {
+  const {controller:c,live}=boot();
+  const packed=c.exportBackup();
+  mustOk(packed);
+  const pending=c.sendMessage("提醒我明天早上9点核对账单");
+  mustOk(c.restoreBackup(packed.bytes));
+  await pending;
+  expect(live.db.getFirstSync("SELECT COUNT(*) n FROM local_reminders")).toMatchObject({n:0});
+});
+
+it.each(["base_amount_minor=0","base_amount_minor=1500.5","amount_minor=1000 WHERE direction='credit'"])(
+  "rejects invalid journal units before restoring %s", clause => {
+    const {controller:c,dir,fs,live}=boot();
+    expect(c.postManual({amountMinor:1500,description:"QA",txDate:"2026-12-10"}).posted).toBe(true);
+    const packed=c.exportBackup();
+    mustOk(packed);
+    const zip=unpackZip(packed.bytes);
+    mustOk(zip);
+    const scratch=path.join(dir,"scratch.db");
+    fs.writeBytes(scratch,zip.value["ledger.db"]!);
+    const db=openNodeSqlExecutor(scratch);
+    try { db.execSync("UPDATE journal_lines SET "+clause); } finally { db.closeSync(); }
+    const corrupt=packZip({...zip.value,"ledger.db":fs.readBytes(scratch)!});
+    expect(c.restoreBackup(corrupt).ok).toBe(false);
+    expect(live.db.getAllSync("SELECT amount_minor FROM journal_lines")).toEqual([{amount_minor:1500},{amount_minor:1500}]);
+  },
+);
+
+it("an imported preference cannot disable local privacy or change device authentication",()=>{
+  const {controller:c,fs,filesRoot}=boot();
+  const file=joinPath(filesRoot,"preferences.json");
+  const save=(lock:boolean)=>fs.writeBytes(file,new TextEncoder().encode(JSON.stringify({
+    biometricLock:lock, privacyHidden:lock, fontPreference:"system_inter",
+  })));
+  for(const lock of [true,false]){
+    save(!lock);
+    const backup=c.exportBackup();
+    mustOk(backup);
+    save(lock);
+    mustOk(c.restoreBackup(backup.bytes));
+    const prefs=JSON.parse(new TextDecoder().decode(fs.readBytes(file)!)) as Record<string,unknown>;
+    expect(prefs.biometricLock).toBe(lock);
+    expect(prefs.privacyHidden).toBe(true);
+  }
+});

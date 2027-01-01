@@ -12,20 +12,8 @@ import { calendarQuery, companyFilter, dueCount, personalFilter, shiftMonth, fin
 import { bindDaily } from "./dailyBooks";
 import { bindReceiptScan } from "./receiptScanOps";
 import { wireUtility } from "./wireUtility";
-import {
-  notPosted,
-  postManual,
-  type InvoiceConfirmInput,
-  type ManualPostInput,
-  type PostOutcome,
-} from "./invoicePost";
-import {
-  buildCalendarModel,
-  type AssetsScreenModel,
-  type CalendarScreenModel,
-  type ChatMessageModel,
-  type ScreenFailure,
-} from "../ui/model/core5Models";
+import { notPosted, postManual, type InvoiceConfirmInput, type ManualPostInput, type PostOutcome } from "./invoicePost";
+import { buildCalendarModel, type AssetsScreenModel, type CalendarScreenModel, type ChatMessageModel, type ScreenFailure } from "../ui/model/core5Models";
 export type { AppControllerDeps, InvoiceConfirmInput, ManualPostInput, PostOutcome };
 export interface SwitchPreview {
   readonly ok: true;
@@ -95,6 +83,15 @@ export function createAppController(deps: AppControllerDeps) {
     deps,
     current,
     workspaces,
+    onReopen: () => {
+      bookRevision++;
+      scans.cancelReceiptScan();
+      threads.clear();
+      suggestions.clear();
+      selected.clear();
+      confirmedCards.clear();
+      pendingSwitchId = null;
+    },
     setCurrent: (id) => {
       scans.cancelReceiptScan();
       currentId = id;

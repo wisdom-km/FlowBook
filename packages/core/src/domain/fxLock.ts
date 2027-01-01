@@ -63,6 +63,16 @@ export function lockActualSettlement(
     }
     return ok({ priced: locked.value, settled: locked.value });
   }
+  // When the invoice is already in the base currency, its face amount is authoritative.
+  if (priced === base) {
+    const invoice = lockToBase(pricedMinor, priced, base, 1_000_000);
+    if (!invoice.ok) return invoice;
+    const rate = inferExchangeRateE6(settledMinor, settled, pricedMinor, base);
+    if (!rate.ok) return rate;
+    return ok({ priced: invoice.value, settled: {
+      amountMinor: settledMinor, currency: settled, exchangeRateE6: rate.value, baseAmountMinor: pricedMinor,
+    } });
+  }
   const settledLocked = lockToBase(settledMinor, settled, base, settled === base ? 1_000_000 : null);
   if (!settledLocked.ok) {
     return settledLocked;

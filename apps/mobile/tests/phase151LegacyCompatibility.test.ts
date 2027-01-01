@@ -86,7 +86,7 @@ it("observes that the actual legacy accountant pack uses whole bytes and no page
   } finally { f.cleanup(); }
 });
 
-it("characterizes the legacy restore boundary on a synthetic file fault", () => {
+it("restores both the ledger and an overwritten PDF on a later attachment fault", () => {
   const f = fixture();
   try {
     migrate(f.db);
@@ -109,8 +109,8 @@ it("characterizes the legacy restore boundary on a synthetic file fault", () => 
     } });
     expect(failed.ok).toBe(false);
     expect(f.fs.readBytes(targetDb)).toEqual(previousLedger);
-    // Baseline finding. A sidecar written before the fault is not restored by v1.
-    expect(f.fs.readBytes(path.join(targetRoot, legacyPdfPath))).toEqual(pdf);
+    expect(f.fs.readBytes(path.join(targetRoot, legacyPdfPath))).toEqual(previousPdf);
+    expect(f.fs.exists(path.join(targetRoot, legacyImagePath))).toBe(false);
   } finally { f.cleanup(); }
 });
 

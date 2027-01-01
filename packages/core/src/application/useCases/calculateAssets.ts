@@ -1,5 +1,5 @@
 import { LEDGER_MODULE, type CommandContext } from "../commandContext";
-import type { AccountActivityTotals, LedgerStore } from "../ports/ledgerStore";
+import type { AccountActivityTotals, LedgerReader, LedgerStore } from "../ports/ledgerStore";
 import { runCommand } from "../runCommand";
 import { historicalBase, nativeBalance, signedMinor } from "../../domain/accountBalance";
 import { convertMinor, crossRateE6, type CnyPerUnitE6 } from "../../domain/currency";
@@ -97,7 +97,7 @@ function fromTotals(account: Account, base: Workspace["baseCurrency"], totals: A
   return nativeMinor === null || historicalBaseMinor === null ? null : { account, nativeMinor, historicalBaseMinor };
 }
 
-export function readAssetBalances(store: LedgerStore, actor: ActorContext, workspaceId: string): Result<AssetBalances, DomainError> {
+export function readAssetBalances(store: LedgerReader, actor: ActorContext, workspaceId: string): Result<AssetBalances, DomainError> {
   const workspace = store.getWorkspace(actor, workspaceId);
   if (!workspace.ok) return workspace;
   const accounts = store.listAccounts(actor, workspaceId);

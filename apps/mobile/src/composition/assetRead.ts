@@ -195,7 +195,9 @@ function composeAssetModel(deps: AppControllerDeps, input: AssetBalances, hidden
   const snapshots = new Map(layers.accounts.map(row => [row.accountId, row]));
   const model = buildAssetsModel({
     layers,
-    profiles: input.balances.flatMap(({ account }) => {
+    profiles: input.balances.flatMap(({ account, nativeMinor }) => {
+      // Hide retired rows without suppressing an unexpected balance from older books.
+      if (account.archivedAt !== null && nativeMinor === 0) return [];
       const row = snapshots.get(account.id);
       if (!row) return [];
       const fallback = display ? undefined : deps.store.readAccountProfile(deps.actor, account.id);

@@ -15,7 +15,7 @@ export function repaymentChanges(deps:AppControllerDeps,cards:Map<string,ScopedS
     return result;
   };
   function preview(frozen:typeof last,scope:string,workspace:Workspace,operation:"edit"|"void",source:string,
-    utterance:string,refs:ReadonlyMap<string,string>,requestId:string,active:()=>boolean, direction:"repayment"|"expense"|"income"|"latest"):AssistantTurnReply {
+    utterance:string,refs:ReadonlyMap<string,string>,requestId:string,active:()=>boolean, direction:"repayment"|"expense"|"income"|"latest", proposedMinor?:number):AssistantTurnReply {
     const repayment = frozen?.direction === "repayment";
     const kind = repayment ? "还款" : frozen?.direction === "income" ? "收入" : "支出";
     const reject={text:"未能唯一核实最近一笔流水和金额，未改账。请查看流水详情。"};
@@ -40,6 +40,7 @@ export function repaymentChanges(deps:AppControllerDeps,cards:Map<string,ScopedS
     const otherText = values[0] ? utterance.normalize("NFKC").replace(values[0].text,"") : utterance;
     if (/\d/u.test(otherText.replace(/A[1-9]\d*/g,""))) return reject;
     const amount=operation==="edit"?values[0]?.minor:null;
+    if(proposedMinor !== undefined && proposedMinor !== amount) return reject;
     if(operation==="edit" ? values.length!==1 || !amount || amount===old : values.length>0)return reject;
     const title=(amount?"确认修改":"确认撤销")+kind;
     const money=(n:number)=>formatNumberOnly(n, "CNY", false)+" 元";

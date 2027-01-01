@@ -20,6 +20,7 @@ export type AssistantPersonalStandardInput = Pick<PostStandardInput,
   };
 
 interface DuplicateSnapshot {
+  readonly group?: readonly string[];
   readonly id: string;
   readonly status: "posted" | "voided";
   readonly description: string;
@@ -96,19 +97,25 @@ export function postAssistantPersonal(
         return err(domainError(REASON.unbalancedEntry, "待核对的收付金额已变更。"));
       }
     }
+    const matches: DuplicateSnapshot[] = [];
     for (const entry of entries.value) {
       // Corrections keep the superseded debit. A paraphrase must not silently post that amount again.
       if (entry.entryKind !== kind || entry.txDate !== input.txDate ||
-          entry.categoryKind !== input.categoryKind || entry.id === duplicate?.id) continue;
+          entry.categoryKind !== input.categoryKind) continue;
       const status = entry.approvalStatus;
       if (status !== "posted" && !(status === "voided" && entry.source === ASSISTANT_PERSONAL_SOURCE)) continue;
       const lines = tx.listEntryLines(ctx.actor, entry.id);
       if (!lines.ok) return lines;
       if (paymentLine(lines.value, input)?.amountMinor === input.amountMinor) {
-        return ok({ kind: "possible-duplicate", existing: {
-          id: entry.id, status, description: entry.description, categoryId: entry.categoryId,
-        } });
+        matches.push({ id: entry.id, status, description: entry.description, categoryId: entry.categoryId });
       }
+    }
+    const first = matches[0];
+    const group = matches.map(m => JSON.stringify([m.id,m.status,m.description,m.categoryId])).sort();
+    if (first && !duplicate) return ok({kind:"possible-duplicate",existing:{...first,group}});
+    if (duplicate && (duplicate.group ? JSON.stringify(duplicate.group) !== JSON.stringify(group) :
+        matches.length !== 1 || first?.id !== duplicate.id)) {
+      return err(domainError(REASON.notFound,"相同金额的流水已变化，请重新核对。"));
     }
     if (input.categoryKind === null) {
       if (!target) return err(domainError(REASON.notFound, "未找到待还账户。"));
@@ -169,6 +176,18 @@ export function correctAssistantPersonal(
     if (lines.value.length !== 2 || !payment || !category || payment.currency !== "CNY" || category.currency !== "CNY" ||
         payment.amountMinor !== input.originalAmountMinor || category.amountMinor !== input.originalAmountMinor) {
       return err(domainError(REASON.unbalancedEntry, "原金额或账户已发生变化，请重新核对。"));
+    }
+    const peers = tx.listEntries(ctx.actor,original.workspaceId);
+    if (!peers.ok) return peers;
+    for (const candidate of peers.value) {
+      if (candidate.id === original.id || candidate.entryKind !== "standard" || candidate.txDate !== original.txDate ||
+          candidate.approvalStatus !== "posted" || candidate.categoryKind !== original.categoryKind) continue;
+      const other = tx.listEntryLines(ctx.actor,candidate.id);
+      if (!other.ok) return other;
+      if (other.value.some(l => l.accountId === payment.accountId && l.direction === paymentDirection &&
+          l.amountMinor === input.newAmountMinor)) {
+        return err(domainError(REASON.unbalancedEntry,"该账户当天已有同方向同金额流水，请先核对后再更正。"));
+      }
     }
     const replacement = buildStandardDraft(tx, ctx, {
       entryId: input.newEntryId, workspaceId: original.workspaceId, txDate: original.txDate,

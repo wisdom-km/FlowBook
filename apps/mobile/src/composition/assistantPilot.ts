@@ -110,7 +110,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       if(decision?.kind==="repayment-change" || decision?.kind==="entry-change"){
         done(decision.kind === "entry-change" ? "entry_preview" : "repayment_preview");
         return changes.preview(frozen,initialScope,workspace,decision.operation,decision.source,request.utterance,references,requestId,()=>active()&&!hidden()&&deps.gateway===gateway,
-          decision.kind==="entry-change" ? decision.direction : "repayment");
+          decision.kind==="entry-change" ? decision.direction : "repayment",decision.amountMinor);
       }
       if (decision?.kind !== "finance-read") changes.clear();
       if (decision?.kind === "subscription-change") {

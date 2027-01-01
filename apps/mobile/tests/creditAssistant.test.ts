@@ -85,7 +85,7 @@ for (const [preset,interrupt] of CREDIT_PRESETS.flatMap(item=>[false,true].map(i
       }
       if(change){
         yield {type:"start",transport:"json"};
-        yield {type:"chunk",index:0,text:JSON.stringify({name:"ledger.change",arguments:{operation:change,target:"latest",source:text}})};
+        yield {type:"chunk",index:0,text:JSON.stringify({name:"ledger.change",arguments:{operation:change,target:"latest",source:text,...(text==="更正为30元"?{amountMinor:3000}:text==="请改30元"?{amountMinor:3100}:{})}})};
         yield {type:"complete"};
         return;
       }
@@ -129,10 +129,14 @@ for (const [preset,interrupt] of CREDIT_PRESETS.flatMap(item=>[false,true].map(i
     change="edit";
     const next=await c.sendMessage("把刚才那笔改成30元");
     expect("cards" in next && next.cards.length).toBe(0);
+    change="void";
+    const revoke=await c.sendMessage("撤销刚才那笔还款");
+    expect("cards" in revoke && revoke.cards.length).toBe(0);
     expect(c.resolveAssistantSimulation(stale,"confirm")).toBe("expired");
     expect(c.accountDetail(cash)).toMatchObject({balanceMinor:11192});
     return;
   }
+  expect(await c.sendMessage("请改30元")).toMatchObject({cards:[]});
   const first=await card("更正为30元");
   const other=await card("改为40元");
   expect(c.resolveAssistantSimulation(first,"confirm")).toBe("confirmed");
@@ -150,4 +154,9 @@ for (const [preset,interrupt] of CREDIT_PRESETS.flatMap(item=>[false,true].map(i
   const spare=make("备用信用","9911",true);
   expect(c.archivePersonalAccount(spare)).toBe("");
   expect(c.accountDetail(spare).ok).toBe(false);
+  const assets=await c.assets();
+  if(!assets.ok)throw Error("assets unavailable");
+  const ids=assets.groups.flatMap(group=>group.accounts.map(account=>account.id));
+  expect(ids).toContain(debt);
+  expect(ids).not.toContain(spare);
 });

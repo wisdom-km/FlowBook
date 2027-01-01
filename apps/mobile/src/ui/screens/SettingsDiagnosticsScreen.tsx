@@ -1,6 +1,6 @@
 import { MainResetPanel } from "./MainResetPanel";
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Briefcase, Download, FileInput, FileSpreadsheet, FileText, Share2, Upload } from "lucide-react-native";
 import { APP_VERSION, DB_SCHEMA_VERSION } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
@@ -137,7 +137,18 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
         <SettingsCard>
           <SettingsRow icon={Upload} tone="backupExport" title="导出并分享 .flowbook" chevron="right" onPress={() => { void props.controller.shareBackupFile().then((saved) => mark(saved, "已导出并分享备份。")); }} />
           <SettingsInsetDivider />
-          <SettingsRow icon={Download} tone="backupRestore" title="从文件恢复 .flowbook" chevron="right" onPress={() => { void props.controller.restoreBackupFromFile().then((saved) => { mark(saved, "已按备份恢复账本。"); if (saved.ok) { props.onChange(); } }); }} />
+          <SettingsRow icon={Download} tone="backupRestore" title="从文件恢复 .flowbook" chevron="right"
+            onPress={() => Alert.alert("从备份恢复正式账本？",
+              "选取有效文件后会替换当前个人和公司账本。请先导出当前账本，并确认备份来源。测试空间不受影响。", [
+                { text:"取消", style:"cancel" },
+                { text:"选择备份并恢复", style:"destructive", onPress:() => {
+                  void props.controller.restoreBackupFromFile().then(saved => {
+                    mark(saved, "已按备份恢复账本。");
+                    if (saved.ok) props.onChange();
+                    Alert.alert(saved.ok ? "账本已恢复" : "未完成恢复", saved.message);
+                  }).catch(() => Alert.alert("未完成恢复","请核对文件权限和存储空间，再检查账本。"));
+                } },
+              ])} />
           <SettingsInsetDivider />
           <SettingsRow icon={FileSpreadsheet} tone="billImport" title="账单导入" value="微信 / 支付宝" chevron="right" onPress={props.onOpenImport} />
           <SettingsInsetDivider />

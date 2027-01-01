@@ -18,9 +18,12 @@ export function dateOf(source: string, sentAt: string): string | undefined {
 export function postingEvidence(decision: PersonalPostingProposal, utterance: string, sentAt: string) {
   if (decision.source !== utterance || decision.commitment !== "explicit" || decision.settlement !== "occurred" ||
       decision.scope !== "single" || /【隐私|【尾号待核对】|【同名账户待核对】/.test(utterance)) return {failureCode:"posting_scope_evidence"};
-  const amounts = readMoneyMentions(utterance);
+  // Preserve character offsets but keep account reference digits out of adjacent monetary spans.
+  const refs = [...new Set(utterance.match(/A[1-9]\d{0,3}(?!\d)/g))];
+  const moneyText = (value:string) => refs.reduce((s, ref) => s.split(ref).join(" ".repeat(ref.length)),value);
+  const amounts = readMoneyMentions(moneyText(utterance));
   const quote = decision.amountSource.normalize("NFKC").trim();
-  const quoted = readMoneyMentions(quote);
+  const quoted = readMoneyMentions(moneyText(quote));
   const start = utterance.normalize("NFKC").indexOf(quote);
   // The model may include adjacent words. Match the whole numeric span at its true position.
   if (hasForeignUnit(utterance) || start < 0 || amounts.length !== 1 || quoted.length !== 1 ||
@@ -32,7 +35,6 @@ export function postingEvidence(decision: PersonalPostingProposal, utterance: st
       (decision.direction !== "repayment" && !utterance.includes(decision.description))) {
     return {failureCode:"posting_quote_evidence"};
   }
-  const refs = [...new Set(utterance.match(/A[1-9]\d{0,3}(?!\d)/g))];
   if (decision.direction === "repayment") {
     if (refs.length !== 2 || !refs.includes(decision.accountRef) || !decision.creditRef ||
         !refs.includes(decision.creditRef) || decision.accountRef === decision.creditRef) return {failureCode:"posting_pair_evidence"};

@@ -128,7 +128,8 @@ export class MemoryLedgerStore implements LedgerStore {
     if (!allowed.ok) {
       return allowed;
     }
-    return okList(this.state.settlements.filter((link) => link.workspaceId === workspaceId));
+    return okList(this.state.settlements.filter((link) => link.workspaceId === workspaceId &&
+      !this.state.entries.some(entry => entry.id === link.fromEntryId && entry.approvalStatus === "voided")));
   }
 
   isPeriodLocked(actor: ActorContext, workspaceId: string, accrualPeriod: string): Result<boolean, DomainError> {

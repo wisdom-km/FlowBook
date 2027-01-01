@@ -233,3 +233,19 @@ it.each(["json","native"] as const)("carries only the last balance account into 
   expect(await controller.sendMessage("这个月净支出呢？")).toMatchObject({financeRead:{source:expect.stringContaining("现金户")}});
   expect(await controller.sendMessage("那全部账户加起来呢？")).toMatchObject({financeRead:{source:expect.stringContaining("全部账户")}});
 });
+
+it.each(["json","native"] as const)("retains only the identical scoped account for a %s period change",async mode=>{
+  const {gateway}=fixture([
+    {queryKind:"bills",accountRef:"A1",period:"current_month"},
+    {queryKind:"bills",accountRef:"A1",period:"previous_month"},
+    {queryKind:"bills",continuation:"previous",period:"current_month"},
+    {queryKind:"bills",accountRef:"A2",period:"previous_month"},
+  ],mode);
+  const {controller:c}=openBooks("2026-12-26T08:00:00Z",gateway);
+  await c.sendMessage("现金户这个月花了多少");
+  const result=await c.sendMessage("那上个月呢？");
+  expect(result).toMatchObject({financeRead:{source:expect.stringContaining("2026-11-01")}});
+  expect(result).toMatchObject({financeRead:{source:expect.stringContaining("现金户")}});
+  expect(await c.sendMessage("再查一下本月")).toMatchObject({financeRead:{source:expect.stringContaining("现金户")}});
+  expect(await c.sendMessage("那上个月呢？")).not.toHaveProperty("financeRead");
+});

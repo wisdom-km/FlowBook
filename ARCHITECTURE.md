@@ -201,6 +201,8 @@ D:\FlowBook
 | `account_calibrate_failed` | WARN | 余额校准失败。字段只有 `reason_code` 与 `currency`。找不到账户时 `currency` 为 `UNKNOWN`。不记金额、余额或账户名 |
 | `period_locked` | INFO | 月份封账成功（`count`：被打上 `locked_at` 的分录数）。拒绝仍走 `entry_rejected` |
 | `bill_import_done` / `bill_import_failed` | INFO / ERROR | 账单导入汇总（`added`, `transfer`, `skipped`, `cause`） |
+| `backup_recovered` | WARN | 打开正式库前完成中断回滚（`request_id`、`reason_code=interrupted_restore`） |
+| `backup_failed` | WARN | 设置层恢复读写或暂存清理异常（`request_id`、`reason_code=restore_io/temp_cleanup`） |
 | `backup_exported` / `backup_restored` / `backup_failed` | INFO / ERROR | `.flowbook` / `.flowclaim` / `accountant_pack`（`kind`, `entries`, `cause`）。`accountant_pack` 只出现在导出和失败，不出现在恢复 |
 | `ai_request_done` / `ai_request_retry` / `ai_request_empty` / `ai_request_failed` | INFO / WARN / ERROR | AI 调用（`mode`, `model`, `duration_ms`, `in_chars`, `out_chars`, `reasoning_chars`, `finish_reason`, `http_status`, `drop`, `truncated`, `gear`）。HTTP 200 流结束只记一次 `ai_request_done`。`ai_request_empty` 只由 `runAssistantTurn` 记一次：网关正文为空，或解包后 `say` 与草稿卡都为空。同一次回合只走其中一条。不写提示词、回复、思维链或图片字节 |
 | `pdf_render_done` / `pdf_render_failed` | INFO / ERROR | PDF 渲染（`total_pages`, `selected_count`, `cause`）。Phase 3 由 `extractPdfReceipts` 发出 |
@@ -319,3 +321,11 @@ Android 使用 Expo SQLite serializeSync 导出数据库镜像。重置前还要
 ## 信用还款与口语提醒
 
 个人流式 JSON 只在已知信用账户上归一化重复的同一消费账户引用。还款双方必须是原话可核验的不同账户，原始金额与引文按分核对。语义提案和独立记账复核共用 10 秒预算，分别限制 2048 和 768 输出 token。请求与读体受超时信号约束，失败不重试。按 request_id 关联可选的分段计时及 assistant_posting_review，复核只记耗时与 allow、deny、invalid_review、http_failed、rate_limit、timeout 或 transport，不记原话与密钥。相对日期偏移经本机日历计算，未独立核实的日期只可预览。整日查询只为同一作用域的下一轮提供查询类型，省略事项与结果。
+
+## V1 正式使用前复核
+
+- 个人订阅规则保持数据库 v4 兼容。到期在日历提示。自动写入、生成待确认草稿另行验收。取消本地规则不终止服务商扣款。
+- 账务修改和撤销只引用本轮冻结的当前账本、原分录与原借贷行。可选的模型金额仅作一致性核对，必须是正整数分且与用户原文独立解析值相同。按钮仍需确认。重复交易确认绑定当时的候选集合。禁止单侧冲销联动凭证，已关联退款或核销时先处理关联记录。入账事务在提交前检查余额可表示性。
+- 双行支出按原实付原币及本位币双重限制退款。以累计实际退回比例按最小单位分摊，部分退款预留可表示的尾差，最后一次按原值补齐。既有历史凭证不重算。资产列表过滤余额为零的归档账户，历史明细保留。
+- 外部恢复先在临时 SQLite 中检查结构、版本、完整性、借贷平衡、币种和附件清单。纯本位币分录要求原值一致。正式库恢复需要可用账本，内部清空流程单独允许空白模板。从设置导入前明确说明替换范围。生物识别开关沿用本机状态，原有金额隐藏偏好不能被导入文件关闭。
+- 关闭当前库后在私有 `snapshots/restore-pending.zip` 暂存原库、WAL/SHM 与将被覆盖的文件，写后读回核对，完成后移除。下次启动在打开正式库前检查日志并幂等回滚，失败保留日志。此文件含账本数据，不对外分享。另有清空前快照，清空并非不可恢复擦除。没有引入数据库结构变更。重新打开账本递增会话代次，同 ID 旧操作也失效。

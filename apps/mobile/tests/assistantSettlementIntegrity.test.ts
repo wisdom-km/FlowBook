@@ -73,6 +73,14 @@ it("previews a semantic date offset and checks the separate clock before saving 
   expect(c.searchLedger("", "all")).toEqual({ok:true,days:[]});
 });
 
+it("keeps reference digits separate from an immediately adjacent Chinese amount",()=>{
+  const source="从A1还了A2二十块，帮忙记下来";
+  const proposal:PersonalPostingProposal={kind:"personal-posting",direction:"repayment",directionSource:"还了",
+    amountSource:"二十块",amountMinor:2000,source,currency:"CNY",accountRef:"A1",creditRef:"A2",description:"还了",
+    commitment:"explicit",settlement:"occurred",scope:"single"};
+  expect(postingEvidence(proposal,source,context.sentAt).date).toBeTruthy();
+  expect(postingEvidence({...proposal,amountMinor:2200},source,context.sentAt).date).toBeUndefined();
+});
 it.each([
   ["三十块钱","三十块钱",3000,true],
   ["三十块钱","三十块",3000,true],
@@ -109,6 +117,7 @@ it.each([
  ["明天下午三点或上午三点","明天下午三点","上午三点",undefined,false],
  ["明天早上九点","明天","早上九点",1,true],
  ["明儿十点","明儿","十点",1,"preview"],
+ ["明儿十点","明儿","明儿十点",1,"preview"],
  ["明儿十点","明儿","十点",32,false],
  ["明儿或后天十点","明儿","十点",1,false],
 ] as const)("does not let model day interpretations override a literal date or conflicting clock %s",async(prefix,source,timeSource,offsetDays,expected)=>{
@@ -205,4 +214,20 @@ it("traces a limited review by request id without retaining account data or key"
   expect(JSON.stringify(info.mock.calls)).not.toContain(context.text);
   expect(JSON.stringify(info.mock.calls)).not.toContain(endpoint.apiKey);
   console.info(JSON.stringify(record));
+});
+
+it("reconciles equivalent calendar days only with a fully verifiable original clock",async()=>{
+  const claim="明早九点喊我检查会员的自动续费";
+  const proposals=[["后天","明早九点"],["明天","明早八点"],["明天","明早九点"]];
+  const {controller:c}=openEnv(provider(async()=>{
+    const [source,timeSource]=proposals.shift()!;
+    return wire({action:"reminder.create",claim,source,timeSource,offsetDays:1,
+      title:"检查会员的自动续费",commitment:"explicit"});
+  }));
+  boot(c);
+  await c.sendMessage(claim);
+  await c.sendMessage(claim);
+  expect(c.localReminders("2026-12")).toEqual([]);
+  await c.sendMessage(claim);
+  expect(c.localReminders("2026-12")).toMatchObject([{date:"2026-12-27",time:"09:00"}]);
 });

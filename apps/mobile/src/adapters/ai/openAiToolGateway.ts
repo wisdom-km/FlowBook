@@ -128,7 +128,7 @@ function jsonInstruction(state: ToolRequest["recentReminderState"]) {
     '最终意图扁平JSON。否定、假设、引述或保留不变用 {"action":"none"}。问答用 answer，不明clarify。逐字引文，?缺省略。',
     'account.lookup(reference,source) 已有引用；ledger.simulate(amountMinor,source,superseded?) 仅演练，整数分，引旧金额。',
     'reminder.list_day(source,offsetDays?)整天含换日追问；仅明示完整名称用reminder.list_item(source,targetTitle,offsetDays?)。source引日期。',
-    'reminder.create(source,title,claim,commitment,timeSource?,offsetDays?,independentSource?)。source仅日期，口语相对日期必填offsetDays整数，timeSource含时段和钟点，title事项原文禁改写。claim全文，明确explicit否则uncertain。',
+    'reminder.create(source,title,claim,commitment,timeSource?,offsetDays?,independentSource?)。source仅日期，口语相对日期必填offsetDays整数，timeSource含时段和钟点，title事项原文禁改写。claim逐字等于utterance含首尾和标点，明确explicit否则uncertain。',
   ];
   if (state === undefined) {
     lines.push('示例 {"action":"reminder.create","source":"隔天","offsetDays":1,"timeSource":"晚上七点","title":"浇水","claim":"隔天晚上七点喊我浇水","commitment":"explicit"}。');
@@ -144,10 +144,10 @@ function jsonInstruction(state: ToolRequest["recentReminderState"]) {
   if (state === "cancelled") lines.push("reminder.undo(source) 恢复刚取消的事项，source 引用恢复要求。");
   const clarification = '{"action":"clarify","reason":"amount"}限amount/account/intent/posting_change，外币非整分用amount。';
   lines.push(
-    '最近普通流水改金额仅{"action":"entry.edit"}，撤销仅{"action":"entry.void"}。点名收支加direction=income/expense。非最近clarify。收支无账户默认scope=all。',
+    '按recentPostingDirection更正最近流水，普通收支改金额仅{"action":"entry.edit"}，撤销仅{"action":"entry.void"}。点名收支加direction=income/expense。非最近clarify。收支无账户默认scope=all。',
     '本地订阅subscription.add(source完整原话,title名称,accountRef本句A,cycle月monthly/年yearly,dateSource首扣日期)需人民币金额。停用subscription.cancel(source完整原话,title全名)。仅提醒用reminder.create。',
   );
-  return [...lines, financeInstruction, postingInstruction + clarification + ' 最近还款更正金额仅返回{"action":"repayment.edit"}，撤销还款仅{"action":"repayment.void"}，禁另记或演练。'].join("\n");
+  return [...lines, financeInstruction, postingInstruction + clarification + ' 最近还款改金额仅{"action":"repayment.edit"}，撤销仅{"action":"repayment.void"}，禁另记或演练。'].join("\n");
 }
 
 type RequestOutcome = "parsed" | "http_failed" | "invalid_json" | "timeout" | "transport";

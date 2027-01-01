@@ -1,3 +1,4 @@
+import { readAssetBalances, valueAssetBalances } from "./useCases/calculateAssets";
 import type { CommandContext } from "./commandContext";
 import type { LedgerTx } from "./ports/ledgerStore";
 import { draftLine } from "../domain/draftLine";
@@ -124,6 +125,10 @@ export function postJournalEntry(
     const stored: JournalLine = { ...line, entryId: entry.id };
     tx.insertLine(stored);
   }
+  // Reject unsafe running balances within the same transaction as the journal lines.
+  const balances = readAssetBalances(tx,ctx.actor,draft.workspaceId);
+  if (!balances.ok) return balances;
+  valueAssetBalances(balances.value);
   return ok(entry);
 }
 

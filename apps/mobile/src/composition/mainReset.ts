@@ -104,7 +104,7 @@ export function bindMainReset(host: UtilityHost) {
           checkedWrite(device,joinPath(dir,name),bytes);
         }
         checkedWrite(device,joinPath(dir,"ledger.flowbook"),backup.bytes);
-        const result=restoreBackup(host,blank);
+        const result=restoreBackup(host,blank,{blank:true});
         if(!result.ok) return result;
         const attachments=Object.keys(unpacked.value).filter(n=>/^(attachments|receipts)\//.test(n) &&
           isSafeRelativePath(n) && !n.includes("%"));
@@ -128,14 +128,14 @@ export function bindMainReset(host: UtilityHost) {
         if(!dir) return fail(id,"未找到清理前备份。");
         const bytes=device.fs.readBytes(joinPath(dir,"ledger.flowbook"));
         if(!bytes) return fail(id,"无法读取备份。");
-        const result=restoreBackup(host,bytes);
-        if(!result.ok) return result;
+        const chats=new Map<string,Uint8Array>();
         device.fs.mkdir(joinPath(device.filesRoot,"chats"));
         for(const rel of chatFiles(device,dir)){
           const chat=device.fs.readBytes(joinPath(dir,rel));
-          if(chat) checkedWrite(device,joinPath(device.filesRoot,rel),chat);
+          if(!chat) throw Error("MissingChat");
+          chats.set(rel,chat);
         }
-        return result;
+        return restoreBackup(host,bytes,{chats});
       } catch { return fail(id,"恢复未完整结束，请核对账本和对话。"); }
     }
   };

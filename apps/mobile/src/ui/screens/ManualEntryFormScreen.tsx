@@ -54,6 +54,7 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
   const categoryKind = kind === "income" ? "income" : "expense";
   const resolvedOther = kind === "expense" || kind === "income" ? transitionAccountId(choices, categoryKind) : otherAccountId;
   const other = choices.find((item) => item.id === resolvedOther);
+  const priced = kind === "expense" || kind === "income" || kind === "transfer" ? other : payment;
   const cross = payment !== undefined && other !== undefined && payment.currency !== other.currency;
   const chips = kind === "income" ? INCOME_CHIPS : EXPENSE_CHIPS;
   useEffect(() => {
@@ -110,7 +111,7 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
           ))}
         </ScrollView>
         <View style={[styles.amountCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          <Text style={[styles.currency, { color: theme.primary }]}>{payment?.currency ?? workspace.baseCurrency}</Text>
+          <Text style={[styles.currency, { color: theme.primary }]}>{priced?.currency ?? workspace.baseCurrency}</Text>
           <TextInput
             value={amountText}
             onChangeText={setAmountText}
@@ -155,7 +156,7 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
         <FlowTextField label="备注" value={description} onChangeText={setDescription} placeholder="这笔是什么" />
         {cross ? (
           <>
-            <FlowTextField label={kind === "transfer" ? "实际转出" : "实际扣款"} value={settledText} onChangeText={setSettledText} keyboardType="decimal-pad" placeholder="实扣或实到金额" />
+            <FlowTextField label={`${kind === "transfer" ? "实际转出" : kind === "income" ? "实际到账" : "实际扣款"}（${payment?.currency}）`} value={settledText} onChangeText={setSettledText} keyboardType="decimal-pad" placeholder="实扣或实到金额" />
             <Text style={[styles.muted, { color: theme.inkMuted }]}>{rateText === null ? "填写两边金额后显示锁定汇率" : `锁定汇率 ${rateText}`}</Text>
           </>
         ) : null}

@@ -30,8 +30,8 @@ type SelectionEvidence = Pick<ReminderProposalTarget, "targetDateSource" | "targ
 export type AssistantDecision =
   | FinanceProposal
   | { kind:"subscription-change"; operation:"add"|"cancel"; name:string; source:string; accountRef?:string; cycle?:"monthly"|"yearly"; dateSource?:string }
-  | { kind:"entry-change"; operation:"edit"|"void"; source:string; direction:"income"|"expense"|"latest" }
-  | { kind:"repayment-change"; operation:"edit"|"void"; source:string }
+  | { kind:"entry-change"; amountMinor?:number; operation:"edit"|"void"; source:string; direction:"income"|"expense"|"latest" }
+  | { kind:"repayment-change"; amountMinor?:number; operation:"edit"|"void"; source:string }
   | PersonalPostingProposal
   | { readonly kind: "tool"; readonly call: AssistantToolCall; readonly source: string; readonly superseded?: string }
   | { readonly kind: "reminder-list"; readonly date: string; readonly source: string; readonly querySource: string; readonly offsetDays?: number; readonly targetTitle?: string }
@@ -183,16 +183,19 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
       typeof accountRef === "string" && source.includes(accountRef)
       ? {kind:"subscription-change",operation:"add",source,name:title,accountRef,cycle,dateSource} : null;
   }
-  if (name === "entry.change") {
+  if (name === "entry.change" || name === "ledger.change") {
     const operation = stringToken(args.get("operation"));
+    const raw = args.get("amountMinor");
+    const amountMinor = Number(raw);
+    if ((operation !== "edit" && operation !== "void") || args.size !== (raw === undefined ? 3 : 4)) return null;
+    if (raw !== undefined && (operation !== "edit" || !Number.isSafeInteger(amountMinor) ||
+        amountMinor <= 0 || String(amountMinor) !== raw)) return null;
+    const evidence = raw === undefined ? {} : {amountMinor};
+    if (name === "ledger.change") return stringToken(args.get("target")) === "latest"
+      ? {kind:"repayment-change",operation,source,...evidence} : null;
     const direction = stringToken(args.get("direction"));
-    return args.size === 3 && (direction === "income" || direction === "expense" || direction === "latest") &&
-      (operation === "edit" || operation === "void") ? {kind:"entry-change",operation,direction,source} : null;
-  }
-  if (name === "ledger.change") {
-    const operation = stringToken(args.get("operation"));
-    return args.size === 3 && stringToken(args.get("target")) === "latest" && (operation === "edit" || operation === "void")
-      ? { kind:"repayment-change", operation, source } : null;
+    return direction === "income" || direction === "expense" || direction === "latest"
+      ? {kind:"entry-change",operation,direction,source,...evidence} : null;
   }
   if (name === "ledger.post") return readPersonalPostingProposal(args, source);
   if (name === "finance.read") return readFinanceProposal(args, source);

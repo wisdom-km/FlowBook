@@ -72,15 +72,20 @@ export function normalizeAssistantJson(text: string, context: JsonRequestContext
   if (!fields.has("action")) return text;
   const action = stringToken(fields.get("action"));
   if (typeof action !== "string") return null;
-  if (action === "entry.edit" || action === "entry.void") {
-    const direction = fields.size === 1 ? "latest" : stringToken(fields.get("direction"));
-    if (fields.size > 2 || (direction !== "income" && direction !== "expense" && direction !== "latest")) return null;
-    return JSON.stringify({name:"entry.change",arguments:{operation:action==="entry.edit"?"edit":"void",direction,source:context.utterance}});
-  }
-  if (action === "repayment.edit" || action === "repayment.void") {
-    if (fields.size !== 1) return null;
-    return JSON.stringify({name:"ledger.change",arguments:{operation:action==="repayment.edit"?"edit":"void",
-      target:"latest",source:context.utterance}});
+  if (action === "entry.edit" || action === "entry.void" || action === "repayment.edit" || action === "repayment.void") {
+    const repayment = action === "repayment.edit" || action === "repayment.void";
+    const operation = action === "entry.edit" || action === "repayment.edit" ? "edit" : "void";
+    const direction = fields.has("direction") ? stringToken(fields.get("direction")) : "latest";
+    const amount = fields.get("amountMinor");
+    if ((repayment && fields.has("direction")) ||
+        Array.from(fields.keys()).some(key=>!["action","direction","amountMinor"].includes(key)) ||
+        (direction !== "income" && direction !== "expense" && direction !== "latest")) return null;
+    const amountMinor = Number(amount);
+    if (amount !== undefined && (operation !== "edit" || !Number.isSafeInteger(amountMinor) ||
+        amountMinor <= 0 || String(amountMinor) !== amount)) return null;
+    return JSON.stringify({name:repayment ? "ledger.change" : "entry.change",arguments:{
+      operation,...(repayment ? {target:"latest"} : {direction}),source:context.utterance,
+      ...(amount === undefined ? {} : {amountMinor})}});
   }
   if (passive.has(action)) {
     if (fields.size === 1) return JSON.stringify({ kind: action });
@@ -97,8 +102,22 @@ export function normalizeAssistantJson(text: string, context: JsonRequestContext
     args.set(key, token);
   }
 
-  const source = stringToken(args.get("source"));
-  if (typeof source !== "string" || !source.trim() || source.length > 2000 || !context.utterance.includes(source)) return null;
+  const quoted = stringToken(args.get("source"));
+  if (typeof quoted !== "string" || !quoted.trim() || quoted.length > 2000) return null;
+  let source = quoted;
+  if (!context.utterance.includes(source)) {
+    // A normalized day alone cannot authorize a write. Require a literal, standalone
+    // date + clock that independently resolves and agrees with the proposed day.
+    const literal = stringToken(args.get("timeSource"));
+    if (action !== "reminder.create" || typeof literal !== "string" || !literal.trim() ||
+        !context.utterance.includes(literal) || !expandCompactDayPart(literal).startsWith(source)) return null;
+    const sent = new Date(context.sentAt ?? "");
+    const day = scheduleEvidence(source,sent);
+    const full = scheduleEvidence(literal,sent);
+    if (!day?.suggestedTime || !full || full.suggestedTime || day.date !== full.date) return null;
+    source = literal;
+    args.set("source", JSON.stringify(literal));
+  }
   // A credit purchase has one account. A repeated identifier must denote that exact
   // credit account in this request. Never infer a missing repayment endpoint.
   if (action === "ledger.post" && stringToken(args.get("direction")) === "expense" && args.has("creditRef")) {
@@ -128,8 +147,15 @@ export function normalizeAssistantJson(text: string, context: JsonRequestContext
     name = "reminder.list";
   } else if (action === "reminder.create") {
     const rawClock = stringToken(args.get("timeSource"));
-    const clock = typeof rawClock === "string" ? rawClock : undefined;
+    let clock = typeof rawClock === "string" ? rawClock : undefined;
     if (args.has("timeSource") && (!clock?.trim() || !context.utterance.includes(clock))) return null;
+    if (clock && args.has("offsetDays") && clock.startsWith(source) && !scheduleEvidence(clock,now)) {
+      const remainder = clock.slice(source.length).trim();
+      const separate = scheduleEvidence(remainder, now, true);
+      if (!separate || separate.suggestedTime || !separate.time) return null;
+      clock = remainder;
+      args.set("timeSource", JSON.stringify(clock));
+    }
     const fullClock = clock && clock.startsWith(source) ? clock : undefined;
     const overlap = !!clock && source.includes(clock);
     if (fullClock) {
@@ -140,7 +166,7 @@ export function normalizeAssistantJson(text: string, context: JsonRequestContext
       if (!combined || combined.suggestedTime || (day && combined.date !== day.date)) return null;
       args.set("source", JSON.stringify(fullClock));
       args.delete("timeSource");
-    } else if (overlap) {
+    } else if (clock && overlap) {
       const combined = scheduleEvidence(source, now);
       const separate = scheduleEvidence(clock, now, true);
       if (!combined || !separate || combined.suggestedTime || separate.suggestedTime ||

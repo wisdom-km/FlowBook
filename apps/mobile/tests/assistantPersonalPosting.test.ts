@@ -1,4 +1,4 @@
-import { domainError, err, type AiGatewayPort } from "@flowbook/core";
+import { domainError, err, normalizeAssistantJson, type AiGatewayPort } from "@flowbook/core";
 import { expect, it, vi } from "vitest";
 import { testGateway } from "../src/composition/testSpacePorts";
 import { account, must, mustPost, openBooks, yes } from "./dailyBooksFixture";
@@ -235,7 +235,7 @@ it("checks the offline posting fixtures against the local date and duplicate gat
 
 function changingFixture() {
   const baseline = gateway(expense,"json");
-  let change: Record<string,string> | undefined;
+  let change: Record<string,string|number> | undefined;
   const env = postingFixture({...baseline,
     async *proposeAssistantTool(request) {
       if (!change) {
@@ -248,7 +248,7 @@ function changingFixture() {
       yield {type:"complete"};
     },
   });
-  return {...env, propose:(next:Record<string,string>)=>{change=next;}};
+  return {...env, propose:(next:Record<string,string|number>)=>{change=next;}};
 }
 
 it("edits only the verified expense and invalidates its other pending card", async()=>{
@@ -301,4 +301,34 @@ it("adds one local recurring plan, ignores a duplicate confirmation and cancels 
   expect(rules()[0]?.status).toBe("cancelled");
   expect(must(store.listEntries(actor,"ws-p"))).toEqual([]);
   expect(must(store.listRecurringRules(actor,"ws-c"))).toEqual([]);
+});
+
+it("never adopts a model-supplied correction amount without exact independent evidence",async()=>{
+  const {controller:c,store,actor,propose}=changingFixture();
+  await c.sendMessage(paid);
+  const change={name:"entry.change",operation:"edit",direction:"latest"};
+  propose({...change,amountMinor:3100});
+  expect(await c.sendMessage("把刚才那笔改成30元")).toMatchObject({cards:[]});
+  propose({...change,amountMinor:3000});
+  const r=await c.sendMessage("把刚才那笔改成30元");
+  if (!("cards" in r)) throw Error("preview missing");
+  expect(r.cards).toHaveLength(1);
+  expect(must(store.listEntries(actor,"ws-p"))).toHaveLength(1);
+  expect(c.resolveAssistantSimulation(r.cards[0]!.id,"confirm")).toBe("confirmed");
+  expect(c.accountDetail("cash")).toMatchObject({balanceMinor:497000});
+});
+
+it("validates redundant minor-unit evidence in the flat wire contract",()=>{
+  const decode=(fragment:string,action="entry.edit")=>
+    normalizeAssistantJson(`{"action":"${action}",${fragment}}`,{utterance:"改为30元"});
+  expect(decode('"amountMinor":3000')).toContain('"amountMinor":3000');
+  for(const value of ["-1","0","3000.0","3e3",'"3000"',"true","9007199254740992"]){
+    expect(decode('"amountMinor":'+value)).toBeNull();
+  }
+  expect(decode('"amountMinor":3000',"entry.void")).toBeNull();
+  expect(decode('"amountMinor":3000',"repayment.edit")).toContain('"amountMinor":3000');
+  expect(decode('"amountMinor":3000',"repayment.void")).toBeNull();
+  expect(decode('"amountMinor":3e3',"repayment.edit")).toBeNull();
+  expect(decode('"direction":"expense"',"repayment.edit")).toBeNull();
+  expect(decode('"amountMinor":3000,"accountRef":"A2"')).toBeNull();
 });

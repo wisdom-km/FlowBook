@@ -103,7 +103,12 @@ export function bindAssistantFinance(deps: AppControllerDeps) {
       pendingAccountScope = undefined;
       if (decision.source !== text) return { text: "请明确本次要查询的账户、日期或范围。" };
       const priorQuery = previous?.scope === scope && previous.query.kind === decision.queryKind ? previous.query : undefined;
-      const earlier = decision.continuation ? priorQuery : undefined;
+      // A repeated, exact account ID and a new period can carry the same bill filters.
+      // Never use the two-card balance history to infer a billed account.
+      const sameBillAccount = priorQuery?.kind === "bills" && priorQuery.accountIds?.length === 1 &&
+        !!decision.period && !!decision.accountRef && !decision.secondAccountRef && !decision.accountTitle &&
+        decision.scope !== "all" && refs.get(decision.accountRef) === priorQuery.accountIds[0];
+      const earlier = decision.continuation || sameBillAccount ? priorQuery : undefined;
       const proposedPair = [decision.accountRef, decision.secondAccountRef].map(ref => ref && refs.get(ref));
       const recentPair = priorQuery?.kind === "balances" ? previous!.recentAccounts : [];
       const samePair = recentPair.length === 2 && recentPair.every(id => proposedPair.includes(id));

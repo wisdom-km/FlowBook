@@ -2,6 +2,7 @@ import { supportsArkKimiLowReasoning } from "@flowbook/core";
 import type { AppLogger, DomainError, ModelProbeSuccess, Result } from "@flowbook/core";
 import { exportFlowbook } from "../adapters/backup/flowbookExport";
 import { importFlowclaim } from "../adapters/backup/flowclaimArchive";
+import { recoverInterruptedRestore } from "../adapters/backup/restoreJournal";
 import { restoreFlowbook } from "../adapters/backup/flowbookRestore";
 import { loadAiConfig, saveAiConfig } from "../adapters/secrets/aiConfigStore";
 import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
@@ -167,7 +168,7 @@ export function exportBackup(host: UtilityHost): BytesView | ScreenFailure {
   return { ok: true, requestId, bytes: packed.value.bytes };
 }
 
-export function restoreBackup(host: UtilityHost, bytes: Uint8Array): DoneView | ScreenFailure {
+export function restoreBackup(host: UtilityHost, bytes: Uint8Array, recovery?: { blank?: true; chats?: ReadonlyMap<string,Uint8Array> }): DoneView | ScreenFailure {
   const device = host.deps.device;
   const requestId = host.deps.requestId();
   if (device?.testOnly) return fail(requestId, "测试空间不接收密钥或外部数据包，也不导出通用备份。");
@@ -175,9 +176,9 @@ export function restoreBackup(host: UtilityHost, bytes: Uint8Array): DoneView | 
     return fail(requestId, "当前环境没有备份端口。");
   }
   const pack = joinPath(device.filesRoot, "restore-pack.flowbook");
-  device.fs.writeBytes(pack, bytes);
   let closed = false;
   try {
+    device.fs.writeBytes(pack, bytes);
     const restored = restoreFlowbook({
       fs: device.fs,
       packagePath: pack,
@@ -185,10 +186,34 @@ export function restoreBackup(host: UtilityHost, bytes: Uint8Array): DoneView | 
       filesRoot: device.filesRoot,
       snapshotDir: joinPath(device.filesRoot, "snapshots"),
       now: () => new Date(host.deps.now()),
-      prepareDatabase: (temp) => {
+      recoveryFiles: recovery?.chats,
+      prepareDatabase: (temp, files) => {
         const opened = device.openAt(temp);
         try {
           assertWorkspacesReadable(opened.db);
+          const db = opened.db;
+          const check = db.getFirstSync("PRAGMA quick_check");
+          if (!check || typeof check !== "object" || !("quick_check" in check) || check.quick_check !== "ok" ||
+              db.getAllSync("PRAGMA foreign_key_check").length ||
+              (!recovery?.blank && !db.getFirstSync("SELECT 1 FROM workspaces WHERE archived_at IS NULL")) ||
+              db.getFirstSync(`SELECT e.id FROM journal_entries e LEFT JOIN journal_lines l ON e.id=l.entry_id
+                LEFT JOIN accounts a ON a.id=l.account_id LEFT JOIN workspaces w ON w.id=e.workspace_id GROUP BY e.id
+                HAVING COUNT(l.id)<2 OR SUM(CASE WHEN l.direction='debit' THEN l.base_amount_minor ELSE -l.base_amount_minor END)<>0
+                  OR MAX(a.id IS NULL OR w.id IS NULL OR a.workspace_id<>e.workspace_id OR a.currency<>l.currency
+                    OR typeof(l.amount_minor)<>'integer' OR l.amount_minor NOT BETWEEN 1 AND 9007199254740991
+                    OR typeof(l.base_amount_minor)<>'integer' OR l.base_amount_minor NOT BETWEEN 1 AND 9007199254740991
+                    OR typeof(l.exchange_rate_e6)<>'integer' OR l.exchange_rate_e6 NOT BETWEEN 1 AND 9007199254740991
+                    OR l.direction NOT IN ('debit','credit'))>0
+                  OR (MIN(l.currency)=w.base_currency AND MAX(l.currency)=w.base_currency
+                    AND MAX(l.amount_minor<>l.base_amount_minor OR l.exchange_rate_e6<>1000000)>0) LIMIT 1`)) {
+            throw Error("LedgerIntegrity");
+          }
+          const paths = new Set(files);
+          for (const row of db.getAllSync("SELECT DISTINCT rel_path FROM attachments")) {
+            if (!row || typeof row !== "object" || !("rel_path" in row) || typeof row.rel_path !== "string" ||
+                !paths.delete(row.rel_path)) throw Error("AttachmentMismatch");
+          }
+          if (paths.size) throw Error("UnexpectedAttachment");
         } finally {
           opened.close();
         }
@@ -208,6 +233,7 @@ export function restoreBackup(host: UtilityHost, bytes: Uint8Array): DoneView | 
       requestId,
     });
     const reopen = (): void => {
+      recoverInterruptedRestore(device);
       const opened = device.openAt(device.dbPath);
       host.adoptStore(opened.store);
       host.setDatabase(opened.db);
@@ -224,8 +250,12 @@ export function restoreBackup(host: UtilityHost, bytes: Uint8Array): DoneView | 
       host.deps.logger.warn("reminder_failed", requestId, "mobile.reminder", { reason_code: "schedule_unavailable" });
     });
     return { ok: true, requestId, message: "已按备份恢复账本。" };
+  } catch {
+    host.deps.logger.warn("backup_failed",requestId,"mobile.settings",{reason_code:"restore_io"});
+    return fail(requestId,"恢复文件读写失败，请检查存储空间与安全快照。");
   } finally {
-    device.fs.remove(pack);
+    try { device.fs.remove(pack); }
+    catch { host.deps.logger.warn("backup_failed",requestId,"mobile.settings",{reason_code:"temp_cleanup"}); }
   }
 }
 

@@ -19,7 +19,7 @@ import {
   type Workspace,
 } from "@flowbook/core";
 import type { AppLedger } from "./appLedger";
-import { commandOf } from "./controllerSupport";
+import { commandOf, financeDay } from "./controllerSupport";
 import { notPosted, type PostOutcome } from "./invoicePost";
 import { rateLabel } from "./ledgerQuery";
 import type { EntryFormInput, EntryKindName, RatePreviewInput, RatePreviewModel } from "../ui/model/dailyModels";
@@ -217,6 +217,9 @@ export function postEntryForm(env: FormEnv, workspace: Workspace, input: EntryFo
   const dated = parseIsoDate(input.txDate);
   if (!dated.ok) {
     return notPosted(env.requestId, dated.error.reasonCode, dated.error.message);
+  }
+  if (input.txDate > financeDay(env.nowIso, workspace.type)) {
+    return notPosted(env.requestId,"rejected","不能提前记入未来流水，请检查日期或设置提醒。");
   }
   if (input.description.trim().length === 0) {
     return notPosted(env.requestId, "rejected", "描述不能是空白。");
