@@ -67,7 +67,8 @@ function balances(env: FinanceEnv, accounts: readonly Account[], query: Extract<
     const groupAmount = account.groupKind === "liability" ? subtractMinor(0, amountMinor) : amountMinor;
     groups.set(account.currency, addMinor(groups.get(account.currency) ?? 0, groupAmount));
   }
-  return { kind: "balances" as const, asOf: today, ...pageOf(rows, page),
+  return { kind: "balances" as const, asOf: today, liabilitiesOnly: rows.length > 0 && rows.every(row => row.groupKind === "liability"),
+    includesDebt: rows.some(row => row.groupKind === "liability"), ...pageOf(rows, page),
     groups: [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amountMinor]) => ({ currency, amountMinor })) };
 }
 

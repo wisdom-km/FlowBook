@@ -18,7 +18,7 @@ export interface PostingReceipt {
   readonly entryId: string;
   readonly amountMinor: number;
   readonly currency: "CNY";
-  readonly direction: "income" | "expense";
+  readonly direction: "income" | "expense" | "repayment";
   readonly txDate: string;
   readonly replayed: boolean;
   readonly status: "posted" | "voided";

@@ -17,6 +17,7 @@ import { addMinor, subtractMinor } from "../domain/money";
 import { REASON, domainError, err, ok, type DomainError, type Result } from "../domain/result";
 
 export interface PairSpec {
+  readonly importFingerprint?: string;
   readonly entryId: string;
   readonly workspaceId: string;
   readonly entryKind: EntryKind;
@@ -211,6 +212,7 @@ export function postBalancedPair(tx: LedgerTx, ctx: CommandContext, spec: PairSp
     categoryId: spec.categoryId,
     categoryKind: spec.categoryKind,
     source: spec.source,
+    importFingerprint: spec.importFingerprint ?? null,
     linkedEntryId: spec.linkedEntryId,
     parentEntryId: spec.parentEntryId,
     lines: [debit, credit],

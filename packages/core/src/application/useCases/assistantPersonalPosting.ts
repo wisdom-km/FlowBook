@@ -5,12 +5,16 @@ import { runCommand } from "../runCommand";
 import { buildStandardDraft } from "../standardDraft";
 import type { Account, JournalEntry, JournalLine } from "../../domain/ledgerTypes";
 import { REASON, domainError, err, ok, type DomainError, type Result } from "../../domain/result";
-import { voidEntryInTransaction, type PostStandardInput } from "./postEntry";
+import { nativeBalance } from "../../domain/accountBalance";
+import { transferInTransaction, voidEntryInTransaction, type PostStandardInput } from "./postEntry";
 
 export const ASSISTANT_PERSONAL_SOURCE = "assistant-personal-cny-v1";
 
 export type AssistantPersonalStandardInput = Pick<PostStandardInput,
-  "entryId" | "workspaceId" | "txDate" | "description" | "categoryKind" | "paymentAccountId" | "categoryAccountId" | "amountMinor"> & {
+  "entryId" | "workspaceId" | "txDate" | "description" | "paymentAccountId" | "amountMinor"> & (
+    | { categoryKind: PostStandardInput["categoryKind"]; categoryAccountId: string; creditPurchase?: boolean }
+    | { categoryKind: null; repaymentAccountId: string }
+  ) & {
     readonly commandKey: string;
     readonly approvedDuplicate?: DuplicateSnapshot;
   };
@@ -33,7 +37,10 @@ function internalAccount(account: Account, direction: PostStandardInput["categor
 }
 
 function paymentLine(lines: readonly JournalLine[], input: AssistantPersonalStandardInput): JournalLine | undefined {
-  const direction = input.categoryKind === "expense" ? "credit" : "debit";
+  if (input.categoryKind === null && (lines.length !== 2 || !lines.some(line =>
+    line.accountId === input.repaymentAccountId && line.direction === "debit" &&
+    line.amountMinor === input.amountMinor && line.currency === "CNY"))) return undefined;
+  const direction = input.categoryKind === "income" ? "debit" : "credit";
   return lines.find(line => line.accountId === input.paymentAccountId && line.direction === direction && line.currency === "CNY");
 }
 
@@ -42,17 +49,23 @@ export function postAssistantPersonal(
   ctx: CommandContext,
   input: AssistantPersonalStandardInput,
 ): Result<AssistantPersonalPosting, DomainError> {
-  return runCommand<AssistantPersonalPosting>(store, ctx, "standard", tx => {
+  const kind = input.categoryKind === null ? "transfer" : "standard";
+  return runCommand<AssistantPersonalPosting>(store, ctx, kind, tx => {
     const workspace = tx.getWorkspace(ctx.actor, input.workspaceId);
     if (!workspace.ok) return workspace;
     const accounts = tx.listAccounts(ctx.actor, workspace.value.id);
     if (!accounts.ok) return accounts;
     const payment = accounts.value.find(account => account.id === input.paymentAccountId);
-    const categories = accounts.value.filter(account => internalAccount(account, input.categoryKind));
+    const target = input.categoryKind === null ? accounts.value.find(a => a.id === input.repaymentAccountId) : undefined;
+    const category = input.categoryKind;
+    const categories = category && accounts.value.filter(account => internalAccount(account, category));
+    const purchase = input.categoryKind === "expense" && input.creditPurchase;
+    const validPair = input.categoryKind === null
+      ? target?.groupKind === "liability" && target.archivedAt === null && target.currency === "CNY"
+      : categories?.length === 1 && categories[0]?.id === input.categoryAccountId && payment?.id !== input.categoryAccountId;
     if (workspace.value.type !== "personal" || workspace.value.archivedAt !== null || workspace.value.baseCurrency !== "CNY" ||
-        payment?.archivedAt !== null || payment?.currency !== "CNY" || payment?.groupKind !== "liquid" ||
-        internalAccount(payment, "income") || internalAccount(payment, "expense") || categories.length !== 1 ||
-        categories[0]?.id !== input.categoryAccountId || payment.id === input.categoryAccountId ||
+        payment?.archivedAt !== null || payment?.currency !== "CNY" || payment?.groupKind !== (purchase ? "liability" : "liquid") ||
+        internalAccount(payment, "income") || internalAccount(payment, "expense") || !validPair ||
         !/^[a-f0-9]{16}$/.test(input.commandKey)) {
       return err(domainError(REASON.workspaceForbidden, "请核对当前个人账本及人民币收付账户。"));
     }
@@ -64,14 +77,14 @@ export function postAssistantPersonal(
       const lines = tx.listEntryLines(ctx.actor, old.id);
       if (!lines.ok) return lines;
       const matching = paymentLine(lines.value, input);
-      if (old.createdBy !== ctx.actor.userId || old.txDate !== input.txDate || old.categoryKind !== input.categoryKind ||
+      if (old.entryKind !== kind || old.createdBy !== ctx.actor.userId || old.txDate !== input.txDate || old.categoryKind !== input.categoryKind ||
           matching?.amountMinor !== input.amountMinor) return err(domainError(REASON.unbalancedEntry, "原请求已有不同账本结果，请查看流水。"));
       return ok({ kind: "receipt", entry: old, amountMinor: matching.amountMinor, replayed: true });
     }
     const duplicate = input.approvedDuplicate;
     if (duplicate) {
       const current = entries.value.find(entry => entry.id === duplicate.id);
-      if (!current || current.entryKind !== "standard" || current.approvalStatus !== duplicate.status ||
+      if (!current || current.entryKind !== kind || current.approvalStatus !== duplicate.status ||
           (duplicate.status !== "posted" && !(duplicate.status === "voided" && current.source === ASSISTANT_PERSONAL_SOURCE)) ||
           current.description !== duplicate.description || current.categoryId !== duplicate.categoryId ||
           current.txDate !== input.txDate || current.categoryKind !== input.categoryKind) {
@@ -85,7 +98,7 @@ export function postAssistantPersonal(
     }
     for (const entry of entries.value) {
       // Corrections keep the superseded debit. A paraphrase must not silently post that amount again.
-      if (entry.entryKind !== "standard" || entry.txDate !== input.txDate ||
+      if (entry.entryKind !== kind || entry.txDate !== input.txDate ||
           entry.categoryKind !== input.categoryKind || entry.id === duplicate?.id) continue;
       const status = entry.approvalStatus;
       if (status !== "posted" && !(status === "voided" && entry.source === ASSISTANT_PERSONAL_SOURCE)) continue;
@@ -96,6 +109,19 @@ export function postAssistantPersonal(
           id: entry.id, status, description: entry.description, categoryId: entry.categoryId,
         } });
       }
+    }
+    if (input.categoryKind === null) {
+      if (!target) return err(domainError(REASON.notFound, "未找到待还账户。"));
+      const lines = tx.listAccountLines(ctx.actor, target.id);
+      if (!lines.ok) return lines;
+      if (input.amountMinor > nativeBalance(target, lines.value)) {
+        return err(domainError(REASON.unbalancedEntry, "还款超过本机记录的当前欠款，请先核对期初欠款和流水。"));
+      }
+      const posted = transferInTransaction(tx, ctx, { entryId: input.entryId, workspaceId: input.workspaceId,
+        txDate: input.txDate, accrualPeriod: input.txDate.slice(0,7), description: input.description,
+        fromAccountId: payment.id, toAccountId: target.id, fromAmountMinor: input.amountMinor, toAmountMinor: input.amountMinor },
+        { source: ASSISTANT_PERSONAL_SOURCE, importFingerprint: fingerprint });
+      return posted.ok ? ok({ kind: "receipt", entry: posted.value, amountMinor: input.amountMinor, replayed: false }) : posted;
     }
     const draft = buildStandardDraft(tx, ctx, { ...input, accrualPeriod: input.txDate.slice(0, 7), categoryId: null });
     if (!draft.ok) return draft;

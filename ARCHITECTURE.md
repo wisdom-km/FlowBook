@@ -292,3 +292,10 @@ D:\FlowBook
 ### 个人真机测试与到期处理
 测试空间默认本机替身。仅在明确选择本次联网后使用已有 Ark Kimi 对话凭据，限定流式工具及独立语义复核。工具上下文和读写全部沿用测试数据库、测试文件与测试日志。离开后失效，禁用外部文件、识票、备份与通用聊天。沿用 assistant_tool_pilot / assistant_posting_review 日志，仅记请求号与结构化结果。
 到期未处理按 notify_at 判定，用户确认复用 dismissed 状态与 revision，事件 reminder_saved。不会扣款或改变订阅。负债使用现有 credit_limit_minor、billing_day、due_day 和复式分录，日历为还款日提示，不推断银行应还账单。
+## 信用记账调用链
+
+prepareAccountContext 根据当前账本档案映射账户名称、预设别名与尾号，按账户 ID 去重，临时引用与紧邻数字分词。仅向模型补充临时信用账户引用。ledger.post 的 repayment 动作要求 accountRef 与 creditRef 分别为流动账户与信用账户，本句双引用、金额和日期须可复算，独立语义复核通过才执行。还款描述只按本机两端账户生成。postAssistantPersonal 在事务内校验原指令指纹、双方分录与既有欠款，复用 transferInTransaction。原话回查已冲销记录，不复活旧交易。仅余额查询可继承最近已入账的账户，无法用上下文完成扣款授权。
+
+真实回归使用已有 FLOWBOOK_LAB_TEST 安全注入方式，FLOWBOOK_CREDIT_SUITE 取 cards 或 wallets，分别运行 pnpm --dir apps/mobile exec vitest run --config vitest.credit-live.config.mts。仅使用合成数据和真实方舟 Kimi，另存每步余额及动作类型，限制每组最多 20 次 HTTP 调用，不自动重试。
+
+同一会话中，从单一账户余额追问账单时，只有模型延续该账户或明确引用已展示的同一账户才沿用。全部账户汇总清除单卡范围，不将查询上下文当作下一笔还款的账户授权。

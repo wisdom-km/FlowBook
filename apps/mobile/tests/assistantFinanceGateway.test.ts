@@ -1,5 +1,6 @@
 import { domainError, err, type AiGatewayPort } from "@flowbook/core";
 import { expect, it, vi } from "vitest";
+import { openEnv, boot } from "./phase14ScanFixture";
 import { account, must, mustPost, openBooks, rule, yes } from "./dailyBooksFixture";
 
 function fixture(queries: readonly object[], mode: "json" | "native" = "json") {
@@ -217,4 +218,18 @@ it("uses a complete ISO endpoint pair without a redundant model period and rejec
   });
   expect(await controller.sendMessage("2026-12-01 到 2026-12-10 重算账单")).not.toHaveProperty("financeRead");
   expect(await controller.sendMessage("2026-12-01 到 2026-12-10 看余额")).not.toHaveProperty("financeRead");
+});
+
+it.each(["json","native"] as const)("carries only the last balance account into a %s bill follow-up", async mode=>{
+  const {gateway}=fixture([{queryKind:"balances",accountRef:"A1"},
+    {queryKind:"bills",accountRef:"A1",period:"current_month"},
+    {queryKind:"bills",scope:"all",period:"current_month"}],mode);
+  const {controller}=openEnv(gateway);
+  boot(controller);
+  const account = controller.createAccountFromPicker({name:"现金户",last4:"",currency:"CNY",groupKind:"liquid",
+    openingBalanceText:"100",includeInNetWorth:true,presetCode:null});
+  expect(account.ok).toBe(true);
+  await controller.sendMessage("现金户余额");
+  expect(await controller.sendMessage("这个月净支出呢？")).toMatchObject({financeRead:{source:expect.stringContaining("现金户")}});
+  expect(await controller.sendMessage("那全部账户加起来呢？")).toMatchObject({financeRead:{source:expect.stringContaining("全部账户")}});
 });

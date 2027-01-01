@@ -25,7 +25,7 @@ const reminderTargetProperties = {
 const reminderTargetRequired = ["targetKind", "targetSource"];
 const financeInstruction = "finance.read(queryKind,source,accountRef?,secondAccountRef?,accountTitle?,scope?,period?,month?,periodSource?,startDate?,endDate?,categoryTitle?,categoryScope?,subscriptionTitle?,currency?,continuation?,page?)。本机只读：balances 是时点余额，不能带期间。bills 是期间消费、收入、退款或净支出。subscriptions 是订阅计划和估算。account_identity 核对币种。source=完整原话；A 引用指定账户，scope=all 表示全账户。类别与事项逐字；全部分类用 categoryScope=all。相对月份只给 period=current_month/previous_month/next_month；全年用 current_year。明确月份仅给 month=YYYY-MM 和逐字 periodSource；range 仅用于明确起止日期。追问 continuation=previous；pendingAccount 后有 A 引用则查余额；合计用近期两个引用。";
 
-const postingInstruction = "ledger.post 仅限明确要求记已发生单笔人民币收支。source=完整原话，direction=income/expense，directionSource、amountSource、description逐字，amountMinor=整数分，currency=CNY，accountRef=原话唯一A引用，commitment=explicit，settlement=occurred，scope=single；仅有明确日期才给date=YYYY-MM-DD和dateSource原文。条件、撤回、计划、演练、多笔禁记。更正撤销用clarify reason=posting_change。";
+const postingInstruction = "ledger.post 仅明确授权已发生单笔。source=完整utterance，direction=income/expense/repayment，逐字directionSource动作、amountSource含单位、description用途或动作，amountMinor整数分，currency=CNY，accountRef收付A。信用消费expense；仅还款另给creditRef信用A，两账户须本句明示。任一缺失或不唯一只返回clarify，reason=account，禁止猜测或补空字段。commitment=explicit，settlement=occurred，scope=single。明确日期才给date及dateSource。计划、多笔禁记。";
 
 const tools = [
   { type: "function", function: { name: "reminder_snooze", description: "用户要求已响事项稍后再响时，提议延后 5 分钟。用户要求其他间隔时澄清。",
@@ -63,7 +63,7 @@ const tools = [
   { type: "function", function: { name: "ledger_post", description: "单笔已发生且用户明确授权记录的人民币收支，软件有独立写入核验。",
     parameters: { type: "object", additionalProperties: false,
       required: ["source", "direction", "directionSource", "amountMinor", "amountSource", "currency", "accountRef", "description", "commitment", "settlement", "scope"],
-      properties: { source: { type: "string" }, direction: { enum: ["income", "expense"] }, directionSource: { type: "string" },
+      properties: { source: { type: "string" }, direction: { enum: ["income", "expense", "repayment"] }, creditRef: {type:"string"}, directionSource: { type: "string" },
         amountMinor: { type: "integer", minimum: 1 }, amountSource: { type: "string" }, currency: { const: "CNY" },
         accountRef: { type: "string" }, date: { type: "string" }, dateSource: { type: "string" }, description: { type: "string" },
         commitment: { enum: ["explicit", "uncertain"] }, settlement: { enum: ["occurred", "uncertain"] }, scope: { enum: ["single", "uncertain"] } } } } },
@@ -137,7 +137,7 @@ function jsonInstruction(state: ToolRequest["recentReminderState"]) {
     if (state === "fired") lines.push("reminder.snooze 同取消字段，仅已响提醒延后五分钟。");
   }
   if (state === "cancelled") lines.push("reminder.undo(source) 恢复刚取消的事项，source 引用恢复要求。");
-  const clarification = '仅用{"action":"clarify","reason":"amount"}，仅amount/account/intent/posting_change。外币或非整分用amount，无唯一A用account。';
+  const clarification = '{"action":"clarify","reason":"amount"}限amount/account/intent/posting_change，外币非整分用amount。';
   return [...lines, financeInstruction, postingInstruction + clarification].join("\n");
 }
 
@@ -172,7 +172,7 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
     (endpoint.assistantToolReasoning === "low" && supportsArkKimiLowReasoning(endpoint) ? "low" : undefined);
   async function* proposeAssistantTool(request: ToolRequest): AsyncGenerator<AssistantToolFrame> {
     const timing = options?.diagnostics && logger ? createAssistantTiming() : undefined;
-    if (!allowed(request.requestId)) return;
+    if (!allowed(request.requestId)) { yield {type:"failure", reason:"rate_limit"}; return; }
     const mark = (stage: AssistantTimingStage) => {
       timing?.mark(stage);
       if (streaming) options?.onStreamPhase?.(stage);
@@ -186,7 +186,7 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
       ...(reasoning === "low" ? { reasoning_effort: "low" } :
         reasoning === "off" ? { thinking: { type: "disabled" } } : {}),
       messages: [{ role: "system", content: mode === "native" ? nativeInstruction(request.recentReminderState) : jsonInstruction(request.recentReminderState) }, { role: "user", content: JSON.stringify({
-        utterance: request.text, accountReferences: request.accountReferences,
+        utterance: request.text, accountReferences: request.accountReferences, creditReferences: request.creditReferences,
         recentAccountReference: request.recentAccountReference, recentReminderReference: request.recentReminderReference,
         recentReminderState: request.recentReminderState, recentFinanceQuery: request.recentFinanceQuery,
         financeMonth: calendar?.today.slice(0, 7), previousFinanceMonth: month && localDay(month).slice(0, 7),

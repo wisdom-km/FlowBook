@@ -120,20 +120,22 @@ export function presentThread(turns: readonly StoredTurn[], hidden: boolean, wor
     if (!id || hidden) return presentTurn(turn, hidden, workspace.baseCurrency);
     const entry = receipts.get(id);
     const detail = entry && readEntryDetail(deps.store, deps.actor, workspace.id, id, null, "");
-    if (!entry?.categoryKind || !detail?.ok || detail.currency !== "CNY") {
+    const repayment = entry?.entryKind === "transfer" && entry.source === ASSISTANT_PERSONAL_SOURCE;
+    if (!entry || (!entry.categoryKind && !repayment) || !detail?.ok || detail.currency !== "CNY") {
       return presentTurn({ ...turn, postingReceipt: undefined, financeRead: undefined,
         text: "请在当前账本的流水核对这笔记录。" }, hidden, workspace.baseCurrency);
     }
     const posted = detail.voided ? "voided" : "posted";
-    const payment = detail.lines.find(line => line.direction === (entry.categoryKind === "expense" ? "credit" : "debit"));
+    const payment = detail.lines.find(line => line.direction === (entry.categoryKind === "income" ? "debit" : "credit"));
     return presentTurn({ ...turn, text: detail.voided ? "原分录已冲销。" : turn.text, postingReceipt: {
-      entryId: id, amountMinor: detail.amountMinor, currency: "CNY", direction: entry.categoryKind, txDate: detail.txDate,
+      entryId: id, amountMinor: detail.amountMinor, currency: "CNY", direction: entry.categoryKind ?? "repayment", txDate: detail.txDate,
       status: posted, replayed: turn.postingReceipt?.replayed ?? false,
     }, financeRead: {
       title: detail.voided ? "已冲销的记账回执" : "本机记账回执",
-      source: payment ? `${detail.txDate} · ${payment.accountName}` : detail.txDate,
-      facts: [formatDisplayMoney(detail.amountMinor, "CNY", false, entry.categoryKind), detail.description],
-      rows: [{ id, label: detail.voided ? "查看原记录" : "查看、修改或撤销", parts: [], detail: "entry" }],
+      source: repayment ? [detail.txDate, payment?.accountName, "→", detail.lines.find(l => l.direction === "debit")?.accountName].join(" ") : payment ? `${detail.txDate} · ${payment.accountName}` : detail.txDate,
+      facts: [repayment ? "还款（不重复计支出） " + formatDisplayMoney(detail.amountMinor, "CNY", false)
+          : formatDisplayMoney(detail.amountMinor, "CNY", false, entry.categoryKind ?? undefined), detail.description],
+      rows: [{ id, label: detail.voided ? "查看原记录" : repayment ? "查看或撤销还款" : "查看、修改或撤销", parts: [], detail: "entry" }],
       page: 1, pageCount: 1,
     } }, hidden, workspace.baseCurrency);
   });

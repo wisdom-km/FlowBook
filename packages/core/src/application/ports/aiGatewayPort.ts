@@ -76,6 +76,7 @@ export interface AiGatewayPort {
     readonly requestId: string;
     readonly text: string;
     readonly accountReferences?: readonly string[];
+    readonly creditReferences?: readonly string[];
     readonly recentAccountReference?: string;
     readonly recentFinanceQuery?: {
       readonly queryKind: FinanceQueryKind;
@@ -94,7 +95,7 @@ export interface AiGatewayPort {
 }
 
 export type AssistantToolFrame =
-  | { readonly type: "failure"; readonly reason: "timeout" | "transport" }
+  | { readonly type: "failure"; readonly reason: "timeout" | "transport" | "rate_limit" }
   | { readonly type: "start"; readonly transport: "native" | "json"; readonly name?: string }
   | { readonly type: "chunk"; readonly index: number; readonly text: string }
   | { readonly type: "complete" };

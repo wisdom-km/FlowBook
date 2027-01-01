@@ -1,7 +1,7 @@
 import { readAssistantDecision, type AssistantDecision, type AssistantToolFrame } from "@flowbook/core";
 
 export async function readToolStream(frames: AsyncIterable<AssistantToolFrame>): Promise<AssistantDecision | {
-  readonly kind: "transport-failure"; readonly reason: "timeout" | "transport";
+  readonly kind: "transport-failure"; readonly reason: "timeout" | "transport" | "rate_limit";
 } | null> {
   let start: Extract<AssistantToolFrame, { type: "start" }> | undefined;
   let chunks = 0;

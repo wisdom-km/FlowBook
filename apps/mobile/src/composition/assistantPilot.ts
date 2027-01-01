@@ -4,7 +4,7 @@ import { executePersonalPosting, presentPersonalPosting } from "./assistantPosti
 import { bindAssistantFinance } from "./assistantFinanceTurn";
 import { resolveAssistantCard, type ScopedSimulation } from "./assistantPilotCards";
 import { isTransitionAccount } from "./manualEntryChoices";
-import { prepareAssistantUtterance } from "./assistantUtterance";
+import { prepareAccountContext } from "./assistantUtterance";
 import { hasAssistantProposalEvidence } from "./assistantProposalEvidence";
 import type { AppControllerDeps } from "./appControllerTypes";
 import type { AssistantTurnDiagnostic, AssistantTurnReply, StoredCard } from "./chatThread";
@@ -37,13 +37,9 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       });
     }
     const active = () => scope() === initialScope && deps.actor.authorizedWorkspaceIds.includes(workspace.id);
-    const manualReminder = (message: string) => ({
-      text: message, financialReminder: reminder.makeFinancialDraft(workspace, text, sentAt, () => active() && !hidden()),
-    });
-    if (!active()) {
-      done("scope");
-      return { text: "账本或会话已切换，请重新发起操作。" };
-    }
+    const manualReminder = (message: string) => ({ text: message,
+      financialReminder: reminder.makeFinancialDraft(workspace, text, sentAt, () => active() && !hidden()) });
+    if (!active()) { done("scope"); return { text: "账本或会话已切换，请重新发起操作。" }; }
     if (!simulation && hidden()) {
       done("hidden");
       return { text: "隐私模式已开启，请到账户页面查看。" };
@@ -77,8 +73,8 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       const previous = finance.recent(initialScope);
       const awaitingAccount = finance.awaitingAccount(initialScope);
       finance.clear();
-      const request = prepareAssistantUtterance(text, list(), recent?.scope === initialScope ? recent.accountId : undefined,
-        finance.tailOf, previous?.recentAccounts);
+      const { request, creditIds } = prepareAccountContext(deps, list(), text,
+        recent?.scope === initialScope ? recent.accountId : undefined, previous?.recentAccounts);
       if (!request) {
         done("privacy_review");
         return { text: "请移除敏感资料或改用本机账户页面，再试一次。" };
@@ -90,6 +86,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       try {
         decision = await readToolStream(gateway.proposeAssistantTool({
           requestId, text: request.utterance, accountReferences: [...references.keys()],
+          creditReferences: [...references].filter(([,id]) => creditIds.has(id)).map(([ref]) => ref),
           recentAccountReference: request.recentAccountReference, sentAt, timeZone: context.timeZone,
           recentFinanceQuery: previous || awaitingAccount ? {
             queryKind: previous?.query.kind ?? "balances", period: previous?.period, pendingAccount: awaitingAccount ? true : undefined,
@@ -111,6 +108,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             executePersonalPosting(deps, workspace, decision, request.utterance, references, sentAt, requestId,
               () => active() && !hidden() && deps.gateway === gateway, 10_000 - (Date.now() - started)),
             cards, deps.entryId, initialScope, requestId, done,
+            ids => finance.afterPosting(initialScope, ids),
           );
         } catch {
           done("posting_storage");
@@ -129,7 +127,8 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         return result;
       }
       if (decision?.kind === "transport-failure") {
-        done(decision.reason === "timeout" ? "timeout" : "transport");
+        done(decision.reason);
+        if (decision.reason === "rate_limit") return { text: "已达到模型调用频率或当日上限，本次未执行，请稍后再试。" };
         return decision.reason === "timeout" ? manualReminder("助手请求超时，这次没有执行操作。") :
           { text: "这次未能连接助手服务，没有执行操作。请检查连接后再试。" };
       }
@@ -318,7 +317,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         return { text: decision.kind !== "clarify" ? "这次没有执行操作。" :
           decision.reason === "posting_change" ? "请打开对应记账回执或流水详情，再更正金额或撤销。" :
           decision.reason === "amount" ? "请明确一笔金额和币种，例如 12.50 元。" :
-          decision.reason === "account" ? "请明确要查看的账户。" : "请补充要办理的事项、账户或金额。" };
+          decision.reason === "account" ? "请补充账户名称或四位尾号。记录还款时需写明付款账户和信用账户。" : "请补充要办理的事项、账户或金额。" };
       }
       call = decision?.call ?? null;
       if (decision?.kind === "tool" &&
@@ -326,7 +325,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             request.recentAccountReference, decision.superseded)) {
         done("proposal_evidence");
         return { text: decision.call.name === "ledger.simulate" ? "请明确要演练的一笔金额和币种，例如 12.50 元。" :
-          "请明确要查看的账户。本次没有读取账户。" };
+          "请补充账户名称或四位尾号。记录还款时需写明付款账户和信用账户。本次没有读取账户。" };
       }
     }
     if (!call) {

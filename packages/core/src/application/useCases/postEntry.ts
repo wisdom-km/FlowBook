@@ -74,7 +74,11 @@ export function postTransfer(
   ctx: CommandContext,
   input: PostTransferInput,
 ): Result<JournalEntry, DomainError> {
-  return runCommand(store, ctx, "transfer", (tx) => {
+  return runCommand(store, ctx, "transfer", tx => transferInTransaction(tx, ctx, input), entry => saved(ctx, entry));
+}
+
+export function transferInTransaction(tx: LedgerTx, ctx: CommandContext, input: PostTransferInput,
+  provenance?: {source: string; importFingerprint: string}): Result<JournalEntry, DomainError> {
     const workspace = tx.getWorkspace(ctx.actor, input.workspaceId);
     const from = tx.getAccount(ctx.actor, input.fromAccountId);
     const to = tx.getAccount(ctx.actor, input.toAccountId);
@@ -106,13 +110,13 @@ export function postTransfer(
       description: input.description,
       categoryId: null,
       categoryKind: null,
-      source: null,
+      source: provenance?.source ?? null,
+      importFingerprint: provenance?.importFingerprint,
       linkedEntryId: null,
       parentEntryId: null,
       debit: { lineId: `${input.entryId}:to`, accountId: to.value.id, locked: locked.value.priced },
       credit: { lineId: `${input.entryId}:from`, accountId: from.value.id, locked: locked.value.settled },
     });
-  }, (entry) => saved(ctx, entry));
 }
 
 export function postManualEntry(

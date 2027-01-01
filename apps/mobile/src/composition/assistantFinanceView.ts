@@ -11,7 +11,8 @@ export function renderFinanceRead(result: ReadResult, tailOf: (id: string) => st
   const paging = { page: result.page, pageCount: Math.max(1, Math.ceil(result.count / result.pageSize)) };
   if (result.kind === "balances") {
     return { ...paging, title: "个人账户余额", source: `本机账本 · 截至 ${result.asOf}`,
-      facts: result.groups.map(group => `分币种合计 ${amount(group.amountMinor, group.currency)}`),
+      facts: result.groups.map(group => result.liabilitiesOnly ? `欠款合计 ${amount(-group.amountMinor, group.currency)}`
+        : `${result.includesDebt ? "分币种净额（已扣欠款）" : "分币种合计"} ${amount(group.amountMinor, group.currency)}`),
       rows: result.rows.map(row => {
         const tail = tailOf(row.id);
         const balance = `${row.groupKind === "liability" ? "欠款 " : ""}${amount(row.amountMinor, row.currency)}`;

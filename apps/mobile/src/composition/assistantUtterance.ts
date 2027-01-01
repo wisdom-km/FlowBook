@@ -1,3 +1,28 @@
+import { CREDIT_PRESETS, type Account } from "@flowbook/core";
+import type { AppControllerDeps } from "./appControllerTypes";
+
+export function prepareAccountContext(deps: AppControllerDeps, accounts: readonly Account[], text: string,
+  recent?: string, prior?: readonly string[]) {
+  const creditIds = new Set<string>();
+  const tails = new Map<string,string | null>();
+  const profiles = accounts.length ? deps.store.readAccountProfiles?.(deps.actor, accounts[0]!.workspaceId) : undefined;
+  const cache = profiles?.ok ? new Map(profiles.value.map(profile => [profile.id,profile])) : undefined;
+  const aliases = accounts.flatMap(account => {
+    const cached = cache?.get(account.id);
+    const profile = cached ? {ok:true, value:cached} as const : deps.store.readAccountProfile(deps.actor, account.id);
+    if (!profile.ok) return [];
+    tails.set(account.id, profile.value.cardLast4);
+    if (account.groupKind !== "liability") return [];
+    const preset = CREDIT_PRESETS.find(item => item.code === profile.value.bankPresetCode);
+    if (!preset) return [];
+    creditIds.add(account.id);
+    return [preset.name,...preset.aliases].filter(name => name !== account.name)
+      .map(name => ({id:account.id, name}));
+  });
+  const request = prepareAssistantUtterance(text, [...accounts,...aliases], recent, id => tails.get(id) ?? null, prior);
+  return { request, creditIds };
+}
+
 interface ReferencedAccount {
   readonly id: string;
   readonly name: string;
@@ -28,9 +53,9 @@ export function prepareAssistantUtterance(text: string, accounts: readonly Refer
     digit => digit === "〇" ? "0" : String("零一二三四五六七八九".indexOf(digit)));
   const tailAccountIds = new Set<string>();
   let utterance = text.replace(tailList, (_, list: string) => list.replace(/[0-9０-９零〇一二三四五六七八九]{4}/g, part => {
-    const matches = tailOf ? accounts.filter(account => tailOf(account.id) === digits(part)) : [];
+    const matches = tailOf ? [...new Set(accounts.filter(account => tailOf(account.id) === digits(part)).map(account => account.id))] : [];
     if (matches.length !== 1) return "【尾号待核对】";
-    const id = matches[0]!.id;
+    const id = matches[0]!;
     tailAccountIds.add(id);
     return add(id);
   }));
@@ -39,11 +64,15 @@ export function prepareAssistantUtterance(text: string, accounts: readonly Refer
   if (byName.size) {
     const names = [...byName.keys()].sort((left, right) => right.length - left.length);
     const literal = names.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    utterance = utterance.replace(new RegExp(literal.join("|"), "g"), name => {
+    utterance = utterance.replace(new RegExp(literal.join("|"), "g"), (name, offset: number, input: string) => {
       const matches = byName.get(name)!;
+      // Keep a temporary id and a neighbouring number in separate tokens.
+      const after = input[offset + name.length]?.normalize("NFKC");
+      const suffix = after && ("0123456789A".includes(after)) ? " " : "";
+      const prefix = offset && "0123456789".includes(input[offset - 1]!) ? " " : "";
       const qualified = matches.filter(account => tailAccountIds.has(account.id));
-      if (qualified.length && qualified.length === tailAccountIds.size) return qualified.map(account => add(account.id)).join("、");
-      if (matches.length === 1) return add(matches[0]!.id);
+      if (qualified.length && qualified.length === tailAccountIds.size) return prefix + qualified.map(account => add(account.id)).join("、") + suffix;
+      if (matches.length === 1) return prefix + add(matches[0]!.id) + suffix;
       ambiguousAccount = true;
       return "【同名账户待核对】";
     });

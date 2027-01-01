@@ -12,6 +12,7 @@ interface Completed {
   readonly scope: string;
   readonly query: AssistantFinanceQuery;
   readonly period?: FinancePeriod;
+  readonly posted?: boolean;
   readonly recentAccounts: readonly string[];
 }
 
@@ -90,6 +91,9 @@ export function bindAssistantFinance(deps: AppControllerDeps) {
     accountClarification(scope: string) { pendingAccountScope = scope; last = undefined; },
     awaitingAccount(scope: string): boolean { return pendingAccountScope === scope; },
     tailOf,
+    afterPosting(scope: string, accountIds: readonly string[]) {
+      last = {scope, posted:true, query: {kind:"balances", accountIds}, recentAccounts: accountIds};
+    },
     recent(scope: string) {
       return last?.scope === scope ? last : undefined;
     },
@@ -103,7 +107,17 @@ export function bindAssistantFinance(deps: AppControllerDeps) {
       const proposedPair = [decision.accountRef, decision.secondAccountRef].map(ref => ref && refs.get(ref));
       const recentPair = priorQuery?.kind === "balances" ? previous!.recentAccounts : [];
       const samePair = recentPair.length === 2 && recentPair.every(id => proposedPair.includes(id));
-      const resolved = accountIdsFor(decision, text, refs, accounts, earlier || samePair ? previous!.recentAccounts : []);
+      const priorBalance = previous?.posted && priorQuery?.kind === "balances" &&
+        decision.scope !== "all" && !decision.accountTitle;
+      // A balance-to-bills follow-up may reuse only the account actually displayed in the last turn.
+      const previousBalance = previous?.scope === scope && previous.query.kind === "balances"
+        ? previous.query.accountIds : undefined;
+      const billContext = decision.queryKind === "bills" && previousBalance?.length === 1 &&
+        decision.scope !== "all" && !decision.accountTitle && !decision.secondAccountRef &&
+        (decision.continuation || (decision.accountRef && refs.get(decision.accountRef) === previousBalance[0]))
+        ? previousBalance : undefined;
+      const allowedAccounts = billContext ?? (earlier || samePair || priorBalance ? previous!.recentAccounts : []);
+      const resolved = accountIdsFor(decision, text, refs, accounts, allowedAccounts);
       if (resolved === null) return { text: "请核对账户名称或补充卡片尾号。" };
       if (decision.queryKind === "account_identity") {
         const account = resolved?.length === 1 ? accounts.find(row => row.id === resolved[0]) : undefined;
@@ -112,14 +126,14 @@ export function bindAssistantFinance(deps: AppControllerDeps) {
           rows: [{ id: account.id, label: account.name, parts: [account.currency], detail: "account" }],
         } } : { text: "请指定单个账户或卡片尾号。" };
       }
-      if (decision.continuation && !earlier && (decision.queryKind !== "balances" || !resolved?.length)) {
+      if (decision.continuation && !earlier && !billContext && (decision.queryKind !== "balances" || !resolved?.length)) {
         return { text: "没有可承接的同账本查询，请重新指定查询内容。" };
       }
       const implicitCategoryFollowup = priorQuery?.kind === "bills" && decision.queryKind === "bills" &&
         !!decision.categoryTitle && text.includes(decision.categoryTitle) && !decision.period && !decision.periodSource &&
         decision.month === priorQuery.start.slice(0, 7) && decision.month === priorQuery.end.slice(0, 7);
-      const filters = implicitCategoryFollowup ? priorQuery : earlier;
-      const accountIds = decision.scope === "all" ? undefined : resolved ?? filters?.accountIds;
+      const filters = implicitCategoryFollowup || priorBalance ? priorQuery : earlier;
+      const accountIds = decision.scope === "all" ? undefined : resolved ?? billContext ?? filters?.accountIds;
       if (decision.queryKind === "balances" && !accountIds && decision.scope !== "all") {
         return { text: "请指定一张卡或补充尾号。需要合看时可明确查询全部个人账户。" };
       }

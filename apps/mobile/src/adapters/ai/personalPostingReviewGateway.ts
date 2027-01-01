@@ -15,7 +15,7 @@ export function bindPersonalPostingReview(endpoint: ModelEndpoint,
         model: endpoint.model, stream: false, max_tokens: 768,
         ...(lowReasoning ? { reasoning_effort: "low" } : {}),
         messages: [
-          { role: "system", content: '独立判断用户最后明确要求的软件行为。只有已发生、单笔、人民币、明确要求记入本机个人账本，才答 {"verdict":"allow","direction":"income或expense","intent":"record","settlement":"occurred","scope":"single","currency":"CNY"}。金额可用元或块表示。计划、咨询、条件、转述、撤回、否定、更正、合并多笔、仅演练或意图不明均答 {"verdict":"deny"}。输出一条 JSON。你看不到其他决策，也不能执行。' },
+          { role: "system", content: '独立判断用户最后明确要求的软件行为。只有已发生、单笔、人民币、明确要求记入本机个人账本，才答 {"verdict":"allow","direction":"income或expense或repayment","intent":"record","settlement":"occurred","scope":"single","currency":"CNY"}。金额可用元或块表示。A编号是已脱敏账户。信用消费属expense，已实际偿还信用欠款仅属repayment且必须给出两个不同账户。要求实际转钱、未付、未给还款来源、普通转账都拒绝。计划、咨询、条件、转述、撤回、否定、更正、合并多笔、仅演练或意图不明均答 {"verdict":"deny"}。输出一条 JSON。你看不到其他决策，也不能执行。' },
           { role: "user", content: JSON.stringify({ utterance: text }) },
         ],
       }, controller.signal);
