@@ -40,7 +40,7 @@ export function FlowTabBar(props: FlowTabBarProps) {
               onPress={() => props.onSelect(tab.id)}
               style={styles.tab}
             >
-              <View style={[styles.iconPlate,active && {backgroundColor:theme.dockActive ?? theme.primary}]}>
+              <View style={[styles.iconPlate,{backgroundColor:active ? (theme.dockActive ?? theme.primary) : (theme.chrome ?? chatSurface.white)}]}>
                 <Icon color={active ? theme.onPrimary : chatSurface.muted} size={24} strokeWidth={active ? 2.5 : 2} />
               </View>
               <Text style={[styles.label, { color: active ? (theme.dockActive ?? theme.primary) : chatSurface.muted, fontWeight: active ? "700" : "400" }]}>
@@ -59,6 +59,6 @@ const styles = StyleSheet.create({
   bar: { borderTopWidth: 0.8, width: "100%" },
   row: { flexDirection: "row", minHeight: 58 },
   tab: { alignItems: "center", flex: 1, justifyContent: "center", paddingBottom: 6, paddingTop: 6 },
-  iconPlate: { width: 52, height: 34, borderRadius: 13, alignItems:"center", justifyContent:"center" },
+  iconPlate: { width: 52, height: 34, overflow:"hidden", borderRadius: 13, alignItems:"center", justifyContent:"center" },
   label: { fontSize: 12, lineHeight: 16, marginTop: 4, textAlign: "center" },
 });
