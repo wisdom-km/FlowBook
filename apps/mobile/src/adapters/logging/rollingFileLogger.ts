@@ -95,8 +95,8 @@ export class RollingFileLogger implements AppLogger {
   }
 
   private enqueue(work: () => void): void {
-    this.chain = this.chain.then(work, () => {
-      work();
+    this.chain = this.chain.then(work).catch((error: unknown) => {
+      this.failure = error;
     });
   }
 

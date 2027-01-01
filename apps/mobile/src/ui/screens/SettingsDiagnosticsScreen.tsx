@@ -1,3 +1,4 @@
+import { MainResetPanel } from "./MainResetPanel";
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Briefcase, Download, FileInput, FileSpreadsheet, FileText, Share2, Upload } from "lucide-react-native";
@@ -189,6 +190,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
             </View>
           ) : null}
         </SettingsCard>
+        {props.testSpace?.mode === "main" && <MainResetPanel controller={props.controller} restart={props.testSpace.afterReset} />}
         <Text style={[styles.version, { color: theme.inkSubtle }]}>{`流记 v${APP_VERSION} · 数据库结构 v${DB_SCHEMA_VERSION}`}</Text>
       </ScrollView>
     </KeyboardSafeView>

@@ -1,3 +1,4 @@
+import { CopyNotice } from "../components/CopyNotice";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent } from "react-native";
 import { ArrowUp, ChevronRight, Menu, Plus, X } from "lucide-react-native";
@@ -14,9 +15,7 @@ import { chatSurface } from "../tokens/chatSurface";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { ICON_STROKE, MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
 import { useHomeAttach } from "./useHomeAttach";
-
 const IME_SETTLE_DELAYS_MS = [80, 240] as const;
-
 interface AiHomeScreenProps {
   readonly controller: AppController;
   readonly onOpenSwitch: () => void;
@@ -28,12 +27,12 @@ interface AiHomeScreenProps {
   readonly onOpenImport: () => void;
   readonly onChange: () => void;
 }
-
 export function AiHomeScreen(props: AiHomeScreenProps) {
   const workspace = props.controller.currentWorkspace();
   const kind = workspace?.type ?? "personal";
   const theme = useAppTheme();
   const strip = props.controller.homeStrip();
+  const [copy, setCopy] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   const [live, setLive] = useState("");
   const [liveThinking, setLiveThinking] = useState("");
@@ -300,7 +299,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
       >
         {messages.length === 0 ? <Text style={[styles.empty, { color: theme.inkMuted }]}>直接说你要记的账。模型未配置时也可以手动记。</Text> : null}
         {messages.map((item, index) => (
-          <AiBubble
+          <AiBubble onCopied={() => setCopy(n => n + 1)}
             key={item.id}
             role={item.role}
             text={item.text}
@@ -320,7 +319,7 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           />
         ))}
         {pending ? (
-          <AiBubble
+          <AiBubble onCopied={() => setCopy(n => n + 1)}
             role="assistant"
             text={liveBody}
             blocks={[]}
@@ -377,10 +376,10 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           onClose={attach.pdf.onClose}
         />
       )}
+      {copy > 0 && <CopyNotice key={copy} />}
     </KeyboardSafeView>
   );
 }
-
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   side: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },

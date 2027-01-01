@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SUPPORTED_CURRENCIES, type CurrencyCode } from "@flowbook/core";
 import { Check } from "lucide-react-native";
 import type { AppController } from "../../composition/appController";
@@ -133,6 +133,14 @@ export function OnboardingColdStartScreen(props: OnboardingColdStartScreenProps)
             <Text style={[styles.muted, { color: theme.inkMuted }]}>用已经导出的备份包换到这台手机。</Text>
           </Pressable>
         ) : null}
+        {props.mode === "cold" && props.controller.hasMainRecovery() && <SecondaryButton kind="personal"
+          label="恢复上次清空前的正式账本" onPress={() => Alert.alert("恢复清空前的备份？","将恢复个人及公司账本和已备份的聊天。",[
+            {text:"取消",style:"cancel"},{text:"确认恢复", onPress:()=>{
+              const result=props.controller.recoverMainReset();
+              if(result.ok) props.onDone();
+              else setFailure(result);
+            }}
+          ])} />}
       </ScrollView>
     </KeyboardSafeView>
   );

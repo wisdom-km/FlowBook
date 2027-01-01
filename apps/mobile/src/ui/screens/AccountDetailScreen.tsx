@@ -36,6 +36,7 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
   const [amountText, setAmountText] = useState("");
   const [open, setOpen] = useState(false);
   const [remove,setRemove]=useState(false);
+  const [success,setSuccess]=useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   function reload(): void {
     setModel(props.controller.accountDetail(props.accountId));
@@ -66,8 +67,11 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
           <BankBadge bankPresetCode={model.bankPresetCode} />
           <View style={styles.rowText}>
             <Text style={[styles.title, { color: theme.ink }]}>{model.name}</Text>
-            <Text style={[styles.muted, { color: theme.inkMuted }]}>{model.tail}</Text>
+            <Text style={{ color: theme.inkMuted, marginTop: 3 }}>{model.tail}</Text>
           </View>
+        {kind==="personal" && !hidden && <Pressable accessibilityRole="button" accessibilityLabel="移除账户" onPress={()=>setRemove(true)}
+          style={[styles.remove,{backgroundColor:theme.card}]}>
+          <Archive size={17} color={color.danger}/><Text style={[styles.warn,{fontWeight:"700"}]}>移除账户</Text></Pressable>}
         </View>
         {model.credit && <>
           <Text style={{ color: theme.ink }}>账单日 {model.credit.billing ?? "未设置"} · 还款日 {model.credit.due ?? "未设置"}</Text>
@@ -84,7 +88,7 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
             value={model.includeInNetWorth}
             onValueChange={(include) => {
               const saved = props.controller.setAccountInNetWorth(model.accountId, include);
-              setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
+              setSuccess(saved.posted); setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
               if (saved.posted) {
                 reload();
                 props.onChange();
@@ -93,17 +97,14 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
           />
         </View>
         <PrimaryButton kind={kind} label={ACTION_LABEL[model.action]} onPress={() => setOpen(true)} />
-        {kind==="personal" && !hidden && <Pressable accessibilityRole="button" accessibilityLabel="移除账户" onPress={()=>setRemove(true)}
-          style={[styles.remove,{backgroundColor:theme.card}]}>
-          <Archive size={17} color={color.danger}/><Text style={[styles.warn,{fontWeight:"700"}]}>移除账户</Text></Pressable>}
         {remove && !hidden && <ActionSheet title="移除账户？" detail={model.name+"\n归档后不再用于新交易，历史流水保留。仅限余额为零且没有活跃订阅的账户。"}
           close={()=>setRemove(false)} confirm="确认移除" apply={()=>{
             setRemove(false);
             const message=props.controller.archivePersonalAccount(model.accountId);
-            if(message)setNotice(message);
+            if(message){ setSuccess(false); setNotice(message); }
             else {props.onChange();props.onClose();}
           }}/>}
-        {notice !== null ? <Text selectable style={styles.warn}>{notice}</Text> : null}
+        {notice !== null ? <Text selectable style={{color:success?color.success:color.danger}}>{notice}</Text> : null}
         <Text style={[styles.section, { color: theme.ink }]}>绑定在此卡的活跃订阅</Text>
         <GroupedCard>
           <ListRow>
@@ -139,7 +140,7 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
               <View style={styles.between}>
                 <View>
                   <Text style={[styles.name, { color: theme.ink }]}>{item.description}</Text>
-                  <Text style={[styles.muted, { color: theme.inkMuted }]}>{item.date}</Text>
+                  <Text style={{ color: theme.inkMuted, marginTop: 3 }}>{item.date}</Text>
                 </View>
                 <MoneyText amountMinor={item.amountMinor} currency={item.currency} hidden={hidden} />
               </View>
@@ -163,7 +164,7 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
           label="确认"
           onPress={() => {
             const saved = props.controller.calibrateAccount({ accountId: model.accountId, amountText });
-            setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
+            setSuccess(saved.posted); setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
             if (saved.posted) {
               setOpen(false);
               setAmountText("");
@@ -186,7 +187,7 @@ const styles = StyleSheet.create({
   section: { fontWeight: typeRole.emphasis, marginTop: 8 },
   name: { fontWeight: typeRole.emphasis },
   muted: { padding: 12 },
-  remove:{alignSelf:"flex-end",minHeight:44,paddingHorizontal:16,borderRadius:14,borderWidth:1,borderColor:color.danger,flexDirection:"row",alignItems:"center",gap:7},
+  remove:{alignSelf:"center",minHeight:44,paddingHorizontal:12,borderRadius:14,borderWidth:1,borderColor:color.danger,flexDirection:"row",alignItems:"center",gap:7},
   warn: { color: color.danger },
   switchRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: MIN_TOUCH_TARGET },
   between: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },

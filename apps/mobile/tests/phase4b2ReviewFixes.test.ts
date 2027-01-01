@@ -240,3 +240,68 @@ describe("phase 4b2 review fixes", () => {
     }
   });
 });
+
+describe("正式空间清理", () => {
+  it("需要最新预览、准确确认且不能重放", () => {
+    const {controller:c,live}=boot();
+    const a=c.previewMainReset();
+    if(!a.ok) throw Error(a.message);
+    expect(c.confirmMainReset(a.token,"no").ok).toBe(false);
+    expect(c.confirmMainReset(a.token,"RESET").ok).toBe(false);
+    const b=c.previewMainReset();
+    if(!b.ok) throw Error(b.message);
+    live.db.execSync("UPDATE workspaces SET name=name");
+    expect(c.confirmMainReset(b.token,"RESET").ok).toBe(false);
+    expect(c.workspaceCount()).toBe(2);
+  });
+  it("清空个人与公司、隔离聊天、保留密钥，空账本可恢复", async () => {
+    const {controller:c,fs,filesRoot,secrets,live}=boot();
+    const chat=joinPath(filesRoot,"chats/chat-sessions-book.json");
+    fs.mkdir(joinPath(filesRoot,"chats"));
+    fs.writeBytes(chat,new Uint8Array([1,2]));
+    await secrets.setSecret("fixture","sample");
+    const a=c.previewMainReset();
+    if(!a.ok) throw Error(a.message);
+    expect(c.recoverMainReset().ok).toBe(false);
+    mustOk(c.confirmMainReset(a.token,"RESET"));
+    expect(c.workspaceCount()).toBe(0);
+    expect(fs.exists(chat)).toBe(false);
+    expect(await secrets.getSecret("fixture")).toBe("sample");
+    expect(live.db.getFirstSync("SELECT COUNT(*) n FROM accounts")).toMatchObject({n:0});
+    expect(c.confirmMainReset(a.token,"RESET").ok).toBe(false);
+    mustOk(c.recoverMainReset());
+    expect(c.workspaceCount()).toBe(2);
+    expect(fs.exists(chat)).toBe(true);
+    expect(c.recoverMainReset().ok).toBe(false);
+  });
+  it("备份不可写时保留所有账本",()=>{
+    const {controller:c,fs}=boot();
+    const a=c.previewMainReset();
+    if(!a.ok) throw Error(a.message);
+    const write=fs.writeBytes;
+    fs.writeBytes=(path,bytes)=>{ if(path.endsWith("ledger.flowbook")) throw Error("full"); write(path,bytes); };
+    expect(c.confirmMainReset(a.token,"RESET").ok).toBe(false);
+    expect(c.workspaceCount()).toBe(2);
+  });
+});
+
+it("磁盘满时日志失败由 flush 报告，未写入快照不得清空",async()=>{
+  const {controller:c,fs,dir}=boot();
+  const logger=new RollingFileLogger({fs,logsDir:path.join(dir,"logs"),now:()=>new Date(NOW)});
+  const a=c.previewMainReset();
+  if(!a.ok) throw Error(a.message);
+  fs.writeBytes=()=>{throw Error("full");};
+  expect(c.confirmMainReset(a.token,"RESET").ok).toBe(false);
+  expect(c.workspaceCount()).toBe(2);
+  logger.warn("main_reset_failed","test","mobile.settings",{reason_code:"reset_blocked"});
+  await expect(logger.flush()).rejects.toThrow("full");
+});
+
+it("损坏的 SQLite 镜像即使打包成功也不能清空",()=>{
+  const {controller:c,live}=boot();
+  live.db.serializeSync=()=>new Uint8Array(2048).fill(1);
+  const a=c.previewMainReset();
+  if(!a.ok) throw Error(a.message);
+  expect(c.confirmMainReset(a.token,"RESET").ok).toBe(false);
+  expect(c.workspaceCount()).toBe(2);
+});

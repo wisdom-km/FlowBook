@@ -107,7 +107,13 @@ export async function createAppGraph(space: AppSpace = "main", options?: { reado
     const active = () => live && (testData?.active() ?? true);
     const db = testData ? fenceTestDatabase(rawDb, active) : rawDb;
     const store = testData ? openSqliteLedgerStore(db) : rawStore;
-    const fs = testData ? fenceTestFiles(rawFs, testData.filesRoot, active) : rawFs;
+    const fs = testData ? fenceTestFiles(rawFs, testData.filesRoot, active) : {
+      ...rawFs,
+      writeBytes(path: string, data: Uint8Array) {
+        if (!live) throw Error("ClosedSpace");
+        rawFs.writeBytes(path, data);
+      },
+    };
     const filesRoot = testData?.filesRoot ?? deviceFilesRoot();
     const assistantTiming = !testPaths && options?.assistantTiming === true;
     const gateway = testPaths

@@ -1,3 +1,4 @@
+import { bindMainReset } from "./mainReset";
 import type { BankRegion, WorkspaceType } from "@flowbook/core";
 import type { AiSaveInput, ColdStartInput, DraftSeed, PickerInput, PreferenceInput } from "../ui/model/utilityModels";
 import { addCompanyBook, completeColdStart, createAccountFromPicker, searchBanks, searchValuationAssets } from "./onboardingOps";
@@ -46,6 +47,7 @@ export function bindUtility(host: UtilityHost, chats: ChatSelection) {
   let claimBytes: Uint8Array | null = null;
   let biometricUnlocked = false;
   return {
+    ...bindMainReset(host),
     workspaceCount(): number {
       return host.workspaces().length;
     },

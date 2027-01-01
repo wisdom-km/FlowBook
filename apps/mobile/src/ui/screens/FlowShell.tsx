@@ -3,16 +3,15 @@ import type { ReminderEdit, ReminderTarget } from "../../composition/reminders";
 import { DueReminder } from "./DueReminder";
 import { ReminderEditor } from "./ReminderEditor";
 import { useEffect, useRef, useState } from "react";
-import { BackHandler, Keyboard, StyleSheet, Text, View } from "react-native";
+import { BackHandler, Keyboard, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { decideHardwareBack } from "./backNavigation";
 import { SidebarDrawer } from "./SidebarDrawer";
 import type { AppController } from "../../composition/appController";
 import { FlowTabBar, type FlowTabId } from "../components/FlowTabBar";
 import type { AssetsScreenModel, ScreenFailure } from "../model/core5Models";
-import { ThemeScope, useAppTheme, useResolvedTheme } from "../tokens/ThemeContext";
+import { ThemeScope, useResolvedTheme } from "../tokens/ThemeContext";
 import { chatSurface } from "../tokens/chatSurface";
-import { typeRole } from "../tokens/tokens";
 import { AccountDetailScreen } from "./AccountDetailScreen";
 import { AiBatchConfirmSheet } from "./AiBatchConfirmSheet";
 import { AiConfirmInvoiceScreen } from "./AiConfirmInvoiceScreen";
@@ -182,7 +181,6 @@ export function FlowShell(props: FlowShellProps) {
         <BiometricGate controller={props.controller}>
           <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.screen, { backgroundColor: theme.canvas }]}>
             <OnboardingColdStartScreen controller={props.controller} mode="cold" onDone={bump} />
-            <ExitHint visible={exitArmedAt !== null} />
           </SafeAreaView>
         </BiometricGate>
       </ThemeScope>
@@ -338,7 +336,6 @@ export function FlowShell(props: FlowShellProps) {
           />
         </SafeAreaView>
       ) : null}
-      <ExitHint visible={exitArmedAt !== null} />
     </SafeAreaView>
     <SidebarDrawer
       open={drawerOpen}
@@ -377,23 +374,8 @@ export function FlowShell(props: FlowShellProps) {
   );
 }
 
-function ExitHint(props: { readonly visible: boolean }) {
-  const theme = useAppTheme();
-  if (!props.visible) return null;
-  return (
-    <View pointerEvents="none" style={styles.toastWrap}>
-      <View style={[styles.toast, { backgroundColor: theme.ink }]}>
-        <Text style={[styles.toastText, { color: theme.card }]}>再滑一次退出流记</Text>
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   body: { flex: 1 },
   overlay: { ...StyleSheet.absoluteFill },
-  toastWrap: { alignItems: "center", bottom: 24, left: 0, position: "absolute", right: 0 },
-  toast: { borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10 },
-  toastText: { fontWeight: typeRole.emphasis },
 });

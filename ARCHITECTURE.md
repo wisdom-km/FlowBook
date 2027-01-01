@@ -302,3 +302,10 @@ prepareAccountContext 根据当前账本档案映射账户名称、预设别名�
 
 ## 还款纠错
 JSON 预览只接收单字段 repayment.edit / repayment.void，原生 ledger_change 使用完整原话。两者交给 repaymentChange 用本地金额证据与本轮开始之前冻结的账本、对话及交易标识创建预览。changeAssistantRepayment 在事务中重新校验原分录、重复及余额，先冲销后按需重记。FLOWBOOK_CHANGE_TEST=YES 配合原 credit-live 的 cards 和 wallets 两组进行独立合成数据验证。
+
+
+### 正式空间清理
+
+正式空间重置复用 exportFlowbook 和 restoreBackup，用新建空库替换原库，保留审计触发器。snapshots/reset-时间-请求号/ 存放回读校验的 ledger.flowbook 和独立 chats 副本。重建控制器并重新协调通知。mobile.settings 记录 main_reset_done（request_id、会话文件数）及 main_reset_failed（request_id、reason_code），不包含正文或金额。
+
+Android 使用 Expo SQLite serializeSync 导出数据库镜像。重置前还要打开镜像，核验 quick_check、外键和关键计数。

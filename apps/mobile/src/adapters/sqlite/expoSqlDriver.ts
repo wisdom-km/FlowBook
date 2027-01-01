@@ -3,6 +3,7 @@ import type { SqlExecutor, SqlRunResult, SqlValue } from "./sqlDriver";
 
 function wrap(db: SQLiteDatabase): SqlExecutor {
   return {
+    serializeSync: () => db.serializeSync(),
     execSync(source: string): void {
       db.execSync(source);
     },

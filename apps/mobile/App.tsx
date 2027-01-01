@@ -35,7 +35,7 @@ export default function App() {
         <StatusBar barStyle="dark-content" />
         <Boot key={`${space}:${revision}:${liveTest}`} liveTest={liveTest} space={space} enter={() => { setLiveTest(false); setSpace("test"); }} enterLive={() => { setLiveTest(true); setSpace("test"); }} exit={() => { setLiveTest(false); setResetNotice(false); setSpace("main"); }}
           reminderTarget={target?.space === space ? target : null} onReminderOpened={() => setTarget(null)}
-          resetNotice={resetNotice} afterReset={() => { setLiveTest(false); setResetNotice(true); setRevision(value => value + 1); }} />
+          resetNotice={resetNotice} afterReset={() => { setLiveTest(false); setTarget(null); setResetNotice(space === "test"); setRevision(value => value + 1); }} />
       </SafeAreaProvider>
     </AppErrorBoundary>
   );

@@ -216,7 +216,7 @@ function GroupSection(props: {
                 <View style={styles.row}>
                   <BankBadge bankPresetCode={account.bankPresetCode} />
                   <View style={styles.rowText}>
-                    <Text style={[styles.name, { color: theme.ink }]}>{account.name}</Text>
+                    <Text style={[styles.accountName, { color: theme.ink }]}>{account.name}</Text>
                     {hint !== null ? <Text style={{ color: theme.inkMuted }}>{hint}</Text> : null}
                   </View>
                   <View style={styles.amountCol}>
@@ -264,8 +264,9 @@ const styles = StyleSheet.create({
   group: { gap: 8 },
   groupHead: { alignItems: "center", flexDirection: "row", gap: 8, minHeight: MIN_TOUCH_TARGET },
   row: { alignItems: "center", flexDirection: "row", gap: 10 },
-  rowText: { flex: 1 },
-  amountCol: { alignItems: "flex-end" },
+  rowText: { flex: 1, gap: 3 },
+  accountName: { fontSize: 16, fontWeight: typeRole.emphasis },
+  amountCol: { alignItems: "flex-end", gap: 3, maxWidth: "58%" },
   approx: { fontVariant: tabularNums, textAlign: "right" },
   name: { flex: 1, fontWeight: typeRole.emphasis },
 });

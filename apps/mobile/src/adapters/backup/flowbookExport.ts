@@ -54,6 +54,12 @@ function relPathOf(row: unknown): string | null {
 
 function copyDatabase(db: SqlExecutor, fs: FileSystemPort, dbPath: string): Uint8Array {
   db.execSync("PRAGMA wal_checkpoint(TRUNCATE);");
+  // Expo owns file URI resolution. Export a consistent SQLite image without passing a URI to VACUUM.
+  if (db.serializeSync) {
+    const bytes = db.serializeSync();
+    if (bytes.byteLength < 100) throw Error("InvalidSnapshot");
+    return bytes;
+  }
   const copy = `${dbPath}.export-copy`;
   fs.remove(copy);
   db.execSync(`VACUUM INTO ${quoteSql(copy)};`);

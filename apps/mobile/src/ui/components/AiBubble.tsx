@@ -12,6 +12,7 @@ import { useAppTheme } from "../tokens/ThemeContext";
 import { MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole } from "../tokens/tokens";
 
 interface AiBubbleProps {
+  readonly onCopied?: () => void;
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly blocks: readonly FormatBlock[];
@@ -241,7 +242,7 @@ export function AiBubble(props: AiBubbleProps) {
         </View>
         <Text style={[styles.headText, { color: theme.inkMuted }]}>流记助手</Text>
         {!live && !!content && <Pressable accessibilityLabel="复制整条回复" accessibilityRole="button"
-          hitSlop={8} style={{padding:5}} onPress={()=>Clipboard.setString(content)}>
+          hitSlop={8} style={{padding:5}} onPress={()=>{ Clipboard.setString(content); props.onCopied?.(); }}>
           <Copy size={15} color={theme.inkMuted}/>
         </Pressable>}
       </View>
