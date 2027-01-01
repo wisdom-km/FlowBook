@@ -167,6 +167,9 @@ export async function createAppGraph(space: AppSpace = "main", options?: { reado
         },
       },
     });
+    // Apply this space's stored default before the first screen can render.
+    const preferences = await controller.readPreferenceStatus();
+    controller.setPrivacyHidden(!preferences.ok || preferences.privacyHidden);
     if (testPaths && controller.workspaceCount() === 0) {
       const seeded = controller.completeColdStart({ personalName: "测试个人账本", companyName: null,
         baseCurrency: "CNY", presetCodes: ["wechat-balance"] });

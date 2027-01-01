@@ -29,6 +29,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
   const [ready, setReady] = useState(false);
   const [failure, setFailure] = useState<ScreenFailure | null>(null);
   const [font, setFont] = useState<FontPreference>("system_inter");
+  const [restoreRevision, setRestoreRevision] = useState(0);
   const [privacy, setPrivacy] = useState(false);
   const [biometric, setBiometric] = useState(false);
   const [personalThemeId, setPersonalThemeId] = useState("mint_teal");
@@ -62,7 +63,7 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
     return () => {
       live = false;
     };
-  }, [props.controller]);
+  }, [props.controller, restoreRevision]);
   const mark = (saved: { ok: true } | ScreenFailure, message: string) => {
     if (!saved.ok) {
       setNotice(null);
@@ -144,7 +145,10 @@ export function SettingsDiagnosticsScreen(props: SettingsDiagnosticsScreenProps)
                 { text:"选择备份并恢复", style:"destructive", onPress:() => {
                   void props.controller.restoreBackupFromFile().then(saved => {
                     mark(saved, "已按备份恢复账本。");
-                    if (saved.ok) props.onChange();
+                    if (saved.ok) {
+                      setRestoreRevision(value => value + 1);
+                      props.onChange();
+                    }
                     Alert.alert(saved.ok ? "账本已恢复" : "未完成恢复", saved.message);
                   }).catch(() => Alert.alert("未完成恢复","请核对文件权限和存储空间，再检查账本。"));
                 } },

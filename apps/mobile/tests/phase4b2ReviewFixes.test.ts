@@ -359,7 +359,9 @@ it("an imported preference cannot disable local privacy or change device authent
     const backup=c.exportBackup();
     mustOk(backup);
     save(lock);
+    c.setPrivacyHidden(false);
     mustOk(c.restoreBackup(backup.bytes));
+    expect(c.privacyHidden()).toBe(true);
     const prefs=JSON.parse(new TextDecoder().decode(fs.readBytes(file)!)) as Record<string,unknown>;
     expect(prefs.biometricLock).toBe(lock);
     expect(prefs.privacyHidden).toBe(true);

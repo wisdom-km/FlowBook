@@ -172,6 +172,18 @@ function readParsed<T>(fs: FileSystemPort, file: string, parse: (json: string) =
   }
 }
 
+// Restore is synchronous. Inspect the committed file before showing the new ledger.
+export function maskAfterRestore(fs: FileSystemPort, file: string): boolean {
+  try {
+    const bytes = fs.readBytes(file);
+    if (!bytes) return fs.exists(file + ".replacing");
+    const prefs = parsePreferences(decodeText(bytes));
+    return prefs === null || prefs.privacyHidden === true;
+  } catch {
+    return true;
+  }
+}
+
 export function readPreferences(fs: FileSystemPort, file: string, log: SidecarLog): Promise<Record<string, unknown>> {
   return enqueue(file, () => {
     // Atomic replacement may have stopped after moving the previous preferences aside.

@@ -8,7 +8,7 @@ import { loadAiConfig, saveAiConfig } from "../adapters/secrets/aiConfigStore";
 import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
 import { readWorkspaceKeys } from "../adapters/sqlite/workspaceKeys";
 import { joinPath } from "../adapters/storage/pathJoin";
-import { readPreferences, writePreferences } from "../adapters/storage/sidecarJson";
+import { maskAfterRestore, readPreferences, writePreferences } from "../adapters/storage/sidecarJson";
 import type { ScreenFailure } from "../ui/model/core5Models";
 import type { AiPublicView, AiSaveInput, AiSaveResult, BytesView, DoneView, LogView, PreferenceInput, PreferenceView } from "../ui/model/utilityModels";
 import type { FontPreference } from "../ui/tokens/tokens";
@@ -245,6 +245,7 @@ export function restoreBackup(host: UtilityHost, bytes: Uint8Array, recovery?: {
       return fail(requestId, restored.error.message);
     }
     reopen();
+    if (maskAfterRestore(device.fs, joinPath(device.filesRoot, "preferences.json"))) host.setPrivacy(true);
     refreshSession(host);
     void host.deps.reminderAlarms?.reconcile().catch(() => {
       host.deps.logger.warn("reminder_failed", requestId, "mobile.reminder", { reason_code: "schedule_unavailable" });
