@@ -1,4 +1,5 @@
 import { localDay, parseIsoDate, type PersonalPostingProposal, type PersonalPostingReview } from "@flowbook/core";
+import { hasForeignUnit } from "./assistantForeignPayment";
 import { readMoneyMentions } from "./assistantMoneyEvidence";
 import { reminderDateMentions, reminderDatesIn } from "./reminderTimeEvidence";
 
@@ -18,8 +19,14 @@ export function postingEvidence(decision: PersonalPostingProposal, utterance: st
   if (decision.source !== utterance || decision.commitment !== "explicit" || decision.settlement !== "occurred" ||
       decision.scope !== "single" || /【隐私|【尾号待核对】|【同名账户待核对】/.test(utterance)) return {failureCode:"posting_scope_evidence"};
   const amounts = readMoneyMentions(utterance);
-  if (amounts.length !== 1 || amounts[0]?.text.trim() !== decision.amountSource.normalize("NFKC").trim() ||
-      amounts[0]?.minor !== decision.amountMinor) return {failureCode:"posting_amount_evidence"};
+  const quote = decision.amountSource.normalize("NFKC").trim();
+  const quoted = readMoneyMentions(quote);
+  const start = utterance.normalize("NFKC").indexOf(quote);
+  // The model may include adjacent words. Match the whole numeric span at its true position.
+  if (hasForeignUnit(utterance) || start < 0 || amounts.length !== 1 || quoted.length !== 1 ||
+      !amounts[0] || !quoted[0] || start + quoted[0].index !== amounts[0].index ||
+      quoted[0].text !== amounts[0].text || amounts[0].minor !== decision.amountMinor ||
+      quoted[0].minor !== decision.amountMinor) return {failureCode:"posting_amount_evidence"};
   // Repayment descriptions are constructed locally from the verified destination, never from model text.
   if (!utterance.includes(decision.directionSource) ||
       (decision.direction !== "repayment" && !utterance.includes(decision.description))) {

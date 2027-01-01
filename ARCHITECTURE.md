@@ -193,6 +193,7 @@ D:\FlowBook
 | --- | --- | --- |
 | `reminder_saved` / `reminder_failed` | INFO / WARN | 本机提醒保存、编辑、取消、读写或排程失败（`reason_code`） |
 | `assistant_tool_pilot` | INFO | 个人本地工具预览或结果（`route`、`reason_code`、可选 `duration_ms`） |
+| `assistant_posting_review` | INFO | 关联当前 request_id。只记 reason_code（allow、deny、invalid_review、rate_limit、http_failed、transport、timeout）及 duration_ms，禁止写入原话、账户或密钥。 |
 | `assistant_tool_request_timing` | INFO | 移动装配显式开启时记录单次工具请求。字段为 `outcome`、`last_stage`、`elapsed_ms` 和实际取得的 `preparation_ms`、`response_headers_ms`、`first_body_chunk_ms`、`body_read_ms`、`parse_ms`，流式另记 `first_content_ms` 与 `parameters_complete_ms`。首块是客户端可观察到的第一个非空正文块。平台仅支持缓冲正文时省略该字段。 |
 | `assistant_tool_turn_timing` | INFO | 同一请求号下，应用返回工具回执后记录 `send_message_ms` 与可取得的 `post_response_local_ms`。单调时钟，跳过未完成的分段；诊断默认关闭。两类事件均不含正文、地址、模型标识或认证数据。 |
 | `entry_saved` / `entry_voided` / `entry_rejected` | INFO / ERROR | 入账、红字冲销、规则拒绝（`entry_kind`, `reason_code`） |
@@ -314,3 +315,7 @@ Android 使用 Expo SQLite serializeSync 导出数据库镜像。重置前还要
 ## 个人助手与日历导出补充
 
 个人工具通过严格的 JSON 参数解码进入 assistantPilot。entry.change 复用原流水更正及红字冲销事务，校验当前会话、原始金额和账户。subscription.add 和 subscription.cancel 通过 subscriptionPreview 生成本机操作卡，确认前重新读取账户和计划并核验快照，使用 AppLedger.saveRecurringRule，禁止由此写入分录。导出层将已展开的周期实例标为单次事件，保留本地提醒的浮动时间，避免重复创建日程。
+
+## 信用还款与口语提醒
+
+个人流式 JSON 只在已知信用账户上归一化重复的同一消费账户引用。还款双方必须是原话可核验的不同账户，原始金额与引文按分核对。语义提案和独立记账复核共用 10 秒预算，分别限制 2048 和 768 输出 token。请求与读体受超时信号约束，失败不重试。按 request_id 关联可选的分段计时及 assistant_posting_review，复核只记耗时与 allow、deny、invalid_review、http_failed、rate_limit、timeout 或 transport，不记原话与密钥。相对日期偏移经本机日历计算，未独立核实的日期只可预览。整日查询只为同一作用域的下一轮提供查询类型，省略事项与结果。

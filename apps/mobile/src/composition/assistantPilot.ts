@@ -1,3 +1,4 @@
+import { previewRelativeDay } from "./reminderTimeEvidence";
 import { repaymentChanges } from "./repaymentChange";
 import { createAssistantToolExecution, type AssistantToolCall, type Workspace } from "@flowbook/core";
 import { readToolStream } from "../adapters/ai/assistantToolStream";
@@ -16,11 +17,14 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
   const cards = new Map<string, ScopedSimulation>();
   const changes=repaymentChanges(deps,cards,finance.afterPosting);
   let recent: { readonly scope: string; readonly accountId: string } | undefined;
+  let dayQueryScope: string | undefined;
   let clarifyCopy: ((title: string) => StoredCard | null) | undefined;
   async function handle(workspace: Workspace, text: string, sentAt: string, initialScope: string,
     reminder: Pick<ReturnType<typeof bindReminders>, "assistantList" | "makeFinancialDraft" | "freezeReference" | "targetMatches" | "prepareCreate" | "prepareReschedule" | "prepareCopy" | "prepareSnooze" | "cancellationTarget" | "cancelRecent" | "prepareUndo">,
     diagnostic?: AssistantTurnDiagnostic,
   ): Promise<AssistantTurnReply | null> {
+    const previousReminderList = dayQueryScope === initialScope ? "day" : undefined;
+    dayQueryScope = undefined;
     const pendingCopy = clarifyCopy;
     clarifyCopy = undefined;
     if (deps.assistantToolPilot === false || workspace.type !== "personal") return null;
@@ -93,7 +97,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             queryKind: previous?.query.kind ?? "balances", period: previous?.period, pendingAccount: awaitingAccount ? true : undefined,
             accountReferences: request.priorReferences,
           } : undefined,
-          recentReminderReference: frozenReminder.reference, recentReminderState: frozenReminder.state,
+          previousReminderList, recentReminderReference: frozenReminder.reference, recentReminderState: frozenReminder.state,
         }));
       } catch {
         decision = null;
@@ -148,7 +152,11 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
           done("reminder_claim");
           return manualReminder("请明确是否要新增一条提醒。");
         }
-        const prepared = reminder.prepareCreate(workspace, initialScope, text, decision, sentAt);
+        const tentative = decision.offsetDays !== undefined;
+        const statement = decision.offsetDays === undefined ? text :
+          previewRelativeDay(text, {...decision, offsetDays:decision.offsetDays}, sentAt);
+        const prepared = statement && reminder.prepareCreate(workspace, initialScope, statement,
+          tentative ? {...decision, source:decision.date} : decision, sentAt);
         if (!prepared) {
           done("reminder_evidence");
           return manualReminder("请核对提醒的日期、时间和事项，填写明确的未来时间。");
@@ -159,7 +167,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         const independent = independentSource && recentTitle && text.includes(independentSource) &&
           text.indexOf(independentSource) === text.lastIndexOf(independentSource) && independentWords &&
           !title.includes(recentTitle) && !recentTitle.includes(title);
-        if ((!frozenReminder.reference || independent) && decision.claim === text && !/[“”「」『』"？?]/u.test(text)) {
+        if (!tentative && (!frozenReminder.reference || independent) && decision.claim === text && !/[“”「」『』"？?]/u.test(text)) {
           done("reminder_create");
           return { text: (await prepared.apply()).text };
         }
@@ -170,7 +178,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             : { ok: false, text: "当前状态已变化，请重新发起操作。" };
         } });
         done("reminder_create");
-        return { text: "请核对要新增的提醒。", card: { id, title: "新增提醒", amountMinor: null,
+        return { text: tentative ? "请确认日期和时间，我按你的说法推算了日期。" : "请核对要新增的提醒。", card: { id, title: "新增提醒", amountMinor: null,
           workspaceType: "personal", simulation: state } };
       }
       if (decision?.kind === "reminder-list") {
@@ -184,6 +192,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             done("reminder_evidence");
             return { text: "请明确要查看提醒的日期。" };
           }
+          if (!decision.targetTitle) dayQueryScope = initialScope;
           done("reminder_list");
           return { text: `按 ${decision.date} 查询了本机日历。`, card: { id: deps.entryId(), title: "本机提醒", amountMinor: null,
             workspaceType: "personal", simulation: { kind: "reminder", status: "confirmed", result } } };

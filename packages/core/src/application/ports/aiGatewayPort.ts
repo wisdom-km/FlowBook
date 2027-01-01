@@ -85,6 +85,7 @@ export interface AiGatewayPort {
       readonly pendingAccount?: true;
       readonly accountReferences?: readonly string[];
     };
+    readonly previousReminderList?: "day";
     readonly recentReminderReference?: string;
     readonly recentReminderState?: "active" | "fired" | "cancelled";
     readonly sentAt?: string;

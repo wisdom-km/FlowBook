@@ -1,3 +1,4 @@
+import { withinAssistantDeadline } from "./assistantDeadline";
 import { bindPersonalPostingReview } from "./personalPostingReviewGateway";
 import { localDay, normalizeAssistantJson, readAssistantDecision, supportsArkKimiLowReasoning,
   type AiGatewayPort, type AppLogger, type AssistantToolFrame, type ModelEndpoint } from "@flowbook/core";
@@ -23,9 +24,9 @@ const reminderTargetProperties = {
   targetTimeSource: { type: "string", description: "与 targetTime 配对的原时刻逐字片段，不能包含目的时刻。" },
 };
 const reminderTargetRequired = ["targetKind", "targetSource"];
-const financeInstruction = "finance.read(queryKind,source,accountRef?,secondAccountRef?,accountTitle?,scope?,period?,month?,periodSource?,startDate?,endDate?,categoryTitle?,categoryScope?,subscriptionTitle?,currency?,continuation?,page?)。balances余额禁期间，bills收支退款，subscriptions订阅估算，account_identity币种。source完整原话，账户用A，全部scope=all，全部分类categoryScope=all。period=current_month/previous_month/next_month/current_year，range需起止日期。明确月份仅month=YYYY-MM及逐字periodSource。追问沿用recentFinanceQuery.queryKind并给continuation=previous，未变字段省略。pendingAccount补A查余额，合计用近期两个引用。";
+const financeInstruction = "finance.read(queryKind,source,accountRef?,secondAccountRef?,accountTitle?,scope?,period?,month?,periodSource?,startDate?,endDate?,categoryTitle?,categoryScope?,subscriptionTitle?,currency?,continuation?,page?)。balances余额禁期间，bills收支退款，subscriptions订阅估算，account_identity币种。source完整原话，账户用完整编号如A1，追问欠款用最近信用编号查balances，全部scope=all，全部分类categoryScope=all。period=current_month/previous_month/next_month/current_year，range需起止日期。明确月份仅month=YYYY-MM及逐字periodSource。追问沿用recentFinanceQuery.queryKind并给continuation=previous，未变字段省略。pendingAccount补A查余额，合计用近期两个引用。";
 
-const postingInstruction = "ledger.post 单笔已发生：source完整原话，direction=income/expense/repayment，directionSource动作、amountSource含单位、description用途逐字，amountMinor整数分，currency=CNY，accountRef收付A。信用消费expense；还款加creditRef信用A，双账户本句明示，缺则clarify account。commitment=explicit，settlement=occurred，scope=single。有日期含相对日期必给date=YYYY-MM-DD及逐字dateSource，否则省略。";
+const postingInstruction = "ledger.post 单笔已发生：source完整原话，direction=income/expense/repayment，directionSource动作、amountSource含单位、description用途逐字，amountMinor整数分，currency=CNY，accountRef收付A。信用消费expense禁creditRef。还款repayment必填accountRef付款方和creditRef信用方，均用本句不同编号如A1、A2，缺则澄清。commitment=explicit，settlement=occurred，scope=single。有日期含相对日期必给date=YYYY-MM-DD及逐字dateSource，否则省略。";
 
 const tools = [
   { type: "function", function: { name: "reminder_snooze", description: "用户要求已响事项稍后再响时，提议延后 5 分钟。用户要求其他间隔时澄清。",
@@ -126,15 +127,15 @@ function jsonInstruction(state: ToolRequest["recentReminderState"]) {
   const lines = [
     '最终意图扁平JSON。否定、假设、引述或保留不变用 {"action":"none"}。问答用 answer，不明clarify。逐字引文，?缺省略。',
     'account.lookup(reference,source) 已有引用；ledger.simulate(amountMinor,source,superseded?) 仅演练，整数分，引旧金额。',
-    'reminder.list_day(source,offsetDays?)整天；reminder.list_item(source,targetTitle,offsetDays?)指定事项。source引日期，不明确补偏移天数。',
-    'reminder.create(source,title,claim,commitment,timeSource?,independentSource?)独立提醒。title事项和source日期含相邻时刻均连续逐字，分离时刻填timeSource，claim完整原话，明确explicit否则uncertain。已有事项另引新增指令。',
+    'reminder.list_day(source,offsetDays?)整天含换日追问；仅明示完整名称用reminder.list_item(source,targetTitle,offsetDays?)。source引日期。',
+    'reminder.create(source,title,claim,commitment,timeSource?,offsetDays?,independentSource?)。source仅日期，口语相对日期必填offsetDays整数，timeSource含时段和钟点，title事项原文禁改写。claim全文，明确explicit否则uncertain。',
   ];
   if (state === undefined) {
-    lines.push('新增示例 {"action":"reminder.create","source":"明晚七点","title":"浇水","claim":"明晚七点喊我浇水","commitment":"explicit"}。日期保留缩写。');
+    lines.push('示例 {"action":"reminder.create","source":"隔天","offsetDays":1,"timeSource":"晚上七点","title":"浇水","claim":"隔天晚上七点喊我浇水","commitment":"explicit"}。');
   }
   if (state === "active" || state === "fired") {
     lines.push(
-      '复制沿用时刻保留原项。事项不同不能当成复制。改期替换时刻，取消移除原项。保留事项全名的修饰语，日期和钟点单独引证。',
+      '事项不同不能当成复制。独立新增须用independentSource逐字引动作与事项。复制保留原项与时刻。改期换时刻，取消移除。保留全名，日期和钟点单独引证。',
       '复制 {"action":"reminder.copy","source":"后天","targetTitle":"交水费","targetDateSource":"明天"}。source 仅新日期。未命名时用 targetSource 引用指代；无引文省略。明示原值才填 targetDateSource 或 targetTimeSource。',
       'reminder.reschedule(source,targetTitle 或 targetSource,targetDateSource?,targetTimeSource?) 中 source 是新钟点引文。reminder.cancel 使用同样字段，source 是取消要求。无引文省略目标。',
     );
@@ -196,7 +197,7 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
       messages: [{ role: "system", content: mode === "native" ? nativeInstruction(request.recentReminderState) : jsonInstruction(request.recentReminderState) }, { role: "user", content: JSON.stringify({
         utterance: request.text, accountReferences: request.accountReferences, creditReferences: request.creditReferences,
         recentPostingDirection: request.recentPostingDirection, recentAccountReference: request.recentAccountReference, recentReminderReference: request.recentReminderReference,
-        recentReminderState: request.recentReminderState, recentFinanceQuery: request.recentFinanceQuery,
+        previousReminderList: request.previousReminderList, recentReminderState: request.recentReminderState, recentFinanceQuery: request.recentFinanceQuery,
         financeMonth: calendar?.today.slice(0, 7), previousFinanceMonth: month && localDay(month).slice(0, 7),
         sentAt: request.sentAt, timeZone: request.timeZone, calendar,
       }) }],
@@ -208,19 +209,19 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
     let parsed: ProviderResponse | null = null;
     let normalized: string | null | undefined;
     let outcome: RequestOutcome = "transport";
-    let failure: "timeout" | "transport" | undefined;
+    let failure: "timeout" | "transport" | "rate_limit" | undefined;
     try {
-      const response = await post(body, controller.signal, timing || streaming ? () => mark("prepared") : undefined);
+      const response = await withinAssistantDeadline(controller.signal,
+        post(body, controller.signal, timing || streaming ? () => mark("prepared") : undefined));
       mark("headers");
       if (!response.ok) {
         outcome = "http_failed";
-        return;
-      }
-      if (streaming) {
-        parsed = await readAssistantJsonSse(response, controller.signal, mark);
+        failure = response.status === 429 ? "rate_limit" : "transport";
+      } else if (streaming) {
+        parsed = await withinAssistantDeadline(controller.signal, readAssistantJsonSse(response, controller.signal, mark));
         mark("parsed");
         normalized = normalizeAssistantJson(parsed.choices?.[0]?.message?.content as string, {
-          utterance: request.text, sentAt: request.sentAt, recentReminderReference: request.recentReminderReference,
+          utterance: request.text, sentAt: request.sentAt, creditReferences: request.creditReferences, recentReminderReference: request.recentReminderReference,
           recentReminderState: request.recentReminderState,
         });
         if (!normalized || !readAssistantDecision({ transport: "json", finished: true, text: normalized })) {
@@ -229,11 +230,11 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
         }
         mark("parameters_complete");
       } else {
-        parsed = timing ? JSON.parse((await readAssistantResponseBody(response, timing.mark)) ?? "") as ProviderResponse | null
-          : await response.json() as ProviderResponse | null;
+        parsed = timing ? JSON.parse((await withinAssistantDeadline(controller.signal, readAssistantResponseBody(response, timing.mark))) ?? "") as ProviderResponse | null
+          : await withinAssistantDeadline(controller.signal, response.json()) as ProviderResponse | null;
         mark("parsed");
       }
-      outcome = controller.signal.aborted ? "timeout" : "parsed";
+      if (!failure) outcome = controller.signal.aborted ? "timeout" : "parsed";
       if (controller.signal.aborted) failure = "timeout";
     } catch (error) {
       outcome = controller.signal.aborted ? "timeout" : error instanceof SyntaxError ? "invalid_json" : "transport";
@@ -260,7 +261,7 @@ export function bindOpenAiToolGateway(endpoint: ModelEndpoint,
     } else if (choice.finish_reason === "stop" && (calls == null || (Array.isArray(calls) && calls.length === 0)) &&
         typeof choice.message.content === "string") {
       const content = streaming ? normalized : mode === "json" ? normalizeAssistantJson(choice.message.content, {
-        utterance: request.text, sentAt: request.sentAt, recentReminderReference: request.recentReminderReference,
+        utterance: request.text, sentAt: request.sentAt, creditReferences: request.creditReferences, recentReminderReference: request.recentReminderReference,
         recentReminderState: request.recentReminderState,
       }) : choice.message.content;
       if (typeof content !== "string") return;

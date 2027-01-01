@@ -1,4 +1,4 @@
-import { expandCompactDayPart, parseReminderRequest } from "@flowbook/core";
+import { localDay, expandCompactDayPart, parseReminderRequest } from "@flowbook/core";
 
 export function reminderDateMentions(text: string): RegExpMatchArray[] {
   return [...text.matchAll(/今天|明天|后天|\d{4}-\d{2}-\d{2}|\d{1,2}月\s*\d{1,2}[日号]/g)];
@@ -27,4 +27,21 @@ export function hasRescheduleTimeEvidence(text: string, source: string, date: st
   if (quoted.length !== 1 || quoted[0] !== time || all.filter(clock => clock === time).length !== 1) return false;
   // A second clock must name the time already scheduled, regardless of its position.
   return all.length === 1 || (all.length === 2 && all.includes(originalTime) && time !== originalTime);
+}
+
+// A model-only interpretation of a relative day can populate a confirmation card,
+// but can never authorize a direct write or override another date in the input.
+export function previewRelativeDay(text: string, proposal: {
+  offsetDays: number; source: string; date: string; title: string; timeSource?: string; time?: string;
+}, sentAt: string) {
+  const {source, date, offsetDays, title, timeSource} = proposal;
+  const now = new Date(sentAt);
+  const day = new Date(now);
+  day.setDate(day.getDate() + offsetDays);
+  const original = text.replace(title, "");
+  if (!text.includes(title) || !matchesClaimedReminderTime(original, date, proposal.time ?? "09:00", now, !!proposal.time) ||
+      localDay(day) !== date || !text.includes(source) || text.indexOf(source) !== text.lastIndexOf(source) ||
+      title.includes(source) || source.includes(title) || (timeSource && source.includes(timeSource)) ||
+      reminderDateMentions(expandCompactDayPart(text)).length || reminderClocksIn(source, date, now).length) return null;
+  return text.replace(source, " " + date + " ");
 }

@@ -39,7 +39,7 @@ export type AssistantDecision =
   | ({ readonly kind: "reminder-edit-selection"; readonly action: "reschedule"; readonly reference: "R1"; readonly source: string; readonly time: string } & SelectionEvidence)
   | ({ readonly kind: "reminder-copy-selection"; readonly reference: "R1"; readonly source: string } & SelectionEvidence)
   | { readonly kind: "reminder-create"; readonly date: string; readonly time?: string; readonly title: string; readonly source: string;
-    readonly timeSource?: string; readonly claim: string; readonly commitment: "explicit" | "uncertain"; readonly independentSource?: string }
+    readonly offsetDays?: number; readonly timeSource?: string; readonly claim: string; readonly commitment: "explicit" | "uncertain"; readonly independentSource?: string }
   | ({ readonly kind: "reminder"; readonly action: "reschedule"; readonly reference: "R1"; readonly time: string; readonly source: string } & ReminderProposalTarget)
   | ({ readonly kind: "reminder"; readonly action: "cancel"; readonly reference: "R1"; readonly source: string } & ReminderProposalTarget)
   | ({ readonly kind: "reminder"; readonly action: "snooze"; readonly reference: "R1"; readonly source: string } & ReminderProposalTarget)
@@ -205,15 +205,17 @@ export function readAssistantDecision(reply: AssistantToolReply): AssistantDecis
     const commitment = stringToken(args.get("commitment"));
     const hasTime = args.has("time");
     const hasIndependent = args.has("independentSource");
+    const offset = args.get("offsetDays");
+    if (offset !== undefined && (typeof offset !== "string" || !/^[1-9][0-9]?$/.test(offset) || Number(offset)>31)) return null;
     const timeSource = stringToken(args.get("timeSource"));
     if (args.has("timeSource") && (!hasTime || typeof timeSource !== "string" || !timeSource.trim())) return null;
-    return args.size === 5 + Number(hasTime) + Number(hasIndependent) + Number(args.has("timeSource")) && typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    return args.size === 5 + Number(offset !== undefined) + Number(hasTime) + Number(hasIndependent) + Number(args.has("timeSource")) && typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
       (!hasTime || (typeof time === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))) &&
       typeof claim === "string" && claim.trim().length > 0 && claim.length <= 2000 &&
       (commitment === "explicit" || commitment === "uncertain") &&
       (!hasIndependent || (typeof independentSource === "string" && independentSource.trim().length > 0 && independentSource.length <= 2000)) &&
       typeof title === "string" && title.trim() === title && title.length > 0 && title.length <= 120
-      ? { kind: "reminder-create", date, title, source, claim, commitment, ...(typeof timeSource === "string" ? {timeSource} : {}), ...(typeof time === "string" ? { time } : {}),
+      ? { kind: "reminder-create", date, title, source, claim, commitment, ...(offset !== undefined ? {offsetDays:Number(offset)} : {}), ...(typeof timeSource === "string" ? {timeSource} : {}), ...(typeof time === "string" ? { time } : {}),
         ...(typeof independentSource === "string" ? { independentSource } : {}) } : null;
   }
   if (name === "reminder.list") {

@@ -5,6 +5,7 @@ import { readWireObject, stringToken, type WireObject } from "./assistantWire";
 
 interface JsonRequestContext {
   readonly utterance: string;
+  readonly creditReferences?: readonly string[];
   readonly sentAt?: string;
   readonly recentReminderReference?: string;
   readonly recentReminderState?: "active" | "fired" | "cancelled";
@@ -20,7 +21,7 @@ const argumentsByAction = {
   "ledger.change": ["operation","source","target"],
   "ledger.post": personalPostingWireKeys,
   "ledger.simulate": ["amountMinor", "source", "superseded"],
-  "reminder.create": ["source", "timeSource", "title", "claim", "commitment", "independentSource"],
+  "reminder.create": ["source", "timeSource", "offsetDays", "title", "claim", "commitment", "independentSource"],
   "reminder.list_day": ["source", "offsetDays"],
   "reminder.list_item": ["source", "offsetDays", "targetTitle"],
   "reminder.undo": ["source"],
@@ -98,6 +99,20 @@ export function normalizeAssistantJson(text: string, context: JsonRequestContext
 
   const source = stringToken(args.get("source"));
   if (typeof source !== "string" || !source.trim() || source.length > 2000 || !context.utterance.includes(source)) return null;
+  // A credit purchase has one account. A repeated identifier must denote that exact
+  // credit account in this request. Never infer a missing repayment endpoint.
+  if (action === "ledger.post" && stringToken(args.get("direction")) === "expense" && args.has("creditRef")) {
+    const ref = stringToken(args.get("accountRef"));
+    if (typeof ref !== "string" || ref !== stringToken(args.get("creditRef")) ||
+        !context.creditReferences?.includes(ref)) return null;
+    args.delete("creditRef");
+  }
+  // Repayment captions are always generated from the two verified local accounts.
+  if (action === "ledger.post" && stringToken(args.get("direction")) === "repayment" && !args.has("description")) {
+    const verb = args.get("directionSource");
+    if (!verb) return null;
+    args.set("description", verb);
+  }
   const now = new Date(context.sentAt ?? "");
   let name = action;
   if (action === "reminder.list_day" || action === "reminder.list_item") {
@@ -112,9 +127,40 @@ export function normalizeAssistantJson(text: string, context: JsonRequestContext
     args.set("scope", JSON.stringify(action === "reminder.list_item" ? "item" : "day"));
     name = "reminder.list";
   } else if (action === "reminder.create") {
-    const clock = stringToken(args.get("timeSource"));
-    if (args.has("timeSource") && (typeof clock !== "string" || !clock.trim() || !context.utterance.includes(clock))) return null;
-    const evidence = scheduleEvidence(clock ? source + clock : source, now);
+    const rawClock = stringToken(args.get("timeSource"));
+    const clock = typeof rawClock === "string" ? rawClock : undefined;
+    if (args.has("timeSource") && (!clock?.trim() || !context.utterance.includes(clock))) return null;
+    const fullClock = clock && clock.startsWith(source) ? clock : undefined;
+    const overlap = !!clock && source.includes(clock);
+    if (fullClock) {
+      const combined = scheduleEvidence(fullClock, now);
+      const day = scheduleEvidence(source, now);
+      // A short day part may only be resolvable when paired with its clock.
+      // A separately resolvable date must agree with the complete literal.
+      if (!combined || combined.suggestedTime || (day && combined.date !== day.date)) return null;
+      args.set("source", JSON.stringify(fullClock));
+      args.delete("timeSource");
+    } else if (overlap) {
+      const combined = scheduleEvidence(source, now);
+      const separate = scheduleEvidence(clock, now, true);
+      if (!combined || !separate || combined.suggestedTime || separate.suggestedTime ||
+          combined.time !== separate.time || !source.endsWith(clock)) return null;
+      args.delete("timeSource");
+    }
+    const offset = args.get("offsetDays");
+    if (offset !== undefined && (!/^[1-9][0-9]?$/.test(offset) || Number(offset) > 31 || !Number.isFinite(now.getTime()))) return null;
+    const quote = fullClock ?? (clock && !overlap ? source + clock : source);
+    let evidence = scheduleEvidence(quote, now);
+    if (offset !== undefined) {
+      const day = new Date(now);
+      day.setDate(day.getDate() + Number(offset));
+      if (evidence) {
+        if (evidence.date !== localDay(day)) return null;
+        args.delete("offsetDays");
+      } else {
+        evidence = scheduleEvidence(localDay(day) + " " + (clock ?? ""), now);
+      }
+    }
     if (!evidence || (clock && evidence.suggestedTime)) return null;
     args.set("date", JSON.stringify(evidence.date));
     if (!evidence.suggestedTime && evidence.time) args.set("time", JSON.stringify(evidence.time));
