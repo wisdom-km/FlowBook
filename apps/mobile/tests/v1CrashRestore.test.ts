@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { startRestoreJournal, recoverInterruptedRestore } from "../src/adapters/backup/restoreJournal";
+import { cleanupRestoreStaging, startRestoreJournal, recoverInterruptedRestore } from "../src/adapters/backup/restoreJournal";
 import { nodeFileSystem } from "./nodeFileSystem";
 
 it("recovers interrupted replacement before SQLite opens and retains the journal until all restores verify",()=>{
@@ -28,4 +28,25 @@ it("recovers interrupted replacement before SQLite opens and retains the journal
     expect(fs.exists(extra)).toBe(false);
     expect(recoverInterruptedRestore(input)).toBe(false);
   } finally { rmSync(root,{recursive:true,force:true}); }
+});
+
+it("reclaims abandoned restore staging before startup rollback without touching a committed journal or snapshots",()=>{
+  const filesRoot=mkdtempSync(path.join(tmpdir(),"flowbook-stage-"));
+  const fs=nodeFileSystem();
+  const target={filesRoot,fs,dbPath:path.join(filesRoot,"live.db")};
+  const staged=["restore-pack.flowbook","snapshots/restore-pending.zip.tmp","snapshots/restore-tmp.db",
+    "snapshots/restore-tmp.db-shm","snapshots/restore-tmp.db-wal","snapshots/restore-tmp.db-journal"];
+  const saved=path.join(filesRoot,"snapshots/before-restore-001.db");
+  try {
+    fs.writeBytes(saved,Uint8Array.of(5));
+    fs.writeBytes(target.dbPath,Uint8Array.of(1));
+    startRestoreJournal(target,[]);
+    fs.writeBytes(target.dbPath,Uint8Array.of(9));
+    for(const file of staged) fs.writeBytes(path.join(filesRoot,file),Uint8Array.of(7));
+    cleanupRestoreStaging(target);
+    for(const file of staged) expect(fs.exists(path.join(filesRoot,file))).toBe(false);
+    expect(recoverInterruptedRestore(target)).toBe(true);
+    expect(fs.readBytes(target.dbPath)).toEqual(Uint8Array.of(1));
+    expect(fs.readBytes(saved)).toEqual(Uint8Array.of(5));
+  } finally { rmSync(filesRoot,{recursive:true,force:true}); }
 });

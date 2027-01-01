@@ -1,4 +1,4 @@
-import { recoverInterruptedRestore } from "../adapters/backup/restoreJournal";
+import { cleanupRestoreStaging, recoverInterruptedRestore } from "../adapters/backup/restoreJournal";
 import { fetch as expoFetch } from "expo/fetch";
 import { openAndroidReminders } from "../adapters/reminders/androidReminders";
 import { APP_VERSION, createAiRateLimiter, type ActorContext, type AiGatewayPort, type AiRateLimiter, type AppLogger } from "@flowbook/core";
@@ -90,6 +90,10 @@ export async function createAppGraph(space: AppSpace = "main", options?: { reado
   });
   try {
     const dbPath = testPaths?.database ?? deviceDatabasePath("flowbook.db");
+    if (!testPaths) {
+      try { cleanupRestoreStaging({ fs: rawFs, filesRoot: deviceFilesRoot() }); }
+      catch { logger.warn("backup_failed", requestId, "mobile.backup", { reason_code: "temp_cleanup" }); }
+    }
     if (!testPaths && recoverInterruptedRestore({fs:rawFs,filesRoot:deviceFilesRoot(),dbPath})) {
       logger.warn("backup_recovered",requestId,"mobile.backup",{reason_code:"interrupted_restore"});
     }

@@ -79,3 +79,15 @@ export function recoverInterruptedRestore(target: RestoreTarget): boolean {
   commitRestore(target);
   return true;
 }
+
+// Startup only, before opening the main database. Never discard the published rollback journal.
+export function cleanupRestoreStaging({fs, filesRoot}: Pick<RestoreTarget,"fs"|"filesRoot">): void {
+  for (const name of [
+    "restore-pack.flowbook", "snapshots/restore-pending.zip.tmp",
+    "snapshots/restore-tmp.db", "snapshots/restore-tmp.db-wal",
+    "snapshots/restore-tmp.db-shm", "snapshots/restore-tmp.db-journal",
+  ]) {
+    const file = joinPath(filesRoot, name);
+    if (fs.exists(file)) fs.remove(file);
+  }
+}
