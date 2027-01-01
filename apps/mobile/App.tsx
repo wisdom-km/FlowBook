@@ -10,6 +10,7 @@ import { color, typeRole } from "./src/ui/tokens/tokens";
 
 export default function App() {
   const [space, setSpace] = useState<AppSpace>("main");
+  const [liveTest, setLiveTest] = useState(false);
   const [revision, setRevision] = useState(0);
   const [resetNotice, setResetNotice] = useState(false);
   const [target, setTarget] = useState<ReminderTarget | null>(null);
@@ -19,6 +20,7 @@ export default function App() {
       if (!match?.[2] || !match[3]) return;
       const next = match[1] === "test" ? "test" : "main";
       setTarget({ space: next, workspaceId: match[2], id: match[3] });
+      setLiveTest(false);
       setSpace(next);
     };
     let live = true;
@@ -31,9 +33,9 @@ export default function App() {
       <SafeAreaProvider>
         {/* RN 0.88 的 StatusBar 已去掉 backgroundColor 与 translucent；主题里状态栏已是透明，这里只把图标改成深色。 */}
         <StatusBar barStyle="dark-content" />
-        <Boot key={`${space}:${revision}`} space={space} enter={() => setSpace("test")} exit={() => { setResetNotice(false); setSpace("main"); }}
+        <Boot key={`${space}:${revision}:${liveTest}`} liveTest={liveTest} space={space} enter={() => { setLiveTest(false); setSpace("test"); }} enterLive={() => { setLiveTest(true); setSpace("test"); }} exit={() => { setLiveTest(false); setResetNotice(false); setSpace("main"); }}
           reminderTarget={target?.space === space ? target : null} onReminderOpened={() => setTarget(null)}
-          resetNotice={resetNotice} afterReset={() => { setResetNotice(true); setRevision(value => value + 1); }} />
+          resetNotice={resetNotice} afterReset={() => { setLiveTest(false); setResetNotice(true); setRevision(value => value + 1); }} />
       </SafeAreaProvider>
     </AppErrorBoundary>
   );
@@ -53,13 +55,13 @@ function loadOpenFonts(): Promise<void> {
   });
 }
 
-function Boot(props: { space: AppSpace; enter: () => void; exit: () => void; afterReset: (cleanupPending: boolean) => void; resetNotice: boolean; reminderTarget: ReminderTarget | null; onReminderOpened: () => void }) {
+function Boot(props: { liveTest: boolean; enterLive: () => void; space: AppSpace; enter: () => void; exit: () => void; afterReset: (cleanupPending: boolean) => void; resetNotice: boolean; reminderTarget: ReminderTarget | null; onReminderOpened: () => void }) {
   const [graph, setGraph] = useState<AppGraph | null>(null);
   const [bootId, setBootId] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     let opened: AppGraph | null = null;
-    void Promise.allSettled([loadOpenFonts(), createAppGraph(props.space)]).then((settled) => {
+    void Promise.allSettled([loadOpenFonts(), createAppGraph(props.space, { liveTest: props.liveTest })]).then((settled) => {
       if (!live) {
         const stale = settled[1];
         if (stale?.status === "fulfilled") stale.value.dispose();
@@ -68,7 +70,7 @@ function Boot(props: { space: AppSpace; enter: () => void; exit: () => void; aft
       const fonts = settled[0];
       const booted = settled[1];
       if (booted === undefined || booted.status === "rejected") {
-        setBootId(bootText(booted?.status === "rejected" ? booted.reason : "启动没有完成。"));
+        setBootId(props.liveTest ? "联网测试未开启。请在正式空间保存方舟 Kimi K3.2 Flash、密钥和流式 JSON 设置，再试一次。" : bootText(booted?.status === "rejected" ? booted.reason : "启动没有完成。"));
         return;
       }
       if (fonts?.status === "rejected") {
@@ -82,7 +84,7 @@ function Boot(props: { space: AppSpace; enter: () => void; exit: () => void; aft
       live = false;
       opened?.dispose();
     };
-  }, [props.space]);
+  }, [props.space, props.liveTest]);
   useEffect(() => {
     if (graph === null) {
       return;
@@ -117,13 +119,13 @@ function Boot(props: { space: AppSpace; enter: () => void; exit: () => void; aft
         {props.space === "test" && <SafeAreaView edges={["top"]} style={{ backgroundColor: "#77530B", paddingHorizontal: 12 }}>
           <Pressable accessibilityRole="button" accessibilityLabel="退出测试空间，返回正式空间" onPress={props.exit}
             style={{ minHeight: 48, justifyContent: "center" }}>
-            <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>测试空间 · 本机合成数据　返回正式空间</Text>
+            <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>{props.liveTest ? "测试空间 · Kimi 联网中" : "测试空间 · 本机合成数据"}　返回正式空间</Text>
             {(props.resetNotice || graph.testData?.cleanupPending) && <Text style={{ color: "#FFFFFF" }}>
               {graph.testData?.cleanupPending ? "旧测试文件待清理，下次进入再试。" : "测试业务数据已重置。"}
             </Text>}
           </Pressable>
         </SafeAreaView>}
-        <FlowShell controller={graph.controller} reminderTarget={props.reminderTarget} onReminderOpened={props.onReminderOpened} testSpace={{ mode: props.space, enter: props.enter, exit: props.exit,
+        <FlowShell controller={graph.controller} reminderTarget={props.reminderTarget} onReminderOpened={props.onReminderOpened} testSpace={{ mode: props.space, liveTest: props.liveTest, enterLive: props.enterLive, enter: props.enter, exit: props.exit,
           afterReset: props.afterReset, service: graph.testData }} />
       </View>
     </AppErrorBoundary>

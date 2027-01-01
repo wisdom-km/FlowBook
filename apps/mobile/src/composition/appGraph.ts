@@ -7,7 +7,8 @@ import { createAndroidPdfAdapter } from "../adapters/pdf/androidPdfAdapter";
 import { createFxRateService } from "../adapters/fx/fxRateService";
 import { installGlobalErrorCapture } from "../adapters/logging/globalErrorCapture";
 import { RollingFileLogger } from "../adapters/logging/rollingFileLogger";
-import { loadAiConfig } from "../adapters/secrets/aiConfigStore";
+import { testKimi } from "./testKimi";
+import { loadAiConfig, readChatEndpoint } from "../adapters/secrets/aiConfigStore";
 import { createExpoSecretStore } from "../adapters/secrets/expoSecretStore";
 import { createExpoBiometric } from "../adapters/security/biometricLock";
 import { createExpoShareAndPick } from "../adapters/sharing/deviceShare";
@@ -71,7 +72,7 @@ async function openGateway(logger: AppLogger, requestId: string, rateGate: AiRat
   }
 }
 
-export async function createAppGraph(space: AppSpace = "main", options?: { readonly assistantTiming?: boolean }): Promise<AppGraph> {
+export async function createAppGraph(space: AppSpace = "main", options?: { readonly liveTest?: boolean; readonly assistantTiming?: boolean }): Promise<AppGraph> {
   const nextRequestId = createIdGenerator("req", () => Date.now());
   const nextErrorId = createIdGenerator("err", () => Date.now());
   const nextEntryId = createIdGenerator("ent", () => Date.now());
@@ -109,7 +110,11 @@ export async function createAppGraph(space: AppSpace = "main", options?: { reado
     const fs = testData ? fenceTestFiles(rawFs, testData.filesRoot, active) : rawFs;
     const filesRoot = testData?.filesRoot ?? deviceFilesRoot();
     const assistantTiming = !testPaths && options?.assistantTiming === true;
-    const gateway = testPaths ? testGateway : await openGateway(logger, requestId, rateGate, assistantTiming);
+    const gateway = testPaths
+      ? options?.liveTest
+        ? testKimi(await readChatEndpoint(createExpoSecretStore()), active, assistantStreamFetch, { logger, rateGate })
+        : testGateway
+      : await openGateway(logger, requestId, rateGate, assistantTiming);
     const controller = createAppController({
       store,
       logger,

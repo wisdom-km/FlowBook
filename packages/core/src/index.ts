@@ -232,7 +232,7 @@ export type {
 export type { AiDualModelConfig, ModelEndpoint, SecretStorePort } from "./application/ports/secretStorePort";
 export type { PdfPagePort } from "./application/ports/pdfPagePort";
 export type { FxRatePort, FxRateQuery, FxRateQuote } from "./application/ports/fxRatePort";
-export { BANK_PRESETS, VALUATION_PRESETS, findAssetPreset, findBankPreset, searchBankPresets, searchValuationPresets } from "./domain/bankPresets";
+export { CREDIT_PRESETS, BANK_PRESETS, VALUATION_PRESETS, findAssetPreset, findBankPreset, searchBankPresets, searchValuationPresets } from "./domain/bankPresets";
 export type { BankPreset, BankRegion } from "./domain/bankPresets";
 export {
   parseAmountMinor,

@@ -1,5 +1,6 @@
 import { personalWorkspaceTheme, workspaceShellTheme } from "../tokens/themes";
 import type { ReminderEdit, ReminderTarget } from "../../composition/reminders";
+import { DueReminder } from "./DueReminder";
 import { ReminderEditor } from "./ReminderEditor";
 import { useEffect, useRef, useState } from "react";
 import { BackHandler, Keyboard, StyleSheet, Text, View } from "react-native";
@@ -193,6 +194,8 @@ export function FlowShell(props: FlowShellProps) {
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
     <SafeAreaView edges={["top", "left", "right"]} style={[styles.screen, { backgroundColor: theme.chrome ?? chatSurface.white }]}>
       <ThemeScope theme={theme.chrome ? theme : workspaceShellTheme(theme)}>
+      {kind === "personal" && !reminder && !cardId && !stack.length && !overlays.length && !drawerOpen && !switchOpen &&
+        <DueReminder key={workspace?.id} controller={props.controller} tick={tick} open={setReminder} refresh={bump} />}
       <View style={[styles.body, { backgroundColor: chatSurface.canvas }]}>
         {tab === "ai" ? (
           <AiHomeScreen
@@ -376,9 +379,7 @@ export function FlowShell(props: FlowShellProps) {
 
 function ExitHint(props: { readonly visible: boolean }) {
   const theme = useAppTheme();
-  if (!props.visible) {
-    return null;
-  }
+  if (!props.visible) return null;
   return (
     <View pointerEvents="none" style={styles.toastWrap}>
       <View style={[styles.toast, { backgroundColor: theme.ink }]}>

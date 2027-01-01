@@ -115,6 +115,8 @@ export function readAccountDetail(env: AccountEnv, workspace: Workspace, account
     currency: account.value.currency,
     baseCurrency: workspace.baseCurrency,
     balanceMinor: nativeBalance(account.value, lines.value),
+    ...(account.value.groupKind === "liability" ? { credit: { limit: profile.value.creditLimitMinor ?? null,
+      billing: account.value.billingDay, due: account.value.dueDay } } : {}),
     tail,
     bankPresetCode: profile.value.bankPresetCode,
     includeInNetWorth: account.value.includeInNetWorth,

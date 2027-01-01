@@ -151,6 +151,7 @@ export interface AccountDetailModel {
   readonly currency: CurrencyCode;
   readonly baseCurrency: CurrencyCode;
   readonly balanceMinor: number;
+  readonly credit?: { limit: number | null; billing: number | null; due: number | null };
   readonly tail: string;
   readonly bankPresetCode: string | null;
   readonly includeInNetWorth: boolean;

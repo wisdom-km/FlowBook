@@ -66,6 +66,14 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
             <Text style={[styles.muted, { color: theme.inkMuted }]}>{model.tail}</Text>
           </View>
         </View>
+        {model.credit && <>
+          <Text style={{ color: theme.ink }}>账单日 {model.credit.billing ?? "未设置"} · 还款日 {model.credit.due ?? "未设置"}</Text>
+          {model.credit.limit !== null && <>
+            <Text style={{ color: theme.inkMuted }}>信用额度</Text>
+            <MoneyText amountMinor={model.credit.limit} currency={model.currency} hidden={hidden} size="section" />
+          </>}
+          <Text style={{ color: theme.inkMuted }}>账面欠款 · 本期应还以实际账单为准。还款请使用转账，从付款账户转入此账户。</Text>
+        </>}
         <MoneyText amountMinor={model.balanceMinor} currency={model.currency} hidden={hidden} size="section" />
         <View style={styles.switchRow}>
           <Text style={[styles.name, { color: theme.ink }]}>计入净资产</Text>

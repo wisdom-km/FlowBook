@@ -2,7 +2,7 @@ import { personalCalendarKinds } from "../tokens/personalCalendarPaint";
 import { calendarCategories, groupCalendarItems, personalCalendarFilterColumns, personalCalendarFilterGap, type PersonalCalendarKind, type PersonalCalendarSelection } from "../model/personalCalendar";
 import type { ReminderEdit } from "../../composition/reminders";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import type { AppController } from "../../composition/appController";
 import { CalendarGrid } from "../components/CalendarGrid";
@@ -149,13 +149,21 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
               <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>新增提醒</Text>
             </Pressable>
             {visibleReminders.map(item => (
-              <Pressable key={item.id} accessibilityRole="button" onPress={() => props.onOpenReminder(item)} style={styles.hit}>
-                <Text style={{ color: theme.ink }}>
+              <View key={item.id} style={{ flexDirection: "row", alignItems: "center" }}>
+              <Pressable accessibilityRole="button" onPress={() => props.onOpenReminder(item)} style={[styles.hit, { flex: 1 }]}>
+                <Text style={{ color: theme.ink, textDecorationLine: item.state === "dismissed" ? "line-through" : "none" }}>
                   {personal && <Text style={{ color: personalCalendarKinds[item.category].ink }}>{personalCalendarKinds[item.category].label} · </Text>}
                   {`${item.time} · ${item.title}`}
                 </Text>
-                <Text style={{ color: theme.inkMuted }}>{({ planned: "计划提醒", attempted: "已请求系统通知", blocked: "到点时通知不可用", dismissed: "已停止" })[item.state]}</Text>
+                <Text style={{ color: theme.inkMuted }}>{({ planned: "计划提醒", attempted: "已请求系统通知", blocked: "到点时通知不可用", dismissed: "✓ 已知晓 / 已停止" })[item.state]}</Text>
               </Pressable>
+              {personal && (item.state === "attempted" || item.state === "blocked") &&
+                <Pressable style={styles.hit} onPress={async () => {
+                  const result = await props.controller.acknowledgeReminder(item);
+                  if (!result.ok) Alert.alert("提醒未更新", result.message);
+                  props.onChange();
+                }}><Text style={{ color: theme.primary }}>✓ 已知晓</Text></Pressable>}
+              </View>
             ))}
             {visibleReminders.length === 0 && visibleItems.length === 0 ? <Text style={{ color: theme.inkMuted }}>这一天没有待办</Text> : null}
             {visibleItems.map((item) => (

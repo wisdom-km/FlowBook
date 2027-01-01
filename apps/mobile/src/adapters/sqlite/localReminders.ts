@@ -56,3 +56,15 @@ export function snoozeLocalReminder(db: SqlExecutor, row: LocalReminder, notifyA
     WHERE workspace_id=? AND id=? AND revision=? AND state='attempted'`,
   notifyAt, row.workspaceId, row.id, row.revision).changes === 1;
 }
+
+export function firstDueReminder(db: SqlExecutor, workspaceId: string, now: number) {
+  const row = db.getFirstSync(`SELECT * FROM local_reminders WHERE workspace_id=? AND state!='dismissed'
+    AND notify_at<=? ORDER BY notify_at,id LIMIT 1`, workspaceId, now);
+  return row ? model(row) : null;
+}
+
+export function acknowledgeLocal(db: SqlExecutor, row: Pick<LocalReminder,"id"|"workspaceId"|"revision">, now: number) {
+  return db.runSync(`UPDATE local_reminders SET state='dismissed',revision=revision+1
+    WHERE workspace_id=? AND id=? AND revision=? AND state!='dismissed' AND notify_at<=?`,
+    row.workspaceId, row.id, row.revision, now).changes === 1;
+}

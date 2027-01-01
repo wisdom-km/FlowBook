@@ -4,7 +4,7 @@ import {
   type LocalReminderCategory, type ReminderFields, type ReminderProposalTarget, type Workspace,
 } from "@flowbook/core";
 import {
-  countReminderTargets, deleteLocalReminder, findReminder, queryReminders, saveLocalReminder, snoozeLocalReminder, type LocalReminder,
+  acknowledgeLocal, firstDueReminder, countReminderTargets, deleteLocalReminder, findReminder, queryReminders, saveLocalReminder, snoozeLocalReminder, type LocalReminder,
 } from "../adapters/sqlite/localReminders";
 import type { AppControllerDeps } from "./appControllerTypes";
 import { hasCurrencyNotation } from "./assistantForeignPayment";
@@ -237,7 +237,7 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
   }
 
   async function cancelRecent(scope: string, original: LocalReminder) {
-    const result = await cancelReminder(original);
+    const result = await finishReminder(original, false);
     if (!result.ok) return { ok: false as const, text: result.message };
     cancelled = { scope, reminder: original };
     return { ok: true as const, text: `已取消提醒：${original.date} ${original.time} · ${original.title}。` };
@@ -333,16 +333,16 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
     return { ok: true as const, status: await syncReminders(id), id };
   }
 
-  async function cancelReminder(input: Pick<LocalReminder, "id" | "workspaceId" | "revision">) {
+  async function finishReminder(input: Pick<LocalReminder, "id" | "workspaceId" | "revision">, keep: boolean) {
     const storage = db();
     if (!storage || !authorize(input.workspaceId)) return failure("workspace_or_expired", "这条提醒不属于当前账本。");
     try {
-      if (!deleteLocalReminder(storage, input.workspaceId, input.id, input.revision)) return failure("reminder_conflict", "提醒已变化，请重新打开。");
+      if (!(keep ? acknowledgeLocal(storage, input, Date.parse(deps.now())) : deleteLocalReminder(storage, input.workspaceId, input.id, input.revision))) return failure("reminder_conflict", "提醒已变化，请重新打开。");
       mutationRevision++;
     } catch {
-      return failure("storage_write_failed", "提醒没有取消，请重试。");
+      return failure("storage_write_failed", "提醒状态没有更新，请重试。");
     }
-    deps.logger.info("reminder_saved", deps.requestId(), "mobile.reminder", { reason_code: "cancelled" });
+    deps.logger.info("reminder_saved", deps.requestId(), "mobile.reminder", { reason_code: keep ? "acknowledged" : "cancelled" });
     return { ok: true as const, status: await syncReminders() };
   }
 
@@ -386,6 +386,14 @@ export function bindReminders(deps: AppControllerDeps, current: () => Workspace 
 
   return {
     makeFinancialDraft, handleMessage, assistantList, freezeReference, targetMatches, prepareCreate, prepareReschedule, prepareCopy, prepareSnooze, cancellationTarget, cancelRecent, prepareUndo,
-    api: { reminderDraft, blankReminder, localReminders, saveReminder, cancelReminder, openReminder, syncReminders, exactReminderSettings, allowReminderNotifications },
+    api: { reminderDraft, blankReminder, localReminders, saveReminder, openReminder, syncReminders, exactReminderSettings, allowReminderNotifications,
+      cancelReminder: (input: Parameters<typeof finishReminder>[0]) => finishReminder(input, false),
+      acknowledgeReminder: (input: Parameters<typeof finishReminder>[0]) => finishReminder(input, true),
+      dueReminder() {
+        const ws = current(), storage = db();
+        if (!storage || ws?.type !== "personal" || !authorize(ws.id)) return null;
+        try { return firstDueReminder(storage, ws.id, Date.parse(deps.now())); }
+        catch { failure("storage_read_failed", "无法读取到期提醒。"); return null; }
+      } },
   };
 }

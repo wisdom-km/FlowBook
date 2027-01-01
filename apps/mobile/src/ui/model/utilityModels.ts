@@ -28,6 +28,9 @@ export interface PickerInput {
   readonly currency: CurrencyCode;
   readonly groupKind: GroupKind;
   readonly openingBalanceText: string;
+  readonly billingDayText?: string;
+  readonly dueDayText?: string;
+  readonly creditLimitText?: string;
   readonly includeInNetWorth: boolean;
   readonly presetCode: string | null;
 }

@@ -50,6 +50,13 @@ function readStored(raw: string): Result<ModelEndpoint, DomainError> {
   return ok(endpoint);
 }
 
+export async function readChatEndpoint(store: SecretStorePort): Promise<ModelEndpoint | null> {
+  const raw = await store.getSecret(CHAT_STORE_NAME);
+  if (!raw) return null;
+  const endpoint = readStored(raw);
+  return endpoint.ok ? endpoint.value : null;
+}
+
 export async function loadAiConfig(store: SecretStorePort): Promise<Result<AiDualModelConfig | null, DomainError>> {
   const chatRaw = await store.getSecret(CHAT_STORE_NAME);
   const visionRaw = await store.getSecret(VISION_STORE_NAME);

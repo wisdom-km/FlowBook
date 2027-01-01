@@ -14,7 +14,7 @@ export function BankBadge(props: BankBadgeProps) {
   const fontSize = label.length >= 3 ? 10 : 13;
   return (
     <View style={[styles.badge, { backgroundColor: tone?.fill ?? color.inkMuted }]}>
-      <Text style={[styles.label, { color: tone?.ink ?? color.surface, fontSize }]}>{label}</Text>
+      <Text style={[styles.label, { color: tone?.ink ?? color.surface, fontSize }]}>{label.length === 4 ? label.slice(0, 2) + "\n" + label.slice(2) : label}</Text>
     </View>
   );
 }

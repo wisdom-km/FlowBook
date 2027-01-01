@@ -53,6 +53,9 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
   const [opening, setOpening] = useState("");
   const [net, setNet] = useState(true);
   const [presetCode, setPresetCode] = useState<string | null>(null);
+  const [billing, setBilling] = useState("");
+  const [due, setDue] = useState("");
+  const [limit, setLimit] = useState("");
   const [failure, setFailure] = useState<ScreenFailure | null>(null);
   const banks = mode === "bank" ? props.controller.searchBanks(query, region) : props.controller.searchValuationAssets(query);
   const valuation = mode === "valuation";
@@ -61,6 +64,7 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
   const submitted = useRef(false);
   function openDetails(item?: (typeof banks)[number]) {
     const seed = personalAccountSeed(mode, workspace?.baseCurrency ?? "CNY", item);
+    setBilling(""); setDue(""); setLimit("");
     setName(seed.name);
     setLast4(seed.last4);
     setCurrency(seed.currency);
@@ -83,8 +87,17 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
                 <TextInput value={last4} onChangeText={setLast4} placeholder="8842" placeholderTextColor={theme.inkSubtle} keyboardType="number-pad" style={[styles.input, { backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }]} />
               </>
             )}
-            <Text style={{ color: theme.inkMuted }}>{valuation ? "当前估值（例如 50000.00）" : "期初余额"}</Text>
+            <Text style={{ color: theme.inkMuted }}>{valuation ? "当前估值（例如 50000.00）" : groupKind === "liability" ? "期初欠款（填正数，不是额度）" : "期初余额"}</Text>
             <TextInput value={opening} onChangeText={setOpening} placeholder="例如 88.00" placeholderTextColor={theme.inkSubtle} style={[styles.input, { backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }]} />
+            {personal && groupKind === "liability" && <>
+              <Text style={{ color: theme.inkMuted }}>信用额度（选填）</Text>
+              <TextInput value={limit} onChangeText={setLimit} keyboardType="decimal-pad" accessibilityLabel="信用额度" style={[styles.input, { color: theme.ink, borderColor: theme.border }]} />
+              <Text style={{ color: theme.inkMuted }}>每月账单日（1–31，选填）</Text>
+              <TextInput value={billing} onChangeText={setBilling} keyboardType="number-pad" accessibilityLabel="账单日" style={[styles.input, { color: theme.ink, borderColor: theme.border }]} />
+              <Text style={{ color: theme.inkMuted }}>每月还款日（1–31，选填）</Text>
+              <TextInput value={due} onChangeText={setDue} keyboardType="number-pad" accessibilityLabel="还款日" style={[styles.input, { color: theme.ink, borderColor: theme.border }]} />
+              <Text style={{ color: theme.inkMuted }}>还款日显示在流水日历，短月取最后一天。仅作提示，不自动扣款。</Text>
+            </>}
             <Text style={{ color: theme.inkMuted }}>账户币种</Text>
             <View style={styles.row}>
               {SUPPORTED_CURRENCIES.map((item) => {
@@ -121,7 +134,7 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
                   last4,
                   currency,
                   groupKind,
-                  openingBalanceText: opening,
+                  openingBalanceText: opening, billingDayText: billing, dueDayText: due, creditLimitText: limit,
                   includeInNetWorth: net,
                   presetCode,
                 });
@@ -157,7 +170,7 @@ export function BankAccountPickerScreen(props: BankAccountPickerScreenProps) {
         {!personal && failure !== null ? <ScreenNotice title="账户没有保存" detail={failure.message} requestId={failure.requestId} /> : null}
         <View style={[styles.search, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <Search color={theme.inkSubtle} size={16} strokeWidth={ICON_STROKE} />
-          <TextInput value={query} onChangeText={setQuery} placeholder={valuation ? "搜索黄金、基金定投、股票、期权或定期" : "搜索国内银行、港卡、美卡或钱包"} placeholderTextColor={theme.inkSubtle} style={[styles.searchInput, { color: theme.ink }]} />
+          <TextInput value={query} onChangeText={setQuery} placeholder={valuation ? "搜索黄金、基金定投、股票、期权或定期" : "搜索信用卡、银行、花呗或钱包"} placeholderTextColor={theme.inkSubtle} style={[styles.searchInput, { color: theme.ink }]} />
         </View>
         {valuation ? null : (
           <View style={styles.row}>

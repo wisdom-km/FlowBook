@@ -20,6 +20,7 @@ export interface AccountProfile {
   readonly includeInNetWorth: boolean;
   readonly bankPresetCode: string | null;
   readonly cardLast4: string | null;
+  readonly creditLimitMinor?: number | null;
   readonly dueDay: number | null;
   readonly archivedAt: string | null;
 }

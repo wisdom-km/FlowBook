@@ -95,6 +95,13 @@ export function searchBankPresets(query: string, region?: BankRegion): readonly 
   });
 }
 
+export const CREDIT_PRESETS: readonly BankPreset[] = [
+  preset("credit-card", "信用卡", ["贷记卡", "信用卡账户"], CN, "CNY", "liability", "credit_card"),
+  preset("huabei", "花呗", ["支付宝花呗"], CN, "CNY", "liability", "consumer_credit"),
+  preset("jd-credit", "京东白条", ["白条"], CN, "CNY", "liability", "consumer_credit"),
+  preset("douyin-credit", "抖音钱包（信用额度）", ["抖音月付"], CN, "CNY", "liability", "consumer_credit"),
+];
+
 const VALUATION = "valuation" as const;
 
 function listedPreset(code: string): BankPreset {
@@ -132,5 +139,5 @@ export function searchValuationPresets(query: string): readonly BankPreset[] {
 }
 
 export function findAssetPreset(code: string): BankPreset | null {
-  return findBankPreset(code) ?? VALUATION_PRESETS.find((item) => fold(item.code) === fold(code)) ?? null;
+  return findBankPreset(code) ?? CREDIT_PRESETS.find(item => item.code === code) ?? VALUATION_PRESETS.find((item) => fold(item.code) === fold(code)) ?? null;
 }

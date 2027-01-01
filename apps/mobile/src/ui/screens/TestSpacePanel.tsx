@@ -9,6 +9,8 @@ const TEST_SIZES = [100, 1000, 5000, 10000] as const;
 
 export interface TestSpaceActions {
   readonly mode: "main" | "test";
+  readonly liveTest?: boolean;
+  readonly enterLive?: () => void;
   readonly enter: () => void;
   readonly exit: () => void;
   readonly afterReset: (cleanupPending: boolean) => void;
@@ -37,13 +39,17 @@ export function TestSpacePanel(props: {
   };
   if (!service) {
     return <View style={{ gap: 8 }}>
-      <Text style={{ color: theme.ink }}>测试空间使用独立账本和内置合成数据，模型回复来自本机替身。</Text>
+      <Text style={{ color: theme.ink }}>默认离线，使用独立测试账本和本机模拟回复。</Text>
       <SecondaryButton kind={props.kind} label="进入隔离测试空间" onPress={props.actions.enter} />
+      {props.actions.enterLive && <SecondaryButton kind={props.kind} label="用真实 Kimi 进入测试空间" onPress={() =>
+        Alert.alert("仅本次联网测试", "使用已保存的方舟 Kimi K3.2 Flash 流式 JSON 配置。测试消息及必要的脱敏上下文会发送给模型并消耗额度。请只用虚构数据。退出后恢复离线。", [
+          { text: "取消", style: "cancel" }, { text: "进入联网测试", onPress: props.actions.enterLive },
+        ])} />}
     </View>;
   }
   const batches = service.listBatches().filter(batch => batch.workspaceId === props.workspaceId);
   return <View style={{ gap: 8 }}>
-    <Text style={{ color: theme.ink }}>当前是测试空间。测试账本的写入和清理均在本机隔离区。</Text>
+    <Text style={{ color: theme.ink }}>{props.actions.liveTest ? "Kimi 联网测试 · 消耗模型额度" : "离线测试 · 本机模拟"}。测试账本独立保存。</Text>
     <SecondaryButton kind={props.kind} label="返回正式空间" onPress={props.actions.exit} />
     <Text accessibilityLiveRegion="polite" style={{ color: theme.ink }}>{busy ? "正在处理测试数据…" : message}</Text>
     <Text style={{ color: theme.ink }}>向当前测试账本导入合成收支</Text>

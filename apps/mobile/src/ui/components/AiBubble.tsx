@@ -41,7 +41,7 @@ function RichLine(props: { readonly text: string; readonly heading?: boolean; re
   const theme = useAppTheme();
   const parts = props.text.split("**");
   return (
-    <Text style={[props.heading ? styles.heading : styles.body, { color: props.heading ? theme.primary : theme.ink }, props.inRow ? styles.flexFill : null, props.callout ? styles.calloutText : null]}>
+    <Text selectable style={[props.heading ? styles.heading : styles.body, { color: props.heading ? theme.primary : theme.ink }, props.inRow ? styles.flexFill : null, props.callout ? styles.calloutText : null]}>
       {parts.map((part, index) =>
         index % 2 === 1 ? (
           <Text key={`${index}-${part}`} style={styles.bold}>{part}</Text>
@@ -141,7 +141,7 @@ export function AiBubble(props: AiBubbleProps) {
     }
   };
   const body = user ? (
-    props.text.trim().length > 0 ? <Text style={[styles.body, { color: chatSurface.white }]}>{props.text}</Text> : null
+    props.text.trim().length > 0 ? <Text selectable style={[styles.body, { color: chatSurface.white }]}>{props.text}</Text> : null
   ) : blocks.length > 0 ? (
     <ReplyBlocks blocks={blocks} />
   ) : null;
@@ -149,7 +149,7 @@ export function AiBubble(props: AiBubbleProps) {
     <>
       {props.alert !== null ? (
         <View style={styles.alert}>
-          <Text style={styles.alertText}>{props.alert}</Text>
+          <Text selectable style={styles.alertText}>{props.alert}</Text>
         </View>
       ) : null}
       {props.financeRead ? <FinanceReadPanel receipt={props.financeRead} onDetail={props.onFinanceDetail} /> : null}
