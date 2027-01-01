@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActionSheet } from "./ActionSheet";
+import { Copy } from "lucide-react-native";
 import { Clipboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Sparkles } from "lucide-react-native";
 import { parseReplyBlocks, type FormatBlock } from "@flowbook/core";
@@ -42,7 +42,7 @@ function RichLine(props: { readonly text: string; readonly heading?: boolean; re
   const theme = useAppTheme();
   const parts = props.text.split("**");
   return (
-    <Text style={[props.heading ? styles.heading : styles.body, { color: props.heading ? theme.primary : theme.ink }, props.inRow ? styles.flexFill : null, props.callout ? styles.calloutText : null]}>
+    <Text selectable style={[props.heading ? styles.heading : styles.body, { color: props.heading ? theme.primary : theme.ink }, props.inRow ? styles.flexFill : null, props.callout ? styles.calloutText : null]}>
       {parts.map((part, index) =>
         index % 2 === 1 ? (
           <Text key={`${index}-${part}`} style={styles.bold}>{part}</Text>
@@ -141,16 +141,18 @@ export function AiBubble(props: AiBubbleProps) {
       props.onLayoutExpand?.();
     }
   };
-  const [copy,setCopy]=useState(false);
+  const plain=blocks.map(block=>{
+    if(block.kind==="spacer" || block.kind==="divider")return "";
+    if(block.kind==="ul")return block.items.map(row=>"• "+row).join("\n");
+    if(block.kind==="ol")return block.items.map(row=>row.number+". "+row.text).join("\n");
+    return block.text;
+  }).join("\n").replaceAll("**","");
   const receipt=props.financeRead;
-  const content=[props.text,props.alert,receipt?.title,receipt?.source,...(receipt?.facts??[]),
+  const content=[user?props.text:plain,props.alert,receipt?.title,receipt?.source,...(receipt?.facts??[]),
     ...(receipt?.rows.map(row=>[row.label,...row.parts].join(" · "))??[]),
     ...props.cards.flatMap(card=>[card.title,card.amountLabel,card.toolResult])].filter(Boolean).join("\n");
-  const openCopy=()=>{ if(content && !live)setCopy(true); };
-  const sheet=copy && content ? <ActionSheet title="复制消息" detail={content} confirm="复制" close={()=>setCopy(false)}
-    apply={()=>{Clipboard.setString(content);setCopy(false);}}/> : null;
   const body = user ? (
-    props.text.trim().length > 0 ? <Text style={[styles.body, { color: chatSurface.white }]}>{props.text}</Text> : null
+    props.text.trim().length > 0 ? <Text selectable style={[styles.body, { color: chatSurface.white }]}>{props.text}</Text> : null
   ) : blocks.length > 0 ? (
     <ReplyBlocks blocks={blocks} />
   ) : null;
@@ -158,7 +160,7 @@ export function AiBubble(props: AiBubbleProps) {
     <>
       {props.alert !== null ? (
         <View style={styles.alert}>
-          <Text style={styles.alertText}>{props.alert}</Text>
+          <Text selectable style={styles.alertText}>{props.alert}</Text>
         </View>
       ) : null}
       {props.financeRead ? <FinanceReadPanel receipt={props.financeRead} onDetail={props.onFinanceDetail} /> : null}
@@ -222,7 +224,7 @@ export function AiBubble(props: AiBubbleProps) {
     </>
   );
   if (user) {
-    return <Pressable accessible={false} onLongPress={openCopy} style={[styles.userBubble, { backgroundColor: theme.primary, borderColor: theme.border }]}>{body}{sheet}</Pressable>;
+    return <View style={[styles.userBubble, { backgroundColor: theme.primary, borderColor: theme.border }]}>{body}</View>;
   }
   const wide = blocks.some((block) => block.kind === "ul" || block.kind === "ol" || block.kind === "callout") || hasThinking || props.cards.length > 0 || !!props.financialReminder || !!props.financeRead;
   const collapsedGap = hasThinking && !openThinking && hasBody;
@@ -238,6 +240,10 @@ export function AiBubble(props: AiBubbleProps) {
           <Sparkles color={theme.onPrimary} size={12} strokeWidth={2} />
         </View>
         <Text style={[styles.headText, { color: theme.inkMuted }]}>流记助手</Text>
+        {!live && !!content && <Pressable accessibilityLabel="复制整条回复" accessibilityRole="button"
+          hitSlop={8} style={{padding:5}} onPress={()=>Clipboard.setString(content)}>
+          <Copy size={15} color={theme.inkMuted}/>
+        </Pressable>}
       </View>
       <View style={[styles.assistantBubble, { backgroundColor: chatSurface.white, borderColor: theme.border }]}>
         {live && !hasBody && !hasThinking ? (
@@ -267,10 +273,10 @@ export function AiBubble(props: AiBubbleProps) {
           </View>
         ) : null}
         {hasThinking && openThinking && hasBody ? <View style={[styles.rule, { backgroundColor: theme.border }]} /> : null}
-        <Pressable accessible={false} onLongPress={openCopy} style={collapsedGap ? styles.afterThought : null}>
+        <View style={collapsedGap ? styles.afterThought : null}>
           {body}
-          {extras}{sheet}
-        </Pressable>
+          {extras}
+        </View>
       </View>
     </View>
   );

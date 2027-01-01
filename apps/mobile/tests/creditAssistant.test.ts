@@ -72,11 +72,17 @@ it("separates the masked account and the next price and never exposes the card t
   expect(prepare("尾号1307花了20.99元")?.utterance).toBe("A1花了20.99元");
 });
 
-for (const preset of CREDIT_PRESETS) it("changes a verified transfer once for "+preset.name, async () => {
+for (const [preset,interrupt] of CREDIT_PRESETS.flatMap(item=>[false,true].map(interrupted=>[item,interrupted] as const))) it((interrupt?"rejects stale transfer after invalid response for ":"changes a verified transfer once for ")+preset.name, async () => {
   let repay = false; let change="";
   const gateway: AiGatewayPort = {
     ...testGateway,
     async *proposeAssistantTool({text}) {
+      if(change==="invalid"){
+        yield {type:"start",transport:"json"};
+        yield {type:"chunk",index:0,text:"{}"};
+        yield {type:"complete"};
+        return;
+      }
       if(change){
         yield {type:"start",transport:"json"};
         yield {type:"chunk",index:0,text:JSON.stringify({name:"ledger.change",arguments:{operation:change,target:"latest",source:text}})};
@@ -115,6 +121,17 @@ for (const preset of CREDIT_PRESETS) it("changes a verified transfer once for "+
     const r=await c.sendMessage(text);
     if(!("cards" in r) || !r.cards[0])throw Error("no preview");
     return r.cards[0].id;
+  }
+  if(interrupt){
+    const stale=await card("更正为30元");
+    change="invalid";
+    await c.sendMessage("刚用备用卡给抖音钱包还了20元");
+    change="edit";
+    const next=await c.sendMessage("把刚才那笔改成30元");
+    expect("cards" in next && next.cards.length).toBe(0);
+    expect(c.resolveAssistantSimulation(stale,"confirm")).toBe("expired");
+    expect(c.accountDetail(cash)).toMatchObject({balanceMinor:11192});
+    return;
   }
   const first=await card("更正为30元");
   const other=await card("改为40元");

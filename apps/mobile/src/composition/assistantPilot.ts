@@ -74,7 +74,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
       const { request, creditIds } = prepareAccountContext(deps, list(), text,
         recent?.scope === initialScope ? recent.accountId : undefined, previous?.recentAccounts);
       if (!request) {
-        done("privacy_review");
+        changes.clear(); done("privacy_review");
         return { text: "请移除敏感资料或改用本机账户页面，再试一次。" };
       }
       references = request.references;
@@ -105,6 +105,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
         done("repayment_preview");
         return changes.preview(frozen,initialScope,workspace,decision.operation,decision.source,request.utterance,references,requestId,()=>active()&&!hidden()&&deps.gateway===gateway);
       }
+      if (decision?.kind !== "finance-read") changes.clear();
       if (decision?.kind === "personal-posting") {
         try {
           return changes.remember(initialScope,await presentPersonalPosting(
@@ -114,8 +115,7 @@ export function bindAssistantPilot(deps: AppControllerDeps, scope: () => string,
             ids => finance.afterPosting(initialScope, ids),
           ));
         } catch {
-          done("posting_storage");
-          return { text: "无法确认记账结果，请先查看本机流水。" };
+          done("posting_storage"); return { text: "无法确认记账结果，请先查看本机流水。" };
         }
       }
       if (request.ambiguousAccount && (decision?.kind === "finance-read" || decision?.kind === "clarify" ||

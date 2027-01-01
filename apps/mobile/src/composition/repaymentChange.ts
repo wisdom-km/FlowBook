@@ -50,5 +50,5 @@ export function repaymentChanges(deps:AppControllerDeps,cards:Map<string,ScopedS
       rows:[{id:frozen.id,label:"查看原流水",parts:[],detail:"entry"}],page:1,pageCount:1},
       card:{id,title,amountMinor:null,workspaceType:"personal",simulation:state}};
   }
-  return {remember,freeze:()=>last,preview};
+  return {remember,freeze:()=>last,clear:()=>{last=undefined;},preview};
 }

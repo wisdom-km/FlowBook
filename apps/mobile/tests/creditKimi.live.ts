@@ -33,6 +33,55 @@ it("calls live Kimi only for isolated synthetic messages", async () => {
     if(!made.ok) throw Error("seed");
     ids.push(made.accountId);
   }
+  if(process.env.FLOWBOOK_CHANGE_TEST==="mixed"){
+    const [first,last]=suite==="cards"?["京东白条","抖音钱包"]:["抖音钱包","京东白条"];
+    const firstPay="我从测试卡还了"+first+"20元，帮我记账";
+    const lastPay="记一下，"+last+"刚刚从尾号1307还了20元";
+    const qs=[first+"买书花了60元，记账",last+"消费80元买衣服，帮我记一下",firstPay,
+      "上一笔还款改成25元",lastPay,"把刚才那笔改成30元",
+      "刚才那笔还款金额写错了，更正为三十元","那还欠多少？","撤销刚才那笔还款",
+      "刚还的那条帮我冲销掉","再撤一次",lastPay];
+    const check=(payer:number,a:number,d:number)=>suite==="cards"?[payer,0,0,a,d]:[payer,0,0,d,a];
+    const expected=[check(42198,6000,0),check(42198,6000,8000),check(40198,4000,8000),check(40198,4000,8000),
+      check(38198,4000,6000),check(38198,4000,6000),check(37198,4000,5000),check(37198,4000,5000),
+      check(37198,4000,5000),check(40198,4000,8000),check(40198,4000,8000),check(40198,4000,8000)];
+    const balance=()=>ids.map(id=>{const x=c.accountDetail(id);return x.ok?x.balanceMinor:null;});
+    let old="";
+    for(const [i,q] of qs.entries()){
+      const mark=lines.length;
+      const r=await c.sendMessage(q);
+      if(!("cards" in r))throw Error("reply");
+      const before=balance();
+      const card=r.cards.find(v=>v.toolKind==="posting");
+      const target=i===3?first:last;
+      const facts=r.financeRead?.facts;
+      const title=[3,5,6].includes(i)?"确认修改还款":[8,9].includes(i)?"确认撤销还款":undefined;
+      let status,again;
+      if(i===4)expect.soft(old && c.resolveAssistantSimulation(old,"confirm")).toBe("expired");
+      if(title){
+        expect.soft(card?.title).toBe(title);
+        expect.soft(facts?.[0]).toContain(target);
+        if(i===3)old=card?.id??"";
+        else if(card && card.title===title && facts?.[0]?.includes(target)){
+          status=c.resolveAssistantSimulation(card.id,i===5||i===8?"cancel":"confirm");
+          again=c.resolveAssistantSimulation(card.id,"confirm");
+          expect.soft(status).toBe(i===5||i===8?"cancelled":"confirmed");
+          expect.soft(again).toBe(status);
+        }
+      }
+      if(i===7)expect.soft(facts).toContain("欠款合计 50.00 CNY");
+      if(i===10)expect.soft(card).toBeUndefined();
+      if(i===11)expect.soft(r.postingReceipt?.replayed).toBe(true);
+      if(i>=5)expect.soft(before).toEqual(expected[i-1]);
+      const after=balance();
+      expect.soft(after).toEqual(expected[i]);
+      const reasons=lines.slice(mark).map(line=>JSON.parse(line).fields?.reason_code).filter(Boolean);
+      results.push({i,q,before,after,status,again,title:card?.title,reasons,facts});
+      writeFileSync("../../apk/assistant-roadmap/mixed-"+suite+".json",JSON.stringify(results));
+      expect(prod.accountDetail(saved.accountId)).toMatchObject({balanceMinor:7500});
+    }
+    return;
+  }
   if(process.env.FLOWBOOK_CHANGE_TEST==="YES"){
     const name=suite==="cards"?"信用卡":"花呗", index=suite==="cards"?1:2;
     const pay="今天用测试卡还了"+name+"20元，记录一下";

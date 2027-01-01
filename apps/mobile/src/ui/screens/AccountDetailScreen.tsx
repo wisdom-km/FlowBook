@@ -1,5 +1,6 @@
 import { ScreenTopBar } from "../components/ScreenTopBar";
 import { useEffect, useState } from "react";
+import { Archive } from "lucide-react-native";
 import { ActionSheet } from "../components/ActionSheet";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
@@ -92,8 +93,9 @@ export function AccountDetailScreen(props: AccountDetailScreenProps) {
           />
         </View>
         <PrimaryButton kind={kind} label={ACTION_LABEL[model.action]} onPress={() => setOpen(true)} />
-        {kind==="personal" && !hidden && <Pressable onPress={()=>setRemove(true)} style={{padding:14}}>
-          <Text style={styles.warn}>移除账户</Text></Pressable>}
+        {kind==="personal" && !hidden && <Pressable accessibilityRole="button" accessibilityLabel="移除账户" onPress={()=>setRemove(true)}
+          style={[styles.remove,{backgroundColor:theme.card}]}>
+          <Archive size={17} color={color.danger}/><Text style={[styles.warn,{fontWeight:"700"}]}>移除账户</Text></Pressable>}
         {remove && !hidden && <ActionSheet title="移除账户？" detail={model.name+"\n归档后不再用于新交易，历史流水保留。仅限余额为零且没有活跃订阅的账户。"}
           close={()=>setRemove(false)} confirm="确认移除" apply={()=>{
             setRemove(false);
@@ -184,6 +186,7 @@ const styles = StyleSheet.create({
   section: { fontWeight: typeRole.emphasis, marginTop: 8 },
   name: { fontWeight: typeRole.emphasis },
   muted: { padding: 12 },
+  remove:{alignSelf:"flex-end",minHeight:44,paddingHorizontal:16,borderRadius:14,borderWidth:1,borderColor:color.danger,flexDirection:"row",alignItems:"center",gap:7},
   warn: { color: color.danger },
   switchRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: MIN_TOUCH_TARGET },
   between: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },

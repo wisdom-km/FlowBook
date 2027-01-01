@@ -102,7 +102,7 @@ describe("phase 9 ui v3 contract", () => {
     expect(dock).not.toContain("PiggyBank");
     expect(dock).not.toContain("Robot");
     expect(dock).not.toContain("capsule");
-    expect(dock).toContain("color={active ? (theme.dockActive ?? theme.primary) : chatSurface.muted}");
+    expect(dock).toContain("color={active ? theme.onPrimary : chatSurface.muted}");
     expect(dock).toContain("strokeWidth={active ? 2.5 : 2}");
     expect(dock).toContain('accessibilityState={{ selected: active }}');
     expect(dock).toContain("size={24}");

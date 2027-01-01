@@ -10,22 +10,22 @@ export function FinanceReadPanel({ receipt, onDetail }: {
   const theme = useAppTheme();
   return (
     <View style={[styles.panel, { borderColor: theme.border }]}>
-      <Text accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>{receipt.title}</Text>
-      <Text style={{ color: theme.inkMuted }}>{receipt.source}</Text>
-      {receipt.facts.map(fact => <Text key={fact} style={[styles.amount, { color: theme.ink }]}>{fact}</Text>)}
+      <Text selectable accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>{receipt.title}</Text>
+      <Text selectable style={{ color: theme.inkMuted }}>{receipt.source}</Text>
+      {receipt.facts.map(fact => <Text selectable key={fact} style={[styles.amount, { color: theme.ink }]}>{fact}</Text>)}
       {receipt.rows.map(({ id, label, parts, detail }) => {
         const content = <>
-          <Text style={{ color: theme.ink, fontWeight: "600" }}>{label}</Text>
-          <Text style={[styles.amount, { color: theme.inkMuted }]}>{parts.join(" · ")}</Text>
+          <Text selectable style={{ color: theme.ink, fontWeight: "700" }}>{label}</Text>
+          <Text selectable style={[styles.amount, { color: theme.inkMuted }]}>{parts.join(" · ")}</Text>
         </>;
         return detail && onDetail ? (
           <Pressable key={id} accessibilityRole="button" onPress={() => onDetail(detail, id)}
             style={[styles.row, { borderColor: theme.border }]}>{content}</Pressable>
         ) : <View key={id} style={[styles.row, { borderColor: theme.border }]}>{content}</View>;
       })}
-      {receipt.rows.length === 0 ? <Text style={{ color: theme.inkMuted }}>没有匹配的记录</Text> : null}
+      {receipt.rows.length === 0 ? <Text selectable style={{ color: theme.inkMuted }}>没有匹配的记录</Text> : null}
       {receipt.pageCount > 1 ? (
-        <Text style={{ color: theme.inkMuted }}>第 {receipt.page} / {receipt.pageCount} 页</Text>
+        <Text selectable style={{ color: theme.inkMuted }}>第 {receipt.page} / {receipt.pageCount} 页</Text>
       ) : null}
     </View>
   );

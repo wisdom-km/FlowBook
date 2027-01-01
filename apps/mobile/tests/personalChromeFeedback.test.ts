@@ -13,6 +13,7 @@ it("uses the same chrome at both edges with readable personal theme text", () =>
     const theme = personalWorkspaceTheme(saved);
     expect(theme.chrome).toBe(theme.dock);
     expect(theme.chrome).not.toBe(theme.canvas);
+    expect((luminance(theme.onPrimary)+.05)/(luminance(theme.dockActive!)+.05)).toBeGreaterThanOrEqual(4.5);
     expect(theme.card).toBe(chatSurface.white);
     for (const ink of [theme.ink, theme.dockActive!, chatSurface.muted]) {
       expect((luminance(theme.chrome!) + .05) / (luminance(ink) + .05)).toBeGreaterThanOrEqual(4.5);
