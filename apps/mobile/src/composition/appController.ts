@@ -8,7 +8,7 @@ import { readAssets, type AssetRefresh } from "./assetRead";
 import { type AppControllerDeps } from "./appControllerTypes";
 import { createChatSelection } from "./chatHistory";
 import { removeThreadCard, presentThread, sendAssistantMessage, storedTurns, type StoredTurn } from "./chatThread";
-import { calendarQuery, companyFilter, dueCount, personalFilter, shiftMonth, todayOf, totalsMatch } from "./controllerSupport";
+import { calendarQuery, companyFilter, dueCount, personalFilter, shiftMonth, financeDay, initialCalendar, totalsMatch } from "./controllerSupport";
 import { bindDaily } from "./dailyBooks";
 import { bindReceiptScan } from "./receiptScanOps";
 import { wireUtility } from "./wireUtility";
@@ -77,7 +77,7 @@ export function createAppController(deps: AppControllerDeps) {
     return workspaces().find((item) => item.id === currentId) ?? null;
   }
   function bookCalendar(workspaceId: string) {
-    return deps.chat.getState().book(workspaceId).calendar;
+    return initialCalendar(deps.chat.getState().book(workspaceId).calendar, financeDay(deps.now(), current()?.type ?? "personal"));
   }
   function boot(): void {
     const personal = workspaces().find((item) => item.type === "personal");
@@ -228,7 +228,7 @@ export function createAppController(deps: AppControllerDeps) {
       if (currentId === null) {
         return;
       }
-      const today = todayOf(deps.now());
+      const today = financeDay(deps.now(), current()?.type ?? "personal");
       const calendar = bookCalendar(currentId);
       deps.chat.getState().setCalendar(currentId, { ...calendar, year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) });
       selected.set(currentId, today);
@@ -265,7 +265,7 @@ export function createAppController(deps: AppControllerDeps) {
       if (workspace.type === "personal") return { reviewCount: 0, confirmCount, dueCount: 0 };
       const entries = deps.store.listEntries(deps.actor, workspace.id);
       const reviewCount = entries.ok ? entries.value.filter((entry) => entry.approvalStatus === "pending").length : 0;
-      const query = calendarQuery(deps.store, deps.actor, workspace, bookCalendar(workspace.id), todayOf(deps.now()));
+      const query = calendarQuery(deps.store, deps.actor, workspace, bookCalendar(workspace.id), financeDay(deps.now(), workspace.type));
       const due = query.ok ? dueCount(query.value) : null;
       return { reviewCount, confirmCount, dueCount: due !== null && due.ok ? due.value : 0 };
     },
@@ -309,7 +309,7 @@ export function createAppController(deps: AppControllerDeps) {
         return fail(id, "还没有账本。");
       }
       const calendar = bookCalendar(workspace.id);
-      const today = todayOf(deps.now());
+      const today = financeDay(deps.now(), current()?.type ?? "personal");
       const source = allPersonalTypes && workspace.type === "personal" ? { ...calendar, filter: "all" } : calendar;
       const query = calendarQuery(deps.store, deps.actor, workspace, source, today);
       if (!query.ok) {

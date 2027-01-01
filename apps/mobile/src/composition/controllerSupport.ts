@@ -31,6 +31,12 @@ export function companyFilter(value: string): CompanyCalendarFilter {
   return "all";
 }
 
+export function initialCalendar(calendar: { year: number; month: number; filter: string }, day: string) {
+  return calendar.month === 0
+    ? { ...calendar, year: Number(day.slice(0,4)), month: Number(day.slice(5,7)) }
+    : calendar;
+}
+
 export function todayOf(nowIso: string): string {
   return nowIso.slice(0, 10);
 }

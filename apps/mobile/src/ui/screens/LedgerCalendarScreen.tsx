@@ -38,7 +38,9 @@ export function LedgerCalendarScreen(props: LedgerCalendarScreenProps) {
       </View>
     );
   }
-  const reminders = props.controller.localReminders(`${model.year}-${String(model.month).padStart(2, "0")}`);
+  const months = new Set(model.cells.map(cell => cell.date.slice(0, 7)));
+  months.add(model.selectedDate.slice(0, 7));
+  const reminders = [...months].flatMap(month => props.controller.localReminders(month));
   const filteredReminders = personal ? groupCalendarItems(reminders, personalFilter).items : reminders;
   const visibleReminders = filteredReminders.filter(item => item.date === model.selectedDate);
   const visibleItems = personal ? groupCalendarItems(model.dayItems.map(item => ({

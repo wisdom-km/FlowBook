@@ -37,7 +37,8 @@ export interface ChatWorkspaceState {
   clearDismissKeyboard(): void;
 }
 
-const EMPTY_CALENDAR: CalendarFilter = { year: 2026, month: 12, filter: "all" };
+// Month zero follows the workspace clock until the user navigates.
+const EMPTY_CALENDAR: CalendarFilter = { year: 0, month: 0, filter: "all" };
 
 function emptyBook(): BookChatState {
   return { draftText: "", pendingCards: [], calendar: EMPTY_CALENDAR };

@@ -62,3 +62,13 @@ it("keeps credit spending and repayment separate from the credit limit", () => {
   expect(c.accountDetail(id)).toMatchObject({balanceMinor:0});
   expect(c.accountDetail("cash")).toMatchObject({balanceMinor:491192});
 });
+
+it("starts the calendar on the device day after year rollover and keeps manual navigation", () => {
+  const {controller}=openEnv(testGateway,{now:()=>new Date(2027,0,1,0,5).toISOString()});
+  boot(controller);
+  expect(controller.calendar(true)).toMatchObject({year:2027,month:1,selectedDate:"2027-01-01"});
+  controller.shiftMonth(-1);
+  expect(controller.calendar(true)).toMatchObject({year:2026,month:12});
+  controller.jumpToday();
+  expect(controller.calendar(true)).toMatchObject({year:2027,month:1,selectedDate:"2027-01-01"});
+});

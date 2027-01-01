@@ -46,7 +46,7 @@ function openEnv(gateway: AiGatewayPort, ports: Partial<Parameters<typeof create
     ...ports,
     chat: createChatWorkspaceStore(),
     actor,
-    now: () => "2026-12-26T08:00:00.000Z",
+    now: ports.now ?? (() => "2026-12-26T08:00:00.000Z"),
     requestId: () => `req_${++seq}`,
     entryId: () => `id_${++seq}`,
     device: {
