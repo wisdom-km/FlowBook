@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createAiRateLimiter, DB_SCHEMA_VERSION, REASON, THINKING_OUTPUT_BUDGET, domainError, err, type AiRateLimiter, type AppLogger, type LogFields, type StreamChatRequest } from "@flowbook/core";
+import { APP_VERSION, createAiRateLimiter, DB_SCHEMA_VERSION, REASON, THINKING_OUTPUT_BUDGET, domainError, err, type AiRateLimiter, type AppLogger, type LogFields, type StreamChatRequest } from "@flowbook/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { createOpenAiGateway, type GatewayFetch } from "../src/adapters/ai/openAiGateway";
 import { installGlobalErrorCapture, type ErrorHost } from "../src/adapters/logging/globalErrorCapture";
@@ -149,7 +149,7 @@ describe("phase 8 release readiness", () => {
     expect(integer(rowObject(db.getFirstSync("SELECT COUNT(*) AS n FROM audit_logs")), "n")).toBe(1);
   });
 
-  it("writes version 1.0.0 on each log line and still drops secrets", async () => {
+  it("writes the current app version on each log line and still drops secrets", async () => {
     const dir = logsDir();
     const logger = new RollingFileLogger({ fs: nodeFileSystem(), logsDir: dir, now: () => new Date("2026-12-25T08:00:00.000Z") });
     logger.info("saved", "req-ver", "mobile.logs", { apiKey: "zz-apikey", content: "回复正文不应落盘", note: "可见" });
@@ -157,14 +157,14 @@ describe("phase 8 release readiness", () => {
     await logger.flush();
     const text = await logger.exportMergedLogs("req-ver");
     expect(text).toContain("req-ver");
-    expect(text).toContain("version=1.0.0");
+    expect(text).toContain(`version=${APP_VERSION}`);
     expect(text).toContain("note=可见");
     expect(text).toContain("version=9.9.9");
     expect(text).not.toContain("zz-apikey");
     expect(text).not.toContain("回复正文不应落盘");
     const own = text.split("\n").find((line) => line.includes("req-own"));
     expect(own).toContain("version=9.9.9");
-    expect(own).not.toContain("1.0.0");
+    expect(own).not.toContain(APP_VERSION);
   });
 
   it("records a sanitized js_unhandled_error that can be found by request id", async () => {
