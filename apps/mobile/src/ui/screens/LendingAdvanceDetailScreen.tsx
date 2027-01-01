@@ -1,3 +1,4 @@
+import { ScreenTopBar } from "../components/ScreenTopBar";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
@@ -58,8 +59,9 @@ export function LendingAdvanceDetailScreen(props: LendingAdvanceDetailScreenProp
   const field = [styles.input, { backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }];
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
+      {theme.chrome && <ScreenTopBar title={"借贷与垫付"} />}
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.title, { color: theme.ink }]}>借贷与垫付</Text>
+        {!theme.chrome && <Text style={[styles.title, { color: theme.ink }]}>借贷与垫付</Text>}
         <SegmentedControl
           options={[{ id: "loans", label: "借贷" }, { id: "advances", label: "垫付核销" }]}
           value={mode}

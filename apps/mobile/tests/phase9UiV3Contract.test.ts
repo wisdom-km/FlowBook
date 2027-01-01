@@ -96,19 +96,18 @@ describe("phase 9 ui v3 contract", () => {
     expect(source("src/ui/screens/AssetsOverviewScreen.tsx")).toContain('title="资产"');
   });
 
-  it("keeps four lucide line icons and a solid primary capsule", () => {
+  it("keeps four lucide line icons and uses the saved accent without a selection fill", () => {
     const dock = source("src/ui/components/FlowTabBar.tsx");
     expect(dock).toContain('import { Layers, ReceiptText, Sparkles, Wallet } from "lucide-react-native"');
     expect(dock).not.toContain("PiggyBank");
     expect(dock).not.toContain("Robot");
-    expect(dock).toContain("width: 52");
-    expect(dock).toContain("height: 30");
-    expect(dock).toContain("borderRadius: 10");
-    expect(dock).toContain('overflow: "hidden"');
-    expect(dock).toContain('backgroundColor: active ? theme.primary : "transparent"');
-    expect(dock).toContain("size={20}");
+    expect(dock).not.toContain("capsule");
+    expect(dock).toContain("color={active ? theme.onPrimary : chatSurface.muted}");
+    expect(dock).toContain("strokeWidth={active ? 2.5 : 2}");
+    expect(dock).toContain('accessibilityState={{ selected: active }}');
+    expect(dock).toContain("size={24}");
     expect(dock).toContain('fontWeight: active ? "700" : "400"');
-    expect(dock).toContain("backgroundColor: theme.dock");
+    expect(dock).toContain("backgroundColor: theme.chrome ?? chatSurface.white");
   });
 
   it("shares one equal-height currency card and a seven-color high contrast palette", () => {
@@ -133,8 +132,8 @@ describe("phase 9 ui v3 contract", () => {
     expect(assets).toContain("split={split}");
     expect(assets).not.toContain("fxCard");
     expect(assets).not.toContain("splitRow");
-    expect(assets).toContain("原币");
-    expect(assets).toContain("占比");
+    expect(assets).toContain("props.split ? native");
+    expect(assets).not.toContain("占比");
   });
 
   it("keeps the launcher mark inside the 56 percent safe circle on a full-bleed background", () => {
@@ -170,7 +169,8 @@ describe("phase 9 ui v3 contract", () => {
     expect(home).toContain("messages.length, tailId, live.length, liveThinking.length, pending");
     const thread = source("src/composition/chatThread.ts");
     expect(thread).toContain("liveRates");
-    expect(thread).toContain('accrualPeriod: todayOf(deps.now()).slice(0, 7)');
+    expect(thread).toContain("const today = financeDay(deps.now(), workspace.type)");
+    expect(thread).toContain('accrualPeriod: today.slice(0, 7)');
   });
 
   it("keeps the review fixes for the mark, shares, bubble, touch targets, and dock", () => {
@@ -186,8 +186,8 @@ describe("phase 9 ui v3 contract", () => {
     expect(icon).toContain("<gradient");
     const assets = source("src/ui/screens/AssetsOverviewScreen.tsx");
     expect(assets).not.toContain("Math.round");
-    expect(assets).toContain("row.percent");
-    expect(assets).toContain('"**%"');
+    expect(assets).not.toContain("row.percent");
+    expect(assets).toContain("formatNumberOnly(props.nativeMinor, props.currency, props.hidden)");
     const bubble = source("src/ui/components/AiBubble.tsx");
     const rich = bubble.slice(bubble.indexOf("function RichLine"), bubble.indexOf("function ListBlock"));
     expect(rich).not.toContain("flex: 1");

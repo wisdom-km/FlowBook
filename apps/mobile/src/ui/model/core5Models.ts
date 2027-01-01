@@ -1,8 +1,10 @@
+import type { FinanceReadView, PostingReceipt } from "./financeReadView";
+import type { FinancialReminderAction } from "./dailyModels";
+import type { PersonalCalendarKind } from "./personalCalendar";
 import {
   addMinor,
   daysInMonth,
   foldDraftCards,
-  formatMinor,
   parseReplyBlocks,
   type AssetLayers,
   type CurrencyCode,
@@ -15,7 +17,7 @@ import {
 import { isTransitionAccount } from "../../composition/manualEntryChoices";
 import { currencyTotalsOf, fxNoteFor, type CurrencyTotal } from "./assetView";
 import { formatDisplayMoney } from "../tokens/moneyFormat";
-import { HIDDEN_AMOUNT, moneyLabel, radius } from "../tokens/tokens";
+import { moneyLabel, radius } from "../tokens/tokens";
 
 export interface ScreenFailure {
   readonly ok: false;
@@ -29,7 +31,16 @@ export interface CalendarFilterChoice {
   readonly selected: boolean;
 }
 
+interface CalendarRowModel {
+  readonly title: string;
+  readonly amountLabel: string | null;
+  readonly category?: PersonalCalendarKind;
+  readonly overdue?: boolean;
+  readonly dueSoon?: boolean;
+}
+
 export interface CalendarCellModel {
+  readonly categories?: readonly PersonalCalendarKind[];
   readonly date: string;
   readonly day: number;
   readonly inMonth: boolean;
@@ -37,7 +48,7 @@ export interface CalendarCellModel {
   readonly marked: boolean;
   readonly tone: "danger" | "warning" | "info" | null;
   readonly cornerRadius: typeof radius.calendarDay;
-  readonly items: readonly { readonly title: string; readonly amountLabel: string | null }[];
+  readonly items: readonly CalendarRowModel[];
 }
 
 export interface CalendarScreenModel {
@@ -48,7 +59,7 @@ export interface CalendarScreenModel {
   readonly selectedDate: string;
   readonly cells: readonly CalendarCellModel[];
   readonly dayTitle: string;
-  readonly dayItems: readonly { readonly title: string; readonly amountLabel: string | null }[];
+  readonly dayItems: readonly CalendarRowModel[];
   readonly dayEmpty: string | null;
 }
 
@@ -102,9 +113,18 @@ export interface ChatCardModel {
   readonly id: string;
   readonly title: string;
   readonly amountLabel: string;
+  readonly simulation?: "pending" | "confirmed" | "cancelled" | "expired";
+  readonly postingEntryId?: string;
+  readonly toolKind?: "account" | "reminder" | "posting";
+  readonly toolResult?: string;
+  readonly reminderCandidate?: string;
+  readonly reminderAction?: "cancel" | "copy" | "reschedule" | "create" | "snooze" | "undo";
 }
 
 export interface ChatMessageModel {
+  readonly postingReceipt?: PostingReceipt;
+  readonly financeRead?: FinanceReadView;
+  readonly financialReminder?: FinancialReminderAction;
   readonly id: string;
   readonly role: "user" | "assistant";
   readonly text: string;
@@ -177,7 +197,13 @@ export function buildCalendarModel(input: {
     const dayCell = input.board.cells[date];
     const marked = dayCell !== undefined && dayCell.items.length > 0;
     const tone = marked && dayCell !== undefined ? dayCell.tone : null;
-    const items = (dayCell?.items ?? []).map((item) => ({
+    const items = (dayCell?.items ?? []).map((item): CalendarRowModel => ({
+      ...(input.type === "personal" ? {
+        category: item.family === "subscription" ? "subscription" : item.kind === "card_due" ? "repayment" :
+          item.kind === "debt" ? "loan" : "other",
+        overdue: item.tone === "danger",
+        dueSoon: item.tone === "warning",
+      } : {}),
       title: item.title,
       amountLabel:
         item.amountMinor === null || item.currency === null
@@ -340,7 +366,10 @@ export function foldedCards<T extends { readonly id: string; readonly title: str
 }
 
 export function chatMessage(input: {
+  readonly postingReceipt?: PostingReceipt;
+  readonly financeRead?: FinanceReadView;
   readonly id: string;
+  readonly financialReminder?: FinancialReminderAction;
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly alert: string | null;
@@ -352,6 +381,9 @@ export function chatMessage(input: {
   const folded = foldedCards(input.cards, false);
   return {
     id: input.id,
+    ...(input.postingReceipt ? { postingReceipt: input.postingReceipt } : {}),
+    ...(input.financeRead ? { financeRead: input.financeRead } : {}),
+    ...(input.financialReminder ? { financialReminder: input.financialReminder } : {}),
     role: input.role,
     text: input.text,
     blocks: input.role === "assistant" ? parseReplyBlocks(input.text) : [],
@@ -362,12 +394,4 @@ export function chatMessage(input: {
     hiddenCount: folded.hiddenCount,
     degraded: input.degraded,
   };
-}
-
-export function sameMoney(amountMinor: number, currency: CurrencyCode, label: string): boolean {
-  return label === formatMinor(amountMinor, currency);
-}
-
-export function masked(label: string): boolean {
-  return label === HIDDEN_AMOUNT;
 }

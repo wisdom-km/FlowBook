@@ -1,3 +1,11 @@
+import type { EntryKindName } from "../ui/model/dailyModels";
+
+export function manualDescription(kind: EntryKindName, note: string, chip: string): string {
+  if (note.trim()) return note.trim();
+  if (kind === "expense" || kind === "income") return chip;
+  return { transfer: "转账", lending: "借出", borrowing: "借入" }[kind];
+}
+
 export const TRANSITION_ACCOUNT_NAMES = ["校准调整", "日常支出", "日常收入"] as const;
 
 export const EXPENSE_CHIPS = ["餐饮", "交通", "购物", "住房", "订阅", "办公"] as const;

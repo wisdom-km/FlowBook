@@ -40,7 +40,7 @@ interface Env {
   readonly live: Live;
   readonly shared: SharedFile[];
   readonly queue: Uint8Array[];
-  readonly bio: { available: boolean; pass: boolean };
+  readonly bio: { available: boolean; pass: boolean; wait?: () => Promise<boolean> };
 }
 const opened: Env[] = [];
 
@@ -70,7 +70,7 @@ function openEnv(): Env {
   const events: Env["events"] = [];
   const shared: SharedFile[] = [];
   const queue: Uint8Array[] = [];
-  const bio = { available: true, pass: true };
+  const bio: Env["bio"] = { available: true, pass: true };
   const secrets: SecretStorePort = { async getSecret() { return null; }, async setSecret() { return undefined; }, async deleteSecret() { return undefined; } };
   let seq = 0;
   const logger: AppLogger & { exportMergedLogs(id: string): Promise<string> } = {
@@ -81,7 +81,7 @@ function openEnv(): Env {
   };
   const biometric: BiometricPort = {
     async isAvailable() { return bio.available; },
-    async authenticate() { return bio.pass; },
+    async authenticate() { return bio.wait ? bio.wait() : bio.pass; },
   };
   const share: ShareAndPickPort = {
     async shareBytes(filename, mimeType, bytes) { shared.push({ filename, mimeType, bytes }); },
@@ -164,6 +164,17 @@ describe("phase 4c native export", () => {
     env.live.db.runSync("UPDATE journal_entries SET project_id = 'proj-1', source = 'personal_advance' WHERE id = ?", companyId);
     env.live.db.runSync("INSERT INTO attachments (id, entry_id, workspace_id, rel_path, doc_type, verified) VALUES ('att-c', ?, ?, 'company/invoice.pdf', 'receipt', 0)", companyId, started.companyId);
     env.fs.writeBytes(joinPath(env.filesRoot, "company/invoice.pdf"), PDF);
+    expect(env.controller.postManual({ amountMinor: 567, description: "上月专属", txDate: "2026-11-10" }).posted).toBe(true);
+    env.live.db.runSync("INSERT INTO attachments (id, entry_id, workspace_id, rel_path, doc_type, verified) SELECT 'att-old', id, workspace_id, 'company/old.pdf', 'receipt', 0 FROM journal_entries WHERE description = '上月专属'");
+    env.fs.writeBytes(joinPath(env.filesRoot, "company/old.pdf"), PDF);
+    env.live.db.runSync("INSERT INTO workspaces (id, type, name, base_currency, created_at) VALUES ('other-company', 'company', '第二公司', 'CNY', '2026-11-01')");
+    env.live.db.runSync("INSERT INTO attachments (id, entry_id, workspace_id, rel_path, doc_type, verified) VALUES ('other-ref', ?, 'other-company', 'other/company.pdf', 'receipt', 0)", companyId);
+    env.fs.writeBytes(joinPath(env.filesRoot, "other/company.pdf"), PDF);
+    const old = env.controller.exportAccountantPack("2026-11");
+    mustOk(old);
+    const oldZip = unpackZip(old.bytes);
+    mustOk(oldZip);
+    expect(Object.keys(oldZip.value).sort()).toEqual(["company/old.pdf", "ledger-2026-11.xlsx", "manifest.json"]);
     const packed = env.controller.exportAccountantPack();
     mustOk(packed);
     expect(packed.filename).toBe("FlowBook-Accountant-光束公司-2026-12.zip");
@@ -187,6 +198,17 @@ describe("phase 4c native export", () => {
     expect(sheet).toContain("公私垫付");
     expect(sheet).toContain("门店");
     expect(sheet).not.toContain(PERSONAL);
+    const currentManifest = JSON.parse(decodeText(unpacked.value["manifest.json"] ?? new Uint8Array()));
+    expect(currentManifest.referencedAttachments).toEqual(["company/invoice.pdf"]);
+    expect(names).not.toContain("company/old.pdf");
+    expect(names).not.toContain("other/company.pdf");
+    env.live.db.runSync("UPDATE attachments SET rel_path = 'company/invoice.pdf' WHERE id = 'other-ref'");
+    expect(env.controller.exportAccountantPack("2026-12").ok).toBe(false);
+    env.live.db.runSync("UPDATE attachments SET rel_path = 'other/company.pdf' WHERE id = 'other-ref'");
+    expect(sheet).not.toContain("上月专属");
+    env.live.db.runSync("UPDATE attachments SET rel_path = 'manifest.json' WHERE id = 'att-c'");
+    expect(env.controller.exportAccountantPack("2026-12").ok).toBe(false);
+    env.live.db.runSync("UPDATE attachments SET rel_path = 'company/invoice.pdf' WHERE id = 'att-c'");
     const manifest = textOf(packed.bytes);
     expect(manifest).toContain("accountant_pack");
     expect(manifest).not.toContain(PERSONAL);
@@ -194,6 +216,33 @@ describe("phase 4c native export", () => {
     expect(logged?.fields?.entries).toBe(3);
     expect(JSON.stringify(logged)).not.toContain("12.34");
     expect(JSON.stringify(logged)).not.toContain(COMPANY);
+  });
+
+  it("keeps the existing lock when a biometric check temporarily fails",async()=>{
+    const env = openEnv();
+    mustOk(await env.controller.setBiometricEnabled(true));
+    env.controller.relockBiometric();
+    Object.defineProperty(env.bio, "available", { get(){ throw new Error("temporary"); }, configurable:true });
+    const status = await env.controller.readBiometricStatus();
+    expect(status.ok && !status.locked).toBe(false);
+    expect((await env.controller.unlockBiometric()).ok).toBe(false);
+    Object.defineProperty(env.bio,"available",{value:true});
+    expect(await env.controller.readBiometricStatus()).toMatchObject({locked:true});
+    mustOk(await env.controller.unlockBiometric());
+  });
+
+  it("discards a successful authentication delivered after re-lock",async()=>{
+    const env = openEnv();
+    mustOk(await env.controller.setBiometricEnabled(true));
+    env.controller.relockBiometric();
+    let complete!: (result:boolean)=>void;
+    const pending = new Promise<boolean>(resolve => { complete=resolve; });
+    env.bio.wait = () => pending;
+    const request = env.controller.unlockBiometric();
+    env.controller.relockBiometric();
+    complete(true);
+    expect((await request).ok).toBe(false);
+    expect(await env.controller.readBiometricStatus()).toMatchObject({locked:true});
   });
 
   it("persists the biometric switch and refuses to lock a device without hardware", async () => {
@@ -239,7 +288,14 @@ describe("phase 4c native export", () => {
     if (started.companyId === null) {
       throw new Error("公司账本没有创建");
     }
+    expect((await env.controller.shareCalendarFile(1)).ok).toBe(false);
+    expect(env.shared).toHaveLength(0);
+    expect(env.controller.exportCalendarRange(1, "gemini_prompt")).toMatchObject({ text: "", itemCount: 0 });
+    const ws = env.controller.currentWorkspace()!;
+    await env.controller.saveReminder({workspaceId:ws.id, title:"会员续费", date:"2026-12-28", time:"09:35"});
+    expect(env.controller.exportCalendarRange(1,"gemini_prompt")).toMatchObject({text:expect.stringContaining("09:35")});
     mustOk(await env.controller.shareCalendarFile(1));
+    expect(new TextDecoder().decode(env.shared[0]?.bytes ?? new Uint8Array())).toContain("DTSTART:20261228T093500");
     expect(env.shared[0]?.filename).toBe("flowbook-1m.ics");
     expect(new TextDecoder().decode(env.shared[0]?.bytes ?? new Uint8Array())).toContain("BEGIN:VCALENDAR");
     const funding = env.controller.accountChoices().find((item) => item.name === "微信零钱")?.id ?? "";

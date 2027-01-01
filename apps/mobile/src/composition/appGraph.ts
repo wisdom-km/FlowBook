@@ -1,9 +1,15 @@
+import { cleanupRestoreStaging, recoverInterruptedRestore } from "../adapters/backup/restoreJournal";
+import { fetch as expoFetch } from "expo/fetch";
+import { openAndroidReminders } from "../adapters/reminders/androidReminders";
 import { APP_VERSION, createAiRateLimiter, type ActorContext, type AiGatewayPort, type AiRateLimiter, type AppLogger } from "@flowbook/core";
 import { createOpenAiGateway } from "../adapters/ai/openAiGateway";
+import { createReceiptPicker } from "../adapters/media/receiptPicker";
+import { createAndroidPdfAdapter } from "../adapters/pdf/androidPdfAdapter";
 import { createFxRateService } from "../adapters/fx/fxRateService";
 import { installGlobalErrorCapture } from "../adapters/logging/globalErrorCapture";
 import { RollingFileLogger } from "../adapters/logging/rollingFileLogger";
-import { loadAiConfig } from "../adapters/secrets/aiConfigStore";
+import { testKimi } from "./testKimi";
+import { loadAiConfig, readChatEndpoint } from "../adapters/secrets/aiConfigStore";
 import { createExpoSecretStore } from "../adapters/secrets/expoSecretStore";
 import { createExpoBiometric } from "../adapters/security/biometricLock";
 import { createExpoShareAndPick } from "../adapters/sharing/deviceShare";
@@ -13,10 +19,15 @@ import type { SqlExecutor } from "../adapters/sqlite/sqlDriver";
 import { createChatWorkspaceStore } from "../state/chatWorkspaceStore";
 import { gatewayOrNull } from "./aiAvailability";
 import { createAppController, type AppController } from "./appController";
-import { createDeviceFilePort, deviceDatabasePath, deviceFilesRoot, deviceLogsDir } from "./deviceFilePort";
+import { createDeviceFilePort, deviceDatabasePath, deviceFilesRoot, deviceLogsDir, deviceTestPaths } from "./deviceFilePort";
+import { initializeTestData, openTestDataService, type TestDataService } from "../adapters/sqlite/testData";
+import { fenceTestDatabase, fenceTestFiles, testGateway, testSecrets, testSettlementFx } from "./testSpacePorts";
 import { createIdGenerator } from "./idGenerator";
 
+export type AppSpace = "main" | "test";
 export interface AppGraph {
+  readonly testData?: TestDataService;
+  readonly dispose: () => void;
   readonly controller: AppController;
   readonly logger: AppLogger;
   readonly attachErrorCapture: (platform: string) => () => void;
@@ -42,7 +53,10 @@ function bootFailure(requestId: string, name: string): Error {
   return error;
 }
 
-async function openGateway(logger: AppLogger, requestId: string, rateGate: AiRateLimiter): Promise<AiGatewayPort | null> {
+const assistantStreamFetch: import("../adapters/ai/openAiGateway").GatewayFetch =
+  (url, init) => expoFetch(url, { ...init, headers: { ...init.headers }, redirect: "error" });
+
+async function openGateway(logger: AppLogger, requestId: string, rateGate: AiRateLimiter, diagnostics: boolean): Promise<AiGatewayPort | null> {
   try {
     const loaded = await loadAiConfig(createExpoSecretStore());
     if (!loaded.ok) {
@@ -50,7 +64,7 @@ async function openGateway(logger: AppLogger, requestId: string, rateGate: AiRat
       return null;
     }
     return gatewayOrNull(loaded.value, (config) =>
-      createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate }),
+      createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate, assistantStreamFetch, assistantProvider: { diagnostics } }),
     );
   } catch (error) {
     const name = error instanceof Error ? error.name : "Error";
@@ -59,35 +73,68 @@ async function openGateway(logger: AppLogger, requestId: string, rateGate: AiRat
   }
 }
 
-export async function createAppGraph(): Promise<AppGraph> {
+export async function createAppGraph(space: AppSpace = "main", options?: { readonly liveTest?: boolean; readonly assistantTiming?: boolean }): Promise<AppGraph> {
   const nextRequestId = createIdGenerator("req", () => Date.now());
   const nextErrorId = createIdGenerator("err", () => Date.now());
   const nextEntryId = createIdGenerator("ent", () => Date.now());
   const rateGate = createAiRateLimiter();
   const requestId = nextRequestId();
-  const fs = createDeviceFilePort();
+  const rawFs = createDeviceFilePort();
+  const testPaths = space === "test" ? deviceTestPaths() : undefined;
+  let rawDb: SqlExecutor | undefined;
+  let live = true;
   const logger = new RollingFileLogger({
-    fs,
-    logsDir: deviceLogsDir(),
+    fs: rawFs,
+    logsDir: testPaths?.logs ?? deviceLogsDir(),
     now: () => new Date(),
   });
   try {
-    const db = openExpoSqlExecutor("flowbook.db");
-    const store = openSqliteLedgerStore(db);
-    const dbPath = deviceDatabasePath("flowbook.db");
-    const filesRoot = deviceFilesRoot();
-    const secrets = createExpoSecretStore();
+    const dbPath = testPaths?.database ?? deviceDatabasePath("flowbook.db");
+    if (!testPaths) {
+      try { cleanupRestoreStaging({ fs: rawFs, filesRoot: deviceFilesRoot() }); }
+      catch { logger.warn("backup_failed", requestId, "mobile.backup", { reason_code: "temp_cleanup" }); }
+    }
+    if (!testPaths && recoverInterruptedRestore({fs:rawFs,filesRoot:deviceFilesRoot(),dbPath})) {
+      logger.warn("backup_recovered",requestId,"mobile.backup",{reason_code:"interrupted_restore"});
+    }
+    rawDb = openExpoSqlExecutor(testPaths ? dbPath : "flowbook.db");
+    const rawStore = openSqliteLedgerStore(rawDb);
+    let closeStore = () => rawStore.close();
+    const secrets = testPaths ? testSecrets : createExpoSecretStore();
     const actor: ActorContext = {
       userId: "device-owner",
       role: "owner",
-      authorizedWorkspaceIds: workspaceIds(db),
+      authorizedWorkspaceIds: workspaceIds(rawDb),
     };
-    const gateway = await openGateway(logger, requestId, rateGate);
+    const ids = { entryId: nextEntryId, requestId: nextRequestId, now: () => new Date().toISOString() };
+    const testData = testPaths ? (() => {
+      initializeTestData(rawDb);
+      return openTestDataService(rawDb, { ...ids, store: rawStore, actor, logger }, testPaths.root,
+        { ...rawFs, removeDirectory: testPaths.removeDirectory });
+    })() : undefined;
+    const active = () => live && (testData?.active() ?? true);
+    const db = testData ? fenceTestDatabase(rawDb, active) : rawDb;
+    const store = testData ? openSqliteLedgerStore(db) : rawStore;
+    const fs = testData ? fenceTestFiles(rawFs, testData.filesRoot, active) : {
+      ...rawFs,
+      writeBytes(path: string, data: Uint8Array) {
+        if (!live) throw Error("ClosedSpace");
+        rawFs.writeBytes(path, data);
+      },
+    };
+    const filesRoot = testData?.filesRoot ?? deviceFilesRoot();
+    const assistantTiming = !testPaths && options?.assistantTiming === true;
+    const gateway = testPaths
+      ? options?.liveTest
+        ? testKimi(await readChatEndpoint(createExpoSecretStore()), active, assistantStreamFetch, { logger, rateGate })
+        : testGateway
+      : await openGateway(logger, requestId, rateGate, assistantTiming);
     const controller = createAppController({
       store,
       logger,
       gateway,
-      fx: createFxRateService({
+      assistantTiming,
+      fx: testPaths ? testSettlementFx : createFxRateService({
         store,
         actor,
         logger,
@@ -98,20 +145,24 @@ export async function createAppGraph(): Promise<AppGraph> {
       actor,
       now: () => new Date().toISOString(),
       requestId: nextRequestId,
+      reminderAlarms: openAndroidReminders(space),
       entryId: nextEntryId,
+      ...(testPaths ? {} : { receiptPicker: createReceiptPicker(), pdfPort: createAndroidPdfAdapter() }),
       device: {
         fs,
         db,
         dbPath,
         filesRoot,
         secrets,
-        openGateway: (config) => createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate }),
-        biometric: createExpoBiometric(),
-        share: createExpoShareAndPick(),
+        testOnly: testPaths !== undefined,
+        openGateway: (config) => testPaths ? testGateway : createOpenAiGateway({ chat: config.chat, vision: config.vision, logger, rateGate, assistantStreamFetch, assistantProvider: { diagnostics: assistantTiming } }),
+        ...(testPaths ? {} : { biometric: createExpoBiometric(), share: createExpoShareAndPick() }),
         openAt: (targetPath) => {
+          if (testPaths) throw new Error("TestSpaceRestoreDisabled");
           const next = openExpoSqlExecutor(targetPath);
           try {
             const reopened = openSqliteLedgerStore(next);
+            if (targetPath === dbPath) closeStore = () => reopened.close();
             return { store: reopened, db: next, close: () => reopened.close() };
           } catch (error) {
             next.closeSync();
@@ -120,14 +171,27 @@ export async function createAppGraph(): Promise<AppGraph> {
         },
       },
     });
+    // Apply this space's stored default before the first screen can render.
+    const preferences = await controller.readPreferenceStatus();
+    controller.setPrivacyHidden(!preferences.ok || preferences.privacyHidden);
+    if (testPaths && controller.workspaceCount() === 0) {
+      const seeded = controller.completeColdStart({ personalName: "测试个人账本", companyName: null,
+        baseCurrency: "CNY", presetCodes: ["wechat-balance"] });
+      if (!seeded.ok) throw new Error("TestSpaceOnboardingFailed");
+    }
     const attachErrorCapture = (platform: string): (() => void) => installGlobalErrorCapture({
       logger,
       platform,
       appVersion: APP_VERSION,
       makeRequestId: nextErrorId,
     });
-    return { controller, logger, attachErrorCapture };
+    return { controller, logger, attachErrorCapture, testData, dispose: () => {
+      if (!live) return;
+      live = false;
+      closeStore();
+    } };
   } catch (error) {
+    rawDb?.closeSync();
     const name = error instanceof Error ? error.name : "Error";
     logger.error("ui_render_failed", requestId, "mobile.ui", { reason_code: name });
     throw bootFailure(requestId, "BootFailure");
@@ -135,3 +199,5 @@ export async function createAppGraph(): Promise<AppGraph> {
 }
 
 export type { AppController };
+
+export type { TestDataService };

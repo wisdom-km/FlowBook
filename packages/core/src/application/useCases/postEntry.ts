@@ -1,6 +1,6 @@
 import { LEDGER_MODULE, type CommandContext } from "../commandContext";
 import { loadEntry, postBalancedPair, postJournalEntry } from "../postJournalEntry";
-import type { LedgerStore } from "../ports/ledgerStore";
+import type { LedgerStore, LedgerTx } from "../ports/ledgerStore";
 import { runCommand } from "../runCommand";
 import { buildStandardDraft } from "../standardDraft";
 import { lockActualSettlement } from "../../domain/fxLock";
@@ -74,7 +74,11 @@ export function postTransfer(
   ctx: CommandContext,
   input: PostTransferInput,
 ): Result<JournalEntry, DomainError> {
-  return runCommand(store, ctx, "transfer", (tx) => {
+  return runCommand(store, ctx, "transfer", tx => transferInTransaction(tx, ctx, input), entry => saved(ctx, entry));
+}
+
+export function transferInTransaction(tx: LedgerTx, ctx: CommandContext, input: PostTransferInput,
+  provenance?: {source: string; importFingerprint: string; parentEntryId?: string}): Result<JournalEntry, DomainError> {
     const workspace = tx.getWorkspace(ctx.actor, input.workspaceId);
     const from = tx.getAccount(ctx.actor, input.fromAccountId);
     const to = tx.getAccount(ctx.actor, input.toAccountId);
@@ -106,13 +110,13 @@ export function postTransfer(
       description: input.description,
       categoryId: null,
       categoryKind: null,
-      source: null,
+      source: provenance?.source ?? null,
+      importFingerprint: provenance?.importFingerprint,
+      parentEntryId: provenance?.parentEntryId ?? null,
       linkedEntryId: null,
-      parentEntryId: null,
       debit: { lineId: `${input.entryId}:to`, accountId: to.value.id, locked: locked.value.priced },
       credit: { lineId: `${input.entryId}:from`, accountId: from.value.id, locked: locked.value.settled },
     });
-  }, (entry) => saved(ctx, entry));
 }
 
 export function postManualEntry(
@@ -128,48 +132,63 @@ export function voidEntry(
   ctx: CommandContext,
   input: VoidEntryInput,
 ): Result<JournalEntry, DomainError> {
-  return runCommand(store, ctx, "void", (tx) => {
-    const original = loadEntry(tx, ctx, input.workspaceId, input.entryId);
-    if (!original.ok) {
-      return original;
-    }
-    if (original.value.approvalStatus === "voided" || original.value.entryKind === "void") {
-      return err(domainError(REASON.alreadyVoided, "原分录已冲销，禁止再次抹除。见 PRD.md 第 7 节。"));
-    }
-    if (original.value.lockedAt !== null) {
-      return err(domainError(REASON.periodLocked, "已封账分录禁止修改。见 PRD.md 第 7 节。"));
-    }
-    const lines = tx.listEntryLines(ctx.actor, original.value.id);
-    if (!lines.ok) {
-      return lines;
-    }
-    const reversed = lines.value.map((line) => ({
-      ...line,
-      id: `${input.voidEntryId}:${line.id}`,
-      direction: line.direction === "debit" ? "credit" : "debit",
-    })) satisfies DraftEntry["lines"];
-    const posted = postJournalEntry(tx, ctx, {
-      id: input.voidEntryId,
-      workspaceId: original.value.workspaceId,
-      entryKind: "void",
-      txDate: original.value.txDate,
-      accrualPeriod: original.value.accrualPeriod,
-      description: original.value.description,
-      categoryId: null,
-      categoryKind: null,
-      source: null,
-      linkedEntryId: null,
-      parentEntryId: original.value.id,
-      lines: reversed,
-    });
-    if (!posted.ok) {
-      return posted;
-    }
-    tx.updateEntry({ ...original.value, approvalStatus: "voided" });
-    return posted;
-  }, () => {
+  return runCommand(store, ctx, "void", tx => voidEntryInTransaction(tx, ctx, input), () => {
     ctx.logger.info("entry_voided", ctx.requestId, LEDGER_MODULE, { entry_kind: "void" });
   });
+}
+
+export function voidEntryInTransaction(
+  tx: LedgerTx,
+  ctx: CommandContext,
+  input: VoidEntryInput,
+): Result<JournalEntry, DomainError> {
+  const original = loadEntry(tx, ctx, input.workspaceId, input.entryId);
+  if (!original.ok) {
+    return original;
+  }
+  if (original.value.approvalStatus === "voided" || original.value.entryKind === "void") {
+    return err(domainError(REASON.alreadyVoided, "原分录已冲销，禁止再次抹除。见 PRD.md 第 7 节。"));
+  }
+  if (original.value.lockedAt !== null) {
+    return err(domainError(REASON.periodLocked, "已封账分录禁止修改。见 PRD.md 第 7 节。"));
+  }
+  if (original.value.linkedEntryId !== null) {
+    return err(domainError(REASON.workspaceForbidden, "这笔流水关联另一账本，不能单独冲销。"));
+  }
+  const entries = tx.listEntries(ctx.actor, input.workspaceId);
+  if (!entries.ok) return entries;
+  if (entries.value.some(item => item.parentEntryId === original.value.id && item.entryKind !== "void" &&
+      item.approvalStatus !== "voided" && item.approvalStatus !== "rejected")) {
+    return err(domainError(REASON.openAmountExceeded, "这笔流水有关联退款或核销，请先处理关联流水。"));
+  }
+  const lines = tx.listEntryLines(ctx.actor, original.value.id);
+  if (!lines.ok) {
+    return lines;
+  }
+  const reversed = lines.value.map((line) => ({
+    ...line,
+    id: `${input.voidEntryId}:${line.id}`,
+    direction: line.direction === "debit" ? "credit" : "debit",
+  })) satisfies DraftEntry["lines"];
+  const posted = postJournalEntry(tx, ctx, {
+    id: input.voidEntryId,
+    workspaceId: original.value.workspaceId,
+    entryKind: "void",
+    txDate: original.value.txDate,
+    accrualPeriod: original.value.accrualPeriod,
+    description: original.value.description,
+    categoryId: null,
+    categoryKind: null,
+    source: null,
+    linkedEntryId: null,
+    parentEntryId: original.value.id,
+    lines: reversed,
+  });
+  if (!posted.ok) {
+    return posted;
+  }
+  tx.updateEntry({ ...original.value, approvalStatus: "voided" });
+  return posted;
 }
 
 export function lockAccrualPeriod(

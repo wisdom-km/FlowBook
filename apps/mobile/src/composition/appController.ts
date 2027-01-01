@@ -1,30 +1,20 @@
+import { bindReminders } from "./reminders";
+import { bindAssistantPilot } from "./assistantPilot";
+import { bindCardConfirmation } from "./cardConfirmation";
+import { bindInvoiceSettlement } from "./invoiceSettlement";
 import { buildMonthBoard, type StreamDelta, type Workspace, type WorkspaceType } from "@flowbook/core";
 import type { PendingCard } from "./appLedger";
-import { readAssets } from "./assetRead";
+import { readAssets, type AssetRefresh } from "./assetRead";
 import { type AppControllerDeps } from "./appControllerTypes";
 import { createChatSelection } from "./chatHistory";
-import { presentTurn, sendAssistantMessage, storedTurns, type StoredTurn } from "./chatThread";
-import { calendarQuery, companyFilter, dueCount, personalFilter, shiftMonth, todayOf, totalsMatch } from "./controllerSupport";
+import { removeThreadCard, presentThread, sendAssistantMessage, storedTurns, type StoredTurn } from "./chatThread";
+import { calendarQuery, companyFilter, dueCount, personalFilter, shiftMonth, financeDay, initialCalendar, totalsMatch } from "./controllerSupport";
 import { bindDaily } from "./dailyBooks";
+import { bindReceiptScan } from "./receiptScanOps";
 import { wireUtility } from "./wireUtility";
-import {
-  confirmInvoice,
-  notPosted,
-  postManual,
-  type InvoiceConfirmInput,
-  type ManualPostInput,
-  type PostOutcome,
-} from "./invoicePost";
-import {
-  buildCalendarModel,
-  type AssetsScreenModel,
-  type CalendarScreenModel,
-  type ChatMessageModel,
-  type ScreenFailure,
-} from "../ui/model/core5Models";
-
+import { notPosted, postManual, type InvoiceConfirmInput, type ManualPostInput, type PostOutcome } from "./invoicePost";
+import { buildCalendarModel, type AssetsScreenModel, type CalendarScreenModel, type ChatMessageModel, type ScreenFailure } from "../ui/model/core5Models";
 export type { AppControllerDeps, InvoiceConfirmInput, ManualPostInput, PostOutcome };
-
 export interface SwitchPreview {
   readonly ok: true;
   readonly currentName: string;
@@ -34,13 +24,11 @@ export interface SwitchPreview {
   readonly targetKind: WorkspaceType;
   readonly note: string;
 }
-
 export interface HomeStrip {
   readonly reviewCount: number;
   readonly confirmCount: number;
   readonly dueCount: number;
 }
-
 export interface AccountChoice {
   readonly id: string;
   readonly name: string;
@@ -49,84 +37,79 @@ export interface AccountChoice {
   readonly currency: Workspace["baseCurrency"];
   readonly bankPresetCode: string | null;
 }
-
 function fail(requestId: string, message: string): ScreenFailure {
   return { ok: false, requestId, message };
 }
-
 export function createAppController(deps: AppControllerDeps) {
   const threads = new Map<string, StoredTurn[]>();
   const suggestions = new Map<string, InvoiceConfirmInput>();
   const selected = new Map<string, string>();
   const chats = createChatSelection();
   let currentId: string | null = null;
+  let bookRevision = 0;
   let pendingSwitchId: string | null = null;
   let hidden = false;
+  let privacyRevision = 0;
+  function setPrivacy(value: boolean): void {
+    if (hidden !== value) privacyRevision++;
+    hidden = value;
+  }
+  const assistantScope = () => JSON.stringify([currentId, bookRevision, chats.revision(), privacyRevision]);
+  const assistantPilot = bindAssistantPilot(deps, assistantScope, () => hidden);
   const confirmedCards = new Set<string>();
-
   function workspaces(): readonly Workspace[] {
     const listed = deps.store.listWorkspaces(deps.actor);
     return listed.ok ? listed.value.filter((item) => item.archivedAt === null) : [];
   }
-
   function current(): Workspace | null {
     return workspaces().find((item) => item.id === currentId) ?? null;
   }
-
   function bookCalendar(workspaceId: string) {
-    return deps.chat.getState().book(workspaceId).calendar;
+    return initialCalendar(deps.chat.getState().book(workspaceId).calendar, financeDay(deps.now(), current()?.type ?? "personal"));
   }
-
   function boot(): void {
     const personal = workspaces().find((item) => item.type === "personal");
     currentId = personal?.id ?? workspaces()[0]?.id ?? null;
+    bookRevision++;
   }
-
   boot();
-  const daily = bindDaily(deps, current, workspaces);
-
-  function confirmCard(input: InvoiceConfirmInput): PostOutcome {
-    const workspace = current();
-    const id = deps.requestId();
-    if (workspace === null) {
-      return notPosted(id, "not_found", "还没有账本。");
-    }
-    const cardId = input.cardId;
-    if (cardId !== undefined && cardId.length > 0 && confirmedCards.has(cardId)) {
-      return notPosted(id, "already_confirmed", "这张确认卡已经入账，不能再记一次。");
-    }
-    const posted = confirmInvoice(
-      { store: deps.store, actor: deps.actor, logger: deps.logger, requestId: id, nowIso: deps.now(), entryId: deps.entryId, noteEntry: daily.remember },
-      workspace,
-      workspaces(),
-      input,
-    );
-    if (posted.posted && cardId !== undefined && cardId.length > 0) {
-      confirmedCards.add(cardId);
-      forgetCard(workspace.id, cardId);
-    }
-    return posted;
-  }
-
+  const scans = bindReceiptScan({ deps, threads, suggestions, current, chats });
+  const settlements = bindInvoiceSettlement(deps, current, suggestions);
+  const daily = bindDaily(deps, current, workspaces, () => hidden);
+  const confirmCard = bindCardConfirmation({
+    deps, current, workspaces, suggestions, confirmedCards, forgetCard, remember: daily.remember, settlements,
+  });
   const utility = wireUtility({
     deps,
     current,
     workspaces,
+    onReopen: () => {
+      bookRevision++;
+      scans.cancelReceiptScan();
+      threads.clear();
+      suggestions.clear();
+      selected.clear();
+      confirmedCards.clear();
+      pendingSwitchId = null;
+    },
     setCurrent: (id) => {
+      scans.cancelReceiptScan();
       currentId = id;
+      bookRevision++;
     },
     suggestions,
     confirmed: confirmedCards,
     forgetCard,
     confirmCard,
-    setPrivacy: (value) => { hidden = value; },
+    setPrivacy,
     replaceThread: (workspaceId, turns) => {
       threads.set(workspaceId, storedTurns(turns, deps.entryId));
     },
     chats,
   });
-
+  const reminders = bindReminders(deps, current, utility.database);
   function forgetCard(workspaceId: string, cardId: string): void {
+    settlements.release(cardId);
     suggestions.delete(cardId);
     const pending = deps.chat.getState().book(workspaceId).pendingCards;
     deps.chat.getState().setPendingCards(
@@ -136,10 +119,9 @@ export function createAppController(deps: AppControllerDeps) {
     const thread = threads.get(workspaceId) ?? [];
     threads.set(
       workspaceId,
-      thread.map((turn) => ({ ...turn, cards: turn.cards.filter((card) => card.id !== cardId) })),
+      removeThreadCard(thread, cardId),
     );
   }
-
   return {
     aiAvailable(): boolean { return deps.gateway !== null; },
     currentWorkspace(): { id: string; type: WorkspaceType; name: string; baseCurrency: Workspace["baseCurrency"] } | null {
@@ -180,7 +162,9 @@ export function createAppController(deps: AppControllerDeps) {
       if (pendingSwitchId === null) {
         return fail(id, "请先点明确认，再切换账本。");
       }
+      scans.cancelReceiptScan();
       currentId = pendingSwitchId;
+      bookRevision++;
       pendingSwitchId = null;
       return { ok: true };
     },
@@ -241,13 +225,13 @@ export function createAppController(deps: AppControllerDeps) {
       if (currentId === null) {
         return;
       }
-      const today = todayOf(deps.now());
+      const today = financeDay(deps.now(), current()?.type ?? "personal");
       const calendar = bookCalendar(currentId);
       deps.chat.getState().setCalendar(currentId, { ...calendar, year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) });
       selected.set(currentId, today);
     },
     privacyHidden(): boolean { return hidden; },
-    setPrivacyHidden(value: boolean): void { hidden = value; },
+    setPrivacyHidden: setPrivacy,
     beginProgrammaticScroll(): void {
       deps.chat.getState().beginProgrammaticScroll();
     },
@@ -274,10 +258,11 @@ export function createAppController(deps: AppControllerDeps) {
       if (workspace === null) {
         return { reviewCount: 0, confirmCount: 0, dueCount: 0 };
       }
+      const confirmCount = deps.chat.getState().book(workspace.id).pendingCards.length;
+      if (workspace.type === "personal") return { reviewCount: 0, confirmCount, dueCount: 0 };
       const entries = deps.store.listEntries(deps.actor, workspace.id);
       const reviewCount = entries.ok ? entries.value.filter((entry) => entry.approvalStatus === "pending").length : 0;
-      const confirmCount = deps.chat.getState().book(workspace.id).pendingCards.length;
-      const query = calendarQuery(deps.store, deps.actor, workspace, bookCalendar(workspace.id), todayOf(deps.now()));
+      const query = calendarQuery(deps.store, deps.actor, workspace, bookCalendar(workspace.id), financeDay(deps.now(), workspace.type));
       const due = query.ok ? dueCount(query.value) : null;
       return { reviewCount, confirmCount, dueCount: due !== null && due.ok ? due.value : 0 };
     },
@@ -286,7 +271,7 @@ export function createAppController(deps: AppControllerDeps) {
       if (workspace === null) {
         return [];
       }
-      return (threads.get(workspace.id) ?? []).map((turn) => presentTurn(turn, hidden, workspace.baseCurrency));
+      return presentThread(threads.get(workspace.id) ?? [], hidden, workspace, deps);
     },
     suggestion(cardId: string): InvoiceConfirmInput | null {
       return suggestions.get(cardId) ?? null;
@@ -314,15 +299,16 @@ export function createAppController(deps: AppControllerDeps) {
           };
         });
     },
-    calendar(): CalendarScreenModel | ScreenFailure {
+    calendar(allPersonalTypes = false): CalendarScreenModel | ScreenFailure {
       const workspace = current();
       const id = deps.requestId();
       if (workspace === null) {
         return fail(id, "还没有账本。");
       }
       const calendar = bookCalendar(workspace.id);
-      const today = todayOf(deps.now());
-      const query = calendarQuery(deps.store, deps.actor, workspace, calendar, today);
+      const today = financeDay(deps.now(), current()?.type ?? "personal");
+      const source = allPersonalTypes && workspace.type === "personal" ? { ...calendar, filter: "all" } : calendar;
+      const query = calendarQuery(deps.store, deps.actor, workspace, source, today);
       if (!query.ok) {
         return fail(id, query.error.message);
       }
@@ -340,12 +326,16 @@ export function createAppController(deps: AppControllerDeps) {
         currency: workspace.baseCurrency,
       });
     },
-    assets(): Promise<AssetsScreenModel | ScreenFailure> {
+    assets(refresh?: AssetRefresh): Promise<AssetsScreenModel | ScreenFailure> {
       const workspace = current();
       if (workspace === null) {
         return Promise.resolve(fail(deps.requestId(), "还没有账本。"));
       }
-      return readAssets(deps, workspace, hidden);
+      const originalHidden = hidden;
+      return readAssets(deps, workspace, originalHidden, refresh && {
+        isCurrent: () => current()?.id === workspace.id && hidden === originalHidden && refresh.isCurrent(),
+        publish: refresh.publish,
+      });
     },
     postManual(input: ManualPostInput): PostOutcome {
       const workspace = current();
@@ -359,6 +349,7 @@ export function createAppController(deps: AppControllerDeps) {
         input,
       );
     },
+    quoteInvoiceSettlement: settlements.quoteInvoiceSettlement,
     previewInvoice(input: InvoiceConfirmInput): { match: boolean; message: string } {
       const matched = totalsMatch(input.netMinor, input.taxMinor, input.grossMinor, input.amountMinor);
       if (!matched.ok) {
@@ -376,6 +367,8 @@ export function createAppController(deps: AppControllerDeps) {
       if (workspace === null) {
         return Promise.resolve(fail(deps.requestId(), "还没有账本。"));
       }
+      const scope = assistantScope();
+      const sentAt = deps.now();
       return sendAssistantMessage({
         deps,
         workspace,
@@ -385,12 +378,19 @@ export function createAppController(deps: AppControllerDeps) {
         hidden,
         text,
         selection: chats,
+        reminder: (book, message) => reminders.handleMessage(book, message,
+          deps.assistantToolPilot !== false && !!deps.gateway?.proposeAssistantTool, scope),
+        scopeValid: () => assistantScope() === scope,
+        tool: timing => assistantPilot.handle(workspace, text, sentAt, scope, reminders, timing),
         onDelta,
       });
     },
+    resolveAssistantSimulation: assistantPilot.resolve,
+    resolveAssistantReminder: assistantPilot.resolveReminder,
     ...daily.api,
-    ...utility,
+    ...reminders.api,
+    ...utility.api,
+    ...scans,
   };
 }
-
 export type AppController = ReturnType<typeof createAppController>;

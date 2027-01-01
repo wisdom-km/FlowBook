@@ -3,7 +3,7 @@ import {
   crossRateE6,
   domainError,
   err,
-  findAssetPreset,
+  CREDIT_PRESETS, findAssetPreset,
   findBankPreset,
   minorScale,
   ok,
@@ -149,7 +149,9 @@ function asChoice(item: { readonly code: string; readonly name: string; readonly
 
 export function searchBanks(query: string, region: "all" | BankRegion): readonly BankChoice[] {
   const found = region === "all" ? searchBankPresets(query) : searchBankPresets(query, region);
-  return found.map(asChoice);
+  const credit = CREDIT_PRESETS.filter(item => (region === "all" || region === item.region) &&
+    [item.name, item.code, ...item.aliases].some(alias => alias.includes(query.trim())));
+  return [...credit, ...found].map(asChoice);
 }
 
 export function searchValuationAssets(query: string): readonly BankChoice[] {
@@ -242,6 +244,14 @@ export function createAccountFromPicker(host: UtilityHost, input: PickerInput): 
   if (!GROUPS.includes(input.groupKind) || currencyOf(input.currency) === null) {
     return fail(requestId, "分组或币种不正确。");
   }
+  const credit = input.groupKind === "liability";
+  if (!credit && CREDIT_PRESETS.some(item => item.code === input.presetCode)) return fail(requestId, "信用账户请选择负债分组。");
+  const day = (raw?: string) => !raw?.trim() ? null : /^(?:0?[1-9]|[12]\d|3[01])$/.test(raw.trim()) ? Number(raw) : 0;
+  const billingDay = credit ? day(input.billingDayText) : null;
+  const dueDay = credit ? day(input.dueDayText) : null;
+  if (billingDay === 0 || dueDay === 0) return fail(requestId, "账单日和还款日请填写 1 至 31 的整数。");
+  const limit = credit && input.creditLimitText?.trim() ? parseMinor(input.creditLimitText, minorScale(input.currency), false) : null;
+  if (limit && !limit.ok) return fail(requestId, limit.error.message);
   const opening = parseMinor(input.openingBalanceText.trim().length === 0 ? "0" : input.openingBalanceText, minorScale(input.currency), true);
   if (!opening.ok) {
     return fail(requestId, opening.error.message);
@@ -256,13 +266,13 @@ export function createAccountFromPicker(host: UtilityHost, input: PickerInput): 
     includeInNetWorth: input.includeInNetWorth,
     openingBalanceMinor: opening.value,
     openingRateE6: crossRateE6(input.currency, workspace.baseCurrency),
-    billingDay: null,
-    dueDay: null,
+    billingDay,
+    dueDay,
     archivedAt: null,
     subtype: preset?.subtype ?? null,
     bankPresetCode: preset?.code ?? null,
     cardLast4: tail.length === 0 ? null : tail,
-    creditLimitMinor: null,
+    creditLimitMinor: limit?.value ?? null,
   });
   if (!saved.ok) {
     return fail(requestId, saved.error.message);

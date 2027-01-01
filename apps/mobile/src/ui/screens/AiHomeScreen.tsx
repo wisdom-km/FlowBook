@@ -1,32 +1,38 @@
+import { CopyNotice } from "../components/CopyNotice";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent } from "react-native";
-import { ArrowUp, ChevronRight, Menu, SquarePen } from "lucide-react-native";
+import { ArrowUp, ChevronRight, Menu, Plus, X } from "lucide-react-native";
 import { unpackAssistantReply } from "@flowbook/core";
 import type { AppController } from "../../composition/appController";
+import type { FinanceDetailHandler } from "../model/financeReadView";
 import { AiBubble } from "../components/AiBubble";
+import { ComposerAttachTray } from "../components/ComposerAttachTray";
+import { PdfPageSelectSheet } from "../components/PdfPageSelectSheet";
 import { KeyboardSafeView } from "../components/KeyboardSafeView";
 import { ScreenTopBar } from "../components/ScreenTopBar";
 import { WorkspacePill } from "../components/WorkspacePill";
+import { chatSurface } from "../tokens/chatSurface";
 import { useAppTheme } from "../tokens/ThemeContext";
 import { ICON_STROKE, MIN_TOUCH_TARGET, color, radius, typeRole } from "../tokens/tokens";
-
+import { useHomeAttach } from "./useHomeAttach";
 const IME_SETTLE_DELAYS_MS = [80, 240] as const;
-
 interface AiHomeScreenProps {
   readonly controller: AppController;
   readonly onOpenSwitch: () => void;
+  readonly onFinanceDetail: FinanceDetailHandler;
   readonly onOpenManual: () => void;
-  readonly onOpenCard: (cardId: string) => void;
+  readonly onOpenCard: (cardId: string, reminderOnly?: true) => void;
   readonly onOpenMenu: () => void;
   readonly onOpenBatch: () => void;
+  readonly onOpenImport: () => void;
   readonly onChange: () => void;
 }
-
 export function AiHomeScreen(props: AiHomeScreenProps) {
   const workspace = props.controller.currentWorkspace();
   const kind = workspace?.type ?? "personal";
   const theme = useAppTheme();
   const strip = props.controller.homeStrip();
+  const [copy, setCopy] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   const [live, setLive] = useState("");
   const [liveThinking, setLiveThinking] = useState("");
@@ -205,9 +211,15 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
     return live;
   })();
   const canSend = draft.trim().length > 0 && !pending;
+  const attach = useHomeAttach({
+    controller: props.controller,
+    onChange: props.onChange,
+    onOpenCard: props.onOpenCard,
+    onOpenImport: props.onOpenImport,
+  });
   return (
-    <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
-      <ScreenTopBar
+    <KeyboardSafeView style={[styles.screen, { backgroundColor: chatSurface.canvas }]}>
+      <ScreenTopBar backgroundColor={chatSurface.white}
         left={(
           <Pressable accessibilityRole="button" accessibilityLabel="打开侧栏" onPress={props.onOpenMenu} style={styles.side}>
             <Menu color={theme.ink} size={22} strokeWidth={ICON_STROKE} />
@@ -216,16 +228,27 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         title={<WorkspacePill kind={kind} name={workspace?.name ?? "还没有账本"} onPress={props.onOpenSwitch} />}
         right={(
           <Pressable accessibilityRole="button" accessibilityLabel="手动记一笔" onPress={props.onOpenManual} style={styles.side}>
-            <SquarePen color={theme.ink} size={22} strokeWidth={ICON_STROKE} />
+            <Text style={{ color: chatSurface.body, fontWeight: "700" }}>记一笔</Text>
           </Pressable>
         )}
       />
-      <Pressable accessibilityRole="button" hitSlop={{ top: 5, bottom: 5 }} onPress={() => setCollapsed((value) => !value)} style={[styles.strip, { backgroundColor: theme.wash }]}>
+      {(kind === "company" || strip.confirmCount > 0) && <Pressable
+        accessibilityRole="button"
+        hitSlop={{ top: 5, bottom: 5 }}
+        onPress={() => {
+          if ((kind === "personal" || !collapsed) && strip.confirmCount > 0) {
+            props.onOpenBatch();
+            return;
+          }
+          setCollapsed((value) => !value);
+        }}
+        style={[styles.strip, { backgroundColor: theme.wash }]}
+      >
         <Text style={[styles.stripText, { color: theme.ink }]}>
-          {collapsed ? "展开行动项" : `待审 ${strip.reviewCount} · 待确认 ${strip.confirmCount} · 临期 ${strip.dueCount}`}
+          {kind === "personal" ? `待确认 ${strip.confirmCount}` : collapsed ? "展开行动项" : `待审 ${strip.reviewCount} · 待确认 ${strip.confirmCount} · 临期 ${strip.dueCount}`}
         </Text>
         <ChevronRight color={theme.inkMuted} size={14} strokeWidth={ICON_STROKE} />
-      </Pressable>
+      </Pressable>}
       {!props.controller.aiAvailable() ? <Text style={[styles.degrade, { color: color.warning }]}>还没有配置对话模型，或当前离线。请用右上角手动记一笔。</Text> : null}
       <ScrollView
         ref={scrollRef}
@@ -276,25 +299,28 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
       >
         {messages.length === 0 ? <Text style={[styles.empty, { color: theme.inkMuted }]}>直接说你要记的账。模型未配置时也可以手动记。</Text> : null}
         {messages.map((item, index) => (
-          <AiBubble
+          <AiBubble onCopied={() => setCopy(n => n + 1)}
             key={item.id}
             role={item.role}
-            kind={kind}
             text={item.text}
             blocks={item.blocks}
             alert={item.alert}
             thinking={item.thinking}
             thoughtSeconds={item.thoughtSeconds}
             cards={item.cards}
+            financialReminder={item.financialReminder} financeRead={item.financeRead}
             hiddenCount={item.hiddenCount}
-            onPressCard={props.onOpenCard}
+            onPressCard={props.onOpenCard} onFinanceDetail={props.onFinanceDetail}
+            onSimulation={(id, decision, kind) => {
+              if (kind === "reminder") void props.controller.resolveAssistantReminder(id, decision).then(props.onChange);
+              else if (decision !== "select") { props.controller.resolveAssistantSimulation(id, decision); props.onChange(); }
+            }}
             onLayoutExpand={index === messages.length - 1 ? followExpand : undefined}
           />
         ))}
         {pending ? (
-          <AiBubble
+          <AiBubble onCopied={() => setCopy(n => n + 1)}
             role="assistant"
-            kind={kind}
             text={liveBody}
             blocks={[]}
             alert={null}
@@ -311,16 +337,18 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
         <View style={styles.tailSpace} />
       </ScrollView>
       {sendError !== null ? <Text selectable style={[styles.degrade, { color: color.danger }]}>{sendError}</Text> : null}
+      {attach.status !== null ? <Text style={[styles.status, { color: theme.inkMuted }]}>{attach.status}</Text> : null}
       <View style={styles.composerRow}>
         <View style={[styles.composer, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="选择票据或照片" onPress={props.onOpenBatch} style={styles.plus}>
-            <Text style={[styles.plusText, { color: theme.ink }]}>+</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={attach.trayOpen ? "关闭附件" : "选择票据或照片"} onPress={attach.toggleTray} style={styles.plus}>
+            {attach.trayOpen ? <X color={theme.ink} size={22} strokeWidth={ICON_STROKE} /> : <Plus color={theme.ink} size={22} strokeWidth={ICON_STROKE} />}
           </Pressable>
           <TextInput
             value={draft}
             placeholder="记一笔，或问这个账本"
-            placeholderTextColor={theme.inkSubtle}
+            placeholderTextColor={chatSurface.muted}
             returnKeyType="send"
+            onFocus={attach.closeTray}
             onSubmitEditing={send}
             onChangeText={(text) => {
               setDraft(text);
@@ -333,10 +361,25 @@ export function AiHomeScreen(props: AiHomeScreenProps) {
           <ArrowUp color={canSend ? theme.onPrimary : theme.inkMuted} size={20} strokeWidth={ICON_STROKE} />
         </Pressable>
       </View>
+      {attach.trayOpen ? <ComposerAttachTray onAlbum={attach.onAlbum} onCamera={attach.onCamera} onImport={attach.onImport} onPdf={attach.onPdf} /> : null}
+      {attach.pdf === null ? null : (
+        <PdfPageSelectSheet
+          visible
+          kind={kind}
+          name={attach.pdf.name}
+          totalPages={attach.pdf.totalPages}
+          suggestedPages={attach.pdf.suggestedPages}
+          selected={attach.pdf.selected}
+          onToggle={attach.pdf.onToggle}
+          onUseSuggested={attach.pdf.onUseSuggested}
+          onStart={attach.pdf.onStart}
+          onClose={attach.pdf.onClose}
+        />
+      )}
+      {copy > 0 && <CopyNotice key={copy} />}
     </KeyboardSafeView>
   );
 }
-
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   side: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
@@ -347,10 +390,10 @@ const styles = StyleSheet.create({
   listContent: { paddingBottom: 16 },
   tailSpace: { height: 24 },
   empty: { padding: 16 },
+  status: { fontSize: 13, fontWeight: typeRole.emphasis, paddingHorizontal: 16, paddingTop: 8 },
   composerRow: { alignItems: "center", flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 12 },
   composer: { alignItems: "center", borderRadius: 24, borderWidth: 1, flex: 1, flexDirection: "row", minHeight: 46, paddingRight: 8 },
   plus: { alignItems: "center", justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
-  plusText: { fontSize: 24, fontWeight: typeRole.emphasis },
   input: { flex: 1, fontSize: 15, paddingRight: 12, paddingVertical: 10, textAlignVertical: "center" },
   send: { alignItems: "center", borderRadius: 22, height: 44, justifyContent: "center", width: 44 },
 });

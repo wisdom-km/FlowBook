@@ -5,6 +5,14 @@ export type EntryBadge = "void" | "refund" | "advance";
 export type EntryKindName = "expense" | "income" | "transfer" | "lending" | "borrowing";
 export type AccountAction = "reconcile" | "valuation" | "opening";
 
+interface PricingEvidence {
+  readonly originalCurrency: CurrencyCode;
+  readonly originalMinor: number;
+  readonly estimated: boolean;
+  readonly referenceDate: string | null;
+  readonly referenceSource: string | null;
+}
+
 export interface StreamRowModel {
   readonly entryId: string;
   readonly date: string;
@@ -21,6 +29,7 @@ export interface StreamRowModel {
   readonly accountName: string;
   readonly bankPresetCode: string | null;
   readonly crossCurrency: boolean;
+  readonly pricing?: PricingEvidence;
 }
 
 export interface StreamDayModel {
@@ -46,6 +55,8 @@ export interface EntryLineModel {
 }
 
 export interface EntryDetailModel {
+  readonly canRefund: boolean;
+  readonly canCorrectAssistantAmount?: true;
   readonly ok: true;
   readonly entryId: string;
   readonly description: string;
@@ -58,14 +69,24 @@ export interface EntryDetailModel {
   readonly currency: CurrencyCode;
   readonly rateE6: number;
   readonly rateLabel: string;
+  readonly pricing?: PricingEvidence;
   readonly suggestion: { readonly description: string; readonly categoryId: string | null } | null;
   readonly lines: readonly EntryLineModel[];
 }
 
-export interface SubscriptionRowModel {
+export interface FinancialReminderAction {
+  readonly id: string;
+  readonly title: string;
+}
+
+interface SubscriptionPriceModel {
   readonly id: string;
   readonly name: string;
   readonly monthlyMinor: number;
+  readonly originalCharge?: { readonly amountMinor: number; readonly currency: CurrencyCode };
+}
+
+export interface SubscriptionRowModel extends SubscriptionPriceModel {
   readonly annualMinor: number;
   readonly trialEnding: boolean;
   readonly toCancel: boolean;
@@ -92,6 +113,7 @@ export interface PersonalHubModel {
   readonly categories: readonly PersonalCategoryShare[];
   readonly monthlyMinor: number;
   readonly annualMinor: number;
+  readonly subscriptionEstimate?: true;
   readonly subscriptions: readonly SubscriptionRowModel[];
 }
 
@@ -118,6 +140,7 @@ export interface CompanyHubModel {
 export interface RatePreviewModel {
   readonly ok: true;
   readonly crossCurrency: boolean;
+  readonly pricing?: PricingEvidence;
   readonly rateE6: number | null;
   readonly rateLabel: string | null;
 }
@@ -129,13 +152,15 @@ export interface AccountDetailModel {
   readonly currency: CurrencyCode;
   readonly baseCurrency: CurrencyCode;
   readonly balanceMinor: number;
+  readonly credit?: { limit: number | null; billing: number | null; due: number | null };
   readonly tail: string;
   readonly bankPresetCode: string | null;
   readonly includeInNetWorth: boolean;
   readonly groupKind: "liquid" | "valuation" | "receivable" | "liability";
   readonly action: AccountAction;
   readonly subscriptionMonthlyMinor: number;
-  readonly subscriptions: readonly { readonly id: string; readonly name: string; readonly monthlyMinor: number }[];
+  readonly subscriptionEstimate?: true;
+  readonly subscriptions: readonly SubscriptionPriceModel[];
   readonly recent: readonly { readonly entryId: string; readonly date: string; readonly description: string; readonly amountMinor: number; readonly currency: CurrencyCode }[];
 }
 

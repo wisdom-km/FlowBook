@@ -15,7 +15,7 @@ import {
   type Workspace,
 } from "@flowbook/core";
 import type { AppLedger } from "./appLedger";
-import { commandOf } from "./controllerSupport";
+import { commandOf, financeDay } from "./controllerSupport";
 import { notPosted, postedOutcome, type PostOutcome } from "./invoicePost";
 import { parseMinor } from "./manualEntry";
 import type { AccountAction, AccountDetailModel } from "../ui/model/dailyModels";
@@ -81,7 +81,10 @@ export function readAccountDetail(env: AccountEnv, workspace: Workspace, account
     if (!monthly.ok) {
       return fail(env.requestId, monthly.error.message);
     }
-    subscriptions.push({ id: rule.id, name: rule.name, monthlyMinor: monthly.value });
+    subscriptions.push({ id: rule.id, name: rule.name, monthlyMinor: monthly.value,
+      ...(workspace.type === "personal" && rule.currency !== workspace.baseCurrency
+        ? { originalCharge: { amountMinor: rule.amountMinor, currency: rule.currency } } : {}),
+    });
   }
   const recent = [];
   for (const entry of [...entries.value].reverse()) {
@@ -112,12 +115,15 @@ export function readAccountDetail(env: AccountEnv, workspace: Workspace, account
     currency: account.value.currency,
     baseCurrency: workspace.baseCurrency,
     balanceMinor: nativeBalance(account.value, lines.value),
+    ...(account.value.groupKind === "liability" ? { credit: { limit: profile.value.creditLimitMinor ?? null,
+      billing: account.value.billingDay, due: account.value.dueDay } } : {}),
     tail,
     bankPresetCode: profile.value.bankPresetCode,
     includeInNetWorth: account.value.includeInNetWorth,
     groupKind: account.value.groupKind,
     action: actionOf(account.value.groupKind),
     subscriptionMonthlyMinor: bound.value.monthlyTotalMinor,
+    ...(subscriptions.some(row => row.originalCharge) ? { subscriptionEstimate: true as const } : {}),
     subscriptions,
     recent,
   };
@@ -205,13 +211,14 @@ export function calibrateAccount(env: AccountEnv, workspace: Workspace, accountI
     }
     offsetId = created.value.id;
   }
+  const txDate = financeDay(env.nowIso, workspace.type);
   const saved = reconcileBalance(env.store, ctx, {
     entryId: env.entryId(),
     workspaceId: workspace.id,
     accountId,
     offsetAccountId: offsetId,
-    txDate: env.nowIso.slice(0, 10),
-    accrualPeriod: env.nowIso.slice(0, 7),
+    txDate,
+    accrualPeriod: txDate.slice(0, 7),
     description: "余额校准",
     actualBalanceMinor: amount.value,
   });

@@ -1,9 +1,9 @@
 import { LEDGER_MODULE, type CommandContext } from "../commandContext";
-import type { LedgerStore } from "../ports/ledgerStore";
+import type { AccountActivityTotals, LedgerReader, LedgerStore } from "../ports/ledgerStore";
 import { runCommand } from "../runCommand";
-import { historicalBase, nativeBalance, valuationBase } from "../../domain/accountBalance";
-import type { CnyPerUnitE6 } from "../../domain/currency";
-import type { ActorContext, ApprovalStatus, CategoryKind, EntryKind, JournalLine } from "../../domain/ledgerTypes";
+import { historicalBase, nativeBalance, signedMinor } from "../../domain/accountBalance";
+import { convertMinor, crossRateE6, type CnyPerUnitE6 } from "../../domain/currency";
+import type { Account, ActorContext, ApprovalStatus, CategoryKind, EntryKind, JournalLine, Workspace } from "../../domain/ledgerTypes";
 import { addMinor, subtractMinor } from "../../domain/money";
 import { ok, type DomainError, type Result } from "../../domain/result";
 
@@ -71,38 +71,71 @@ function debitBase(entryId: string, lines: readonly JournalLine[]): number {
   return total;
 }
 
-export function calculateAssets(
-  store: LedgerStore,
-  actor: ActorContext,
-  workspaceId: string,
-  liveRates?: CnyPerUnitE6,
-): Result<AssetLayers, DomainError> {
+export interface AssetAccountBalance {
+  readonly account: Account;
+  readonly nativeMinor: number;
+  readonly historicalBaseMinor: number;
+}
+
+export interface AssetBalances {
+  readonly workspace: Workspace;
+  readonly balances: readonly AssetAccountBalance[];
+}
+
+function foldedBalance(account: Account, initial: number, debits: number, credits: number): number | null {
+  const debit = signedMinor(account.groupKind, "debit", debits);
+  const credit = signedMinor(account.groupKind, "credit", credits);
+  // Prove both extrema are safe, regardless of the original entry order.
+  if (!Number.isSafeInteger(initial + debit) || !Number.isSafeInteger(initial + credit)) return null;
+  return addMinor(addMinor(initial, debit), credit);
+}
+
+function fromTotals(account: Account, base: Workspace["baseCurrency"], totals: AccountActivityTotals): AssetAccountBalance | null {
+  const initialBase = convertMinor(account.openingBalanceMinor, account.openingRateE6, account.currency, base);
+  const nativeMinor = foldedBalance(account, account.openingBalanceMinor, totals.debitMinor, totals.creditMinor);
+  const historicalBaseMinor = foldedBalance(account, initialBase, totals.debitBaseMinor, totals.creditBaseMinor);
+  return nativeMinor === null || historicalBaseMinor === null ? null : { account, nativeMinor, historicalBaseMinor };
+}
+
+export function readAssetBalances(store: LedgerReader, actor: ActorContext, workspaceId: string): Result<AssetBalances, DomainError> {
   const workspace = store.getWorkspace(actor, workspaceId);
-  if (!workspace.ok) {
-    return workspace;
-  }
+  if (!workspace.ok) return workspace;
   const accounts = store.listAccounts(actor, workspaceId);
-  if (!accounts.ok) {
-    return accounts;
+  if (!accounts.ok) return accounts;
+  const activity = store.listAccountActivityTotals?.(actor, workspaceId);
+  if (activity && !activity.ok) return activity;
+  const totals = new Map(activity?.value?.map(row => [row.accountId, row]));
+  const balances: AssetAccountBalance[] = [];
+  for (const account of accounts.value) {
+    const row = totals.get(account.id);
+    const folded = row ? fromTotals(account, workspace.value.baseCurrency, row) : null;
+    if (folded) {
+      balances.push(folded);
+      continue;
+    }
+    const lines = store.listAccountLines(actor, account.id);
+    if (!lines.ok) return lines;
+    balances.push({ account, nativeMinor: nativeBalance(account, lines.value),
+      historicalBaseMinor: historicalBase(account, lines.value, workspace.value.baseCurrency) });
   }
+  return ok({ workspace: workspace.value, balances });
+}
+
+export function valueAssetBalances(input: AssetBalances, liveRates?: CnyPerUnitE6): AssetLayers {
   let liquidMinor = 0;
   let valuationMinor = 0;
   let receivableMinor = 0;
   let liabilityMinor = 0;
   const snapshots: AccountSnapshot[] = [];
-  for (const account of accounts.value) {
-    const lines = store.listAccountLines(actor, account.id);
-    if (!lines.ok) {
-      return lines;
-    }
-    const nativeMinor = nativeBalance(account, lines.value);
-    const valuation = valuationBase(account, lines.value, workspace.value.baseCurrency, liveRates);
-    const historical = historicalBase(account, lines.value, workspace.value.baseCurrency);
+  for (const { account, nativeMinor, historicalBaseMinor } of input.balances) {
+    const base = input.workspace.baseCurrency;
+    const rate = crossRateE6(account.currency, base, liveRates);
+    const valuation = convertMinor(nativeMinor, rate, account.currency, base);
     snapshots.push({
       accountId: account.id,
       nativeMinor,
       valuationBaseMinor: valuation,
-      historicalBaseMinor: historical,
+      historicalBaseMinor,
       included: account.includeInNetWorth,
     });
     if (!account.includeInNetWorth) {
@@ -119,7 +152,12 @@ export function calculateAssets(
     }
   }
   const netWorthMinor = subtractMinor(addMinor(addMinor(liquidMinor, valuationMinor), receivableMinor), liabilityMinor);
-  return ok({ liquidMinor, valuationMinor, receivableMinor, liabilityMinor, netWorthMinor, accounts: snapshots });
+  return { liquidMinor, valuationMinor, receivableMinor, liabilityMinor, netWorthMinor, accounts: snapshots };
+}
+
+export function calculateAssets(store: LedgerStore, actor: ActorContext, workspaceId: string, liveRates?: CnyPerUnitE6): Result<AssetLayers, DomainError> {
+  const balances = readAssetBalances(store, actor, workspaceId);
+  return balances.ok ? ok(valueAssetBalances(balances.value, liveRates)) : balances;
 }
 
 export function calculateHistoricalActivity(

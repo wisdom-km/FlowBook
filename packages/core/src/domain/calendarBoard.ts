@@ -5,14 +5,16 @@ import { REASON, domainError, err, ok, type DomainError, type Result } from "./r
 export type CalendarTone = "danger" | "warning" | "info";
 export type PersonalCalendarFilter = "all" | "subscription" | "debt_and_card";
 export type CompanyCalendarFilter = "all" | "subscription_and_fixed" | "ar_ap";
-export type CalendarFamily = "subscription" | "fixed" | "salary" | "debt" | "ar_ap";
+export type CalendarFamily = "reminder" | "subscription" | "fixed" | "salary" | "debt" | "ar_ap";
 
 export interface CalendarItem {
+  readonly localTime?: string;
+  readonly singleOccurrence?: boolean;
   readonly id: string;
   readonly date: string;
   readonly tone: CalendarTone;
   readonly family: CalendarFamily;
-  readonly kind: "renewal" | "trial" | "to_cancel" | "bill" | "salary" | "card_due" | "debt" | "ar_ap";
+  readonly kind: "reminder" | "renewal" | "trial" | "to_cancel" | "bill" | "salary" | "card_due" | "debt" | "ar_ap";
   readonly title: string;
   readonly amountMinor: number | null;
   readonly currency: CurrencyCode | null;

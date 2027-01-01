@@ -1,3 +1,4 @@
+import { SCHEMA_V3, SCHEMA_V3_DOWN } from "./schemaV3";
 import { SCHEMA_V1, SCHEMA_V2, SCHEMA_V2_DOWN } from "./schemaV1";
 import type { SqlExecutor } from "./sqlDriver";
 import { integer, rowObject } from "./sqlRows";
@@ -16,6 +17,27 @@ export const MIGRATIONS: readonly MigrationStep[] = [
     name: "line-index-and-audit-lock",
     up: (db) => db.execSync(SCHEMA_V2),
     down: (db) => db.execSync(SCHEMA_V2_DOWN),
+  },
+  {
+    version: 3,
+    name: "local-reminders",
+    up: db => db.execSync(SCHEMA_V3),
+    down: db => {
+      if (db.getFirstSync("SELECT 1 FROM local_reminders LIMIT 1")) throw new Error("提醒表仍有记录，拒绝回退。");
+      db.execSync(SCHEMA_V3_DOWN);
+    },
+  },
+  {
+    version: 4,
+    name: "local-reminder-category",
+    up: db => db.execSync(`ALTER TABLE local_reminders ADD COLUMN category TEXT NOT NULL DEFAULT 'reminder'
+      CHECK (category IN ('reminder', 'subscription', 'repayment', 'loan'));`),
+    down: db => {
+      if (db.getFirstSync("SELECT 1 FROM local_reminders WHERE category <> 'reminder' LIMIT 1")) {
+        throw new Error("提醒仍含自定义事项类型，回退会丢失类型。");
+      }
+      db.execSync("ALTER TABLE local_reminders DROP COLUMN category;");
+    },
   },
 ];
 

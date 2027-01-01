@@ -26,7 +26,11 @@ function readEndpoint(value: unknown): ModelEndpoint | null {
   if (typeof value.baseUrl !== "string" || typeof value.model !== "string" || typeof value.apiKey !== "string") {
     return null;
   }
-  return { baseUrl: value.baseUrl, model: value.model, apiKey: value.apiKey };
+  const mode = value.assistantToolMode;
+  return { baseUrl: value.baseUrl, model: value.model, apiKey: value.apiKey,
+    ...(value.assistantToolReasoning === "low" || value.assistantToolReasoning === "default"
+      ? { assistantToolReasoning: value.assistantToolReasoning } : {}),
+    ...(mode === "native" || mode === "json" || mode === "json-stream" || mode === "off" ? { assistantToolMode: mode } : {}) };
 }
 
 function readStored(raw: string): Result<ModelEndpoint, DomainError> {
@@ -44,6 +48,13 @@ function readStored(raw: string): Result<ModelEndpoint, DomainError> {
     return err(domainError(REASON.gatewayFailed, "已保存的模型配置无法读取。请重新保存。"));
   }
   return ok(endpoint);
+}
+
+export async function readChatEndpoint(store: SecretStorePort): Promise<ModelEndpoint | null> {
+  const raw = await store.getSecret(CHAT_STORE_NAME);
+  if (!raw) return null;
+  const endpoint = readStored(raw);
+  return endpoint.ok ? endpoint.value : null;
 }
 
 export async function loadAiConfig(store: SecretStorePort): Promise<Result<AiDualModelConfig | null, DomainError>> {

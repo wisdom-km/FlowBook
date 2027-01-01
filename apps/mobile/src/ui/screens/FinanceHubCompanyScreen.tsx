@@ -1,3 +1,5 @@
+import { useWindowDimensions } from "react-native";
+import { stackAmounts } from "../tokens/moneyFormat";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ChevronRight } from "lucide-react-native";
@@ -23,6 +25,7 @@ interface FinanceHubCompanyScreenProps {
 }
 
 export function FinanceHubCompanyScreen(props: FinanceHubCompanyScreenProps) {
+  const {width, fontScale} = useWindowDimensions();
   const theme = useAppTheme();
   const [model, setModel] = useState<CompanyHubModel | ScreenFailure | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -42,7 +45,7 @@ export function FinanceHubCompanyScreen(props: FinanceHubCompanyScreenProps) {
   const hidden = props.controller.privacyHidden();
   return (
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
-      <ScreenTopBar
+      <ScreenTopBar backgroundColor={theme.card}
         title={(
           <View style={styles.head}>
             <Text style={[styles.title, { color: theme.ink }]}>账务</Text>
@@ -58,7 +61,7 @@ export function FinanceHubCompanyScreen(props: FinanceHubCompanyScreenProps) {
             <Text style={[styles.name, { color: theme.ink }]}>本月收支概览</Text>
             <Text style={{ color: theme.inkMuted }}>{`单位 ${model.currency}`}</Text>
           </View>
-          <View style={styles.columns}>
+          <View style={stackAmounts(width, fontScale, model.currency, [model.incomeMinor, model.expenseMinor, model.profitMinor]) ? styles.stack : styles.columns}>
             <Metric label="营收" amountMinor={model.incomeMinor} currency={model.currency} hidden={hidden} tone={theme.primary} />
             <Metric label="费用" amountMinor={model.expenseMinor} currency={model.currency} hidden={hidden} />
             <Metric label="净利" amountMinor={model.profitMinor} currency={model.currency} hidden={hidden} />
@@ -145,7 +148,8 @@ const styles = StyleSheet.create({
   cardHead: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingTop: 12 },
   gold: { borderRadius: 999, justifyContent: "center", paddingHorizontal: 8, paddingVertical: 2 },
   columns: { flexDirection: "row" },
-  metric: { flex: 1, alignItems: "center", paddingVertical: 12, paddingHorizontal: 6, gap: 4 },
+  stack: { flexDirection: "column" },
+  metric: { flexGrow: 1, flexBasis: "auto", alignItems: "center", paddingVertical: 12, paddingHorizontal: 6, gap: 4 },
   shortcut: { alignItems: "center", flexDirection: "row", gap: 8 },
   shortcutCopy: { flex: 1 },
   strip: { flexDirection: "row", gap: 8 },

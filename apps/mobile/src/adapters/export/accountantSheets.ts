@@ -18,6 +18,8 @@ import type { SqlExecutor } from "../sqlite/sqlDriver";
 import { integer, integerOrNull, rowObject, text, textOrNull, type SqlRow } from "../sqlite/sqlRows";
 import type { SheetSpec } from "./xlsxWriter";
 
+export const ACCOUNTANT_PERIOD_SCOPE = "e.workspace_id = ? AND e.accrual_period = ? AND e.approval_status IN ('posted', 'approved') AND e.entry_kind <> 'void'";
+
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
 const KIND_LABEL: Record<string, string> = {
   standard: "日常",
@@ -80,7 +82,7 @@ function journalSheet(db: SqlExecutor, workspaceId: string, period: string, base
   const rows: string[][] = [["日期", "账期", "类型", "描述", "账户", "借/贷", "金额", "币种", "锁定汇率", "本位币金额", "审批状态"]];
   const source = `SELECT e.tx_date, e.accrual_period, e.entry_kind, e.description, e.approval_status, a.name AS account_name, l.direction, l.amount_minor, l.currency, l.exchange_rate_e6, l.base_amount_minor
     FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id JOIN accounts a ON a.id = l.account_id
-    WHERE e.workspace_id = ? AND e.accrual_period = ? ORDER BY e.tx_date, e.id, l.id`;
+    WHERE ${ACCOUNTANT_PERIOD_SCOPE} AND a.workspace_id = e.workspace_id ORDER BY e.tx_date, e.id, l.id`;
   for (const row of rowsOf(db, source, workspaceId, period)) {
     const currency = currencyOf(text(row, "currency"));
     const side = sideLabel(text(row, "direction"));
@@ -156,8 +158,8 @@ function balanceSheet(db: SqlExecutor, workspaceId: string, base: CurrencyCode):
 
 function projectSheet(db: SqlExecutor, workspaceId: string, period: string, base: CurrencyCode): SheetSpec {
   const source = `SELECT COALESCE(p.name, '未归属项目') AS project_name, e.id AS entry_id, e.entry_kind, e.approval_status, e.category_kind, e.source, l.direction, l.base_amount_minor
-    FROM journal_entries e LEFT JOIN projects p ON p.id = e.project_id JOIN journal_lines l ON l.entry_id = e.id
-    WHERE e.workspace_id = ? AND e.accrual_period = ?`;
+    FROM journal_entries e LEFT JOIN projects p ON p.id = e.project_id AND p.workspace_id = e.workspace_id JOIN journal_lines l ON l.entry_id = e.id
+    WHERE ${ACCOUNTANT_PERIOD_SCOPE}`;
   const entries = new Map<string, { project: string; kind: string; approval: string; category: string | null; source: string | null; base: number }>();
   for (const row of rowsOf(db, source, workspaceId, period)) {
     const id = text(row, "entry_id");
@@ -201,7 +203,7 @@ function claimSheet(db: SqlExecutor, workspaceId: string, period: string): Resul
   const rows: string[][] = [["来源", "单据", "金额", "审批状态"]];
   const source = `SELECT e.source, e.entry_kind, e.description, e.approval_status, l.amount_minor, l.currency
     FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id AND l.direction = 'debit'
-    WHERE e.workspace_id = ? AND e.accrual_period = ? AND (e.source IN ('personal_advance', 'flowclaim') OR e.entry_kind = 'reimbursement_link')
+    WHERE ${ACCOUNTANT_PERIOD_SCOPE} AND (e.source IN ('personal_advance', 'flowclaim') OR e.entry_kind = 'reimbursement_link')
     ORDER BY e.tx_date, e.id`;
   for (const row of rowsOf(db, source, workspaceId, period)) {
     const currency = currencyOf(text(row, "currency"));

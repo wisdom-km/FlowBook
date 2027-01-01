@@ -3,6 +3,7 @@ import {
   createAiRateLimiter,
   domainError,
   err,
+  localDay,
   ok,
   readFinishReason,
   type AiGatewayPort,
@@ -24,6 +25,7 @@ import {
 import { refuseIfRateLimited } from "./aiRateGate";
 import { probeModelConnection } from "./modelProbe";
 import { createSseAccumulator, type SseSnapshot } from "./sseStream";
+import { bindOpenAiToolGateway, type AssistantProviderOptions } from "./openAiToolGateway";
 
 const MODULE = "mobile.ai";
 
@@ -41,9 +43,11 @@ export interface OpenAiGatewayOptions {
   readonly vision: ModelEndpoint;
   readonly logger: AppLogger;
   readonly fetchFn?: GatewayFetch;
+  readonly assistantStreamFetch?: GatewayFetch;
   readonly now?: () => number;
   readonly timeoutMs?: number;
   readonly rateGate?: AiRateLimiter;
+  readonly assistantProvider?: AssistantProviderOptions;
 }
 
 interface AiLog {
@@ -146,34 +150,38 @@ async function readSse(
   return parser.finish();
 }
 
+function visionInstruction(schema: "personal" | "company", today: string): string {
+  if (schema === "personal") {
+    return `只输出一个纯 JSON 对象，不要解释，不要 Markdown。字段：docType（receipt 或 bank_slip）、direction（账户实际入账 income 或扣款 expense，回单方向不明填 null）、accountHint（明确的银行和尾号，未知填 null）、txDate（从票据可确定的交易日期，YYYY-MM-DD；识别设备本机日期为 ${today}，不能当作票据日期；日期无法从票据确定时返回 null）、amountMinor（原币最小单位正整数，JPY 100 填 100，例如 38.50 元填 3850，商品订单有实付金额时优先取实付金额）、currency（3 位 ISO 代码，例如 CNY、HKD 或 USD，JPY 等，不明确填 null，禁止换汇或推测实扣）、merchant（商户名或商品名，简洁明确）、categoryHint（中文分类，例如餐饮、购物、交通、日用、娱乐或订阅）、suggestedWorkspaceType（personal、company 或 null）。`;
+  }
+  return `只输出一个纯 JSON 对象，不要解释，不要 Markdown。字段：currency（原币 ISO 代码，不明确填 null，禁止换汇或推测实扣）、direction（实际收入 income 或支出 expense，无法辨别填 null）、accountHint（明确的银行和尾号，未知填 null）、docType（vat_special、vat_normal、receipt 或 other）、invoiceNo、invoiceDate（YYYY-MM-DD，图片未标日期时用 ${today}）、sellerName、buyerName、netMinor、taxMinor、grossMinor（原币最小单位整数，JPY 100 填 100，CNY 38.50 填 3850）、taxRateBps（税率基点整数，例如 6% 填 600，无税填 0）。`;
+}
+
 export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPort {
   const fetchFn: GatewayFetch =
     options.fetchFn ??
-    ((url, init) => {
-      const headers: Record<string, string> = {};
-      for (const [key, value] of Object.entries(init.headers)) {
-        headers[key] = value;
-      }
-      return globalThis.fetch(url, { method: init.method, headers, body: init.body, signal: init.signal });
-    });
+    ((url, init) => globalThis.fetch(url, { ...init, headers: { ...init.headers } }));
   const now = options.now ?? (() => Date.now());
   const timeoutMs = options.timeoutMs ?? 20_000;
   const gate = options.rateGate ?? createAiRateLimiter({ now });
   const downgrade = new Set<string>();
 
-  async function post(endpoint: ModelEndpoint, body: unknown): Promise<Response> {
+  async function post(endpoint: ModelEndpoint, body: unknown, signal?: AbortSignal, beforeFetch?: () => void, fetchRequest = fetchFn): Promise<Response> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = signal ? undefined : setTimeout(() => controller.abort(), timeoutMs);
     try {
-      return await fetchFn(endpointUrl(endpoint), {
+      const url = endpointUrl(endpoint);
+      const init: GatewayRequestInit = {
         method: "POST",
         headers: {
           authorization: `Bearer ${endpoint.apiKey}`,
           "content-type": "application/json",
         },
         body: JSON.stringify(body),
-        signal: controller.signal,
-      });
+        signal: signal ?? controller.signal,
+      };
+      beforeFetch?.();
+      return await fetchRequest(url, init);
     } finally {
       clearTimeout(timer);
     }
@@ -185,11 +193,16 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
     requestId: string,
     fields: AiLog,
   ): void {
-    const logger = options.logger;
-    logger[level](event, requestId, MODULE, aiFields(fields));
+    options.logger[level](event, requestId, MODULE, aiFields(fields));
   }
 
+  const mode = options.chat.assistantToolMode;
   return {
+    ...(mode === "native" || mode === "json" || mode === "json-stream" ? {
+      ...bindOpenAiToolGateway(options.chat, (body, signal, beforeFetch) => post(options.chat, body, signal, beforeFetch, mode === "json-stream" ? options.assistantStreamFetch : undefined),
+        requestId => refuseIfRateLimited(gate, options.logger, "chat", requestId) === null,
+        Math.min(timeoutMs, 10_000), options.assistantProvider, options.logger),
+    } : {}),
     async testModelConnection(request: ModelProbeRequest) {
       return probeModelConnection({ request, logger: options.logger, fetchFn, now });
     },
@@ -296,10 +309,8 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): AiGatewayPor
         return err(limited);
       }
       const started = now();
-      const instruction =
-        request.schema === "personal"
-          ? "Return JSON with txDate, amountMinor, currency, merchant, categoryHint, suggestedWorkspaceType."
-          : "Return JSON with docType, invoiceNo, invoiceDate, sellerName, buyerName, netMinor, taxMinor, grossMinor, taxRateBps.";
+      const today = request.schema === "personal" ? localDay(new Date(started)) : new Date(now()).toISOString().slice(0, 10);
+      const instruction = visionInstruction(request.schema, today);
       const body = {
         model: options.vision.model,
         messages: [

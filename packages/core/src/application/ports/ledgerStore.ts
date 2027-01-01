@@ -31,7 +31,16 @@ export function authorizeWorkspace(
   return ok(workspace);
 }
 
+export interface AccountActivityTotals {
+  readonly accountId: string;
+  readonly debitMinor: number;
+  readonly creditMinor: number;
+  readonly debitBaseMinor: number;
+  readonly creditBaseMinor: number;
+}
+
 export interface LedgerReader {
+  listAccountActivityTotals?(actor: ActorContext, workspaceId: string): Result<readonly AccountActivityTotals[] | null, DomainError>;
   getWorkspace(actor: ActorContext, workspaceId: string): Result<Workspace, DomainError>;
   getAccount(actor: ActorContext, accountId: string): Result<Account, DomainError>;
   listAccounts(actor: ActorContext, workspaceId: string): Result<readonly Account[], DomainError>;

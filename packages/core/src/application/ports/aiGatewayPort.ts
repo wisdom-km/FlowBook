@@ -1,3 +1,5 @@
+import type { PersonalPostingReview } from "../assistant/personalPostingTool";
+import type { FinancePeriod, FinanceQueryKind } from "../assistant/financeTool";
 import type { DomainError, Result } from "../../domain/result";
 
 export type ThinkingGear = "off" | "low" | "medium" | "high";
@@ -65,7 +67,37 @@ export interface ModelProbeSuccess {
 }
 
 export interface AiGatewayPort {
+  verifyPersonalPosting?(request: {
+    readonly requestId: string;
+    readonly text: string;
+    readonly remainingMs: number;
+  }): Promise<PersonalPostingReview | null>;
+  proposeAssistantTool?(request: {
+    readonly requestId: string;
+    readonly text: string;
+    readonly accountReferences?: readonly string[];
+    readonly creditReferences?: readonly string[];
+    readonly recentAccountReference?: string;
+    readonly recentPostingDirection?: "income" | "expense" | "repayment";
+    readonly recentFinanceQuery?: {
+      readonly queryKind: FinanceQueryKind;
+      readonly period?: FinancePeriod;
+      readonly pendingAccount?: true;
+      readonly accountReferences?: readonly string[];
+    };
+    readonly previousReminderList?: "day";
+    readonly recentReminderReference?: string;
+    readonly recentReminderState?: "active" | "fired" | "cancelled";
+    readonly sentAt?: string;
+    readonly timeZone?: string;
+  }): AsyncIterable<AssistantToolFrame>;
   streamChat(request: StreamChatRequest): Promise<Result<StreamChatResult, DomainError>>;
   extractVision(request: VisionExtractRequest): Promise<Result<VisionExtractResult, DomainError>>;
   testModelConnection(request: ModelProbeRequest): Promise<Result<ModelProbeSuccess, DomainError>>;
 }
+
+export type AssistantToolFrame =
+  | { readonly type: "failure"; readonly reason: "timeout" | "transport" | "rate_limit" }
+  | { readonly type: "start"; readonly transport: "native" | "json"; readonly name?: string }
+  | { readonly type: "chunk"; readonly index: number; readonly text: string }
+  | { readonly type: "complete" };

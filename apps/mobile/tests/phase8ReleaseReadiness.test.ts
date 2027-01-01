@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createAiRateLimiter, DB_SCHEMA_VERSION, REASON, THINKING_OUTPUT_BUDGET, domainError, err, type AiRateLimiter, type AppLogger, type LogFields, type StreamChatRequest } from "@flowbook/core";
+import { APP_VERSION, createAiRateLimiter, DB_SCHEMA_VERSION, REASON, THINKING_OUTPUT_BUDGET, domainError, err, type AiRateLimiter, type AppLogger, type LogFields, type StreamChatRequest } from "@flowbook/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { createOpenAiGateway, type GatewayFetch } from "../src/adapters/ai/openAiGateway";
 import { installGlobalErrorCapture, type ErrorHost } from "../src/adapters/logging/globalErrorCapture";
@@ -109,7 +109,7 @@ describe("phase 8 release readiness", () => {
     expect(joined).not.toContain("不应进日志");
   });
 
-  it("migrates v0 to v2, rolls back to v1 without dropping rows, then upgrades again", () => {
+  it("migrates through v2 to v3, rolls back empty reminder schema without dropping ledger rows", () => {
     const db = fileDb();
     expect(readUserVersion(db)).toBe(0);
     migrate(db, MIGRATIONS.filter((step) => step.version === 1));
@@ -123,11 +123,17 @@ describe("phase 8 release readiness", () => {
       `INSERT INTO audit_logs (id, workspace_id, request_id, event, reason_code, created_at)
        VALUES ('aud-keep', 'ws-keep', 'req-keep', 'entry_saved', NULL, '2026-12-25T00:00:00.000Z')`,
     );
-    migrate(db);
+    migrate(db, MIGRATIONS.filter(step => step.version <= 2));
     expect(readUserVersion(db)).toBe(2);
     expect(countNamed(db, "index", "journal_lines_entry_direction")).toBe(1);
     expect(countNamed(db, "trigger", "audit_logs_block_delete")).toBe(1);
     expect(countNamed(db, "trigger", "audit_logs_block_update")).toBe(1);
+    migrate(db);
+    expect(readUserVersion(db)).toBe(DB_SCHEMA_VERSION);
+    expect(countNamed(db, "table", "local_reminders")).toBe(1);
+    rollbackMigration(db, 2);
+    expect(readUserVersion(db)).toBe(2);
+    expect(countNamed(db, "table", "local_reminders")).toBe(0);
     rollbackMigration(db, 1);
     expect(readUserVersion(db)).toBe(1);
     expect(countNamed(db, "index", "journal_lines_entry_direction")).toBe(0);
@@ -137,13 +143,13 @@ describe("phase 8 release readiness", () => {
     expect(integer(rowObject(db.getFirstSync("SELECT COUNT(*) AS n FROM audit_logs")), "n")).toBe(1);
     expect(() => rollbackMigration(db, 0)).toThrow(/没有 down/);
     migrate(db);
-    expect(readUserVersion(db)).toBe(2);
+    expect(readUserVersion(db)).toBe(DB_SCHEMA_VERSION);
     expect(countNamed(db, "index", "journal_lines_entry_direction")).toBe(1);
     expect(text(rowObject(db.getFirstSync("SELECT name FROM workspaces WHERE id = ?", "ws-keep")), "name")).toBe("kept");
     expect(integer(rowObject(db.getFirstSync("SELECT COUNT(*) AS n FROM audit_logs")), "n")).toBe(1);
   });
 
-  it("writes version 1.0.0 on each log line and still drops secrets", async () => {
+  it("writes the current app version on each log line and still drops secrets", async () => {
     const dir = logsDir();
     const logger = new RollingFileLogger({ fs: nodeFileSystem(), logsDir: dir, now: () => new Date("2026-12-25T08:00:00.000Z") });
     logger.info("saved", "req-ver", "mobile.logs", { apiKey: "zz-apikey", content: "回复正文不应落盘", note: "可见" });
@@ -151,14 +157,14 @@ describe("phase 8 release readiness", () => {
     await logger.flush();
     const text = await logger.exportMergedLogs("req-ver");
     expect(text).toContain("req-ver");
-    expect(text).toContain("version=1.0.0");
+    expect(text).toContain(`version=${APP_VERSION}`);
     expect(text).toContain("note=可见");
     expect(text).toContain("version=9.9.9");
     expect(text).not.toContain("zz-apikey");
     expect(text).not.toContain("回复正文不应落盘");
     const own = text.split("\n").find((line) => line.includes("req-own"));
     expect(own).toContain("version=9.9.9");
-    expect(own).not.toContain("1.0.0");
+    expect(own).not.toContain(APP_VERSION);
   });
 
   it("records a sanitized js_unhandled_error that can be found by request id", async () => {
@@ -320,6 +326,14 @@ describe("phase 8 release readiness", () => {
     expect(joined).toContain("ai_request_rate_limited");
     expect(joined).toContain("req-again");
     expect(joined).not.toContain("zz-apikey");
+  });
+
+  it("keeps the latest notification URL through Android task recreation", () => {
+    const activity = source("android/app/src/main/java/io/github/wisdomkm/flowbook/MainActivity.kt");
+    expect(activity).toContain("override fun onNewIntent(intent: Intent)");
+    expect(activity).toContain("setIntent(intent)\n    super.onNewIntent(intent)");
+    const app = source("App.tsx");
+    expect(app.indexOf('Linking.addEventListener("url"')).toBeLessThan(app.indexOf("Linking.getInitialURL()"));
   });
 
   it("keeps Android IME padding in the activity and out of the JS keyboard pad", () => {

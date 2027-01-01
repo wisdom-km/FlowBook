@@ -3,7 +3,9 @@ export {
   SUPPORTED_CURRENCIES,
   addMinor,
   formatMinor,
+  formatMinorDigits,
   minorScale,
+  parseDecimalToMinor,
   subtractMinor,
   sumMinor,
 } from "./domain/money";
@@ -11,6 +13,13 @@ export type { CurrencyCode } from "./domain/money";
 export { REASON, domainError, err, ok } from "./domain/result";
 export type { DomainError, ReasonCode, Result } from "./domain/result";
 export { APP_VERSION, DB_SCHEMA_VERSION } from "./version";
+export { readPersonalPostingReview, type PersonalPostingProposal, type PersonalPostingReview } from "./application/assistant/personalPostingTool";
+export { hasPostedRepayment, changeAssistantRepayment, ASSISTANT_PERSONAL_SOURCE, correctAssistantPersonal, postAssistantPersonal } from "./application/useCases/assistantPersonalPosting";
+export { createAssistantToolExecution } from "./application/assistant/toolExecution";
+export { supportsArkKimiLowReasoning } from "./application/assistant/arkKimiReasoning";
+export { normalizeAssistantJson } from "./application/assistant/compactAssistantJson";
+export type { FinanceProposal, FinanceQueryKind, FinancePeriod } from "./application/assistant/financeTool";
+export { readAssistantDecision, readAssistantToolReply, type AssistantDecision, type AssistantToolCall, type ReminderProposalTarget } from "./application/assistant/toolDirectory";
 export { createAiRateLimiter } from "./application/assistant/aiRateLimiter";
 export type { AiRateLimiter, AiRateLimiterOptions } from "./application/assistant/aiRateLimiter";
 export { FALLBACK_CNY_PER_UNIT_E6, convertMinor, crossRateE6, inferExchangeRateE6 } from "./domain/currency";
@@ -59,12 +68,14 @@ export type {
 } from "./application/useCases/reconcileBalance";
 export {
   calculateAssets,
+  readAssetBalances,
+  valueAssetBalances,
   calculateHistoricalActivity,
   entryDebitBase,
   setIncludeInNetWorth,
   summarizeDayFlow,
 } from "./application/useCases/calculateAssets";
-export type { AccountSnapshot, ActivityReport, AssetLayers, DayFlowEntry, DayFlowTotals } from "./application/useCases/calculateAssets";
+export type { AssetBalances, AccountSnapshot, ActivityReport, AssetLayers, DayFlowEntry, DayFlowTotals } from "./application/useCases/calculateAssets";
 export type { CommandContext } from "./application/commandContext";
 export { LogLine } from "./logging/logger";
 export type { AppLogger, LogFields, LogLevel, LogRecord } from "./logging/logger";
@@ -97,6 +108,7 @@ export type {
 } from "./domain/ledgerTypes";
 export {
   advanceNextRunDate,
+  dayDistance,
   annualProjectedMinor,
   evaluateDueRules,
   monthlyEquivalentMinor,
@@ -205,6 +217,7 @@ export type {
 } from "./application/assistant/extractReceipts";
 export type {
   AiGatewayPort,
+  AssistantToolFrame,
   ChatMessage,
   ModelProbeRequest,
   ModelProbeSuccess,
@@ -219,7 +232,7 @@ export type {
 export type { AiDualModelConfig, ModelEndpoint, SecretStorePort } from "./application/ports/secretStorePort";
 export type { PdfPagePort } from "./application/ports/pdfPagePort";
 export type { FxRatePort, FxRateQuery, FxRateQuote } from "./application/ports/fxRatePort";
-export { BANK_PRESETS, VALUATION_PRESETS, findAssetPreset, findBankPreset, searchBankPresets, searchValuationPresets } from "./domain/bankPresets";
+export { CREDIT_PRESETS, BANK_PRESETS, VALUATION_PRESETS, findAssetPreset, findBankPreset, searchBankPresets, searchValuationPresets } from "./domain/bankPresets";
 export type { BankPreset, BankRegion } from "./domain/bankPresets";
 export {
   parseAmountMinor,
@@ -247,3 +260,7 @@ export {
 export type { ArchiveManifest, FlowclaimBill } from "./domain/archiveContract";
 export { commitBillImport, previewBillImport } from "./application/useCases/importBills";
 export type { BillImportAccounts, BillImportInput, SnapshotPort } from "./application/useCases/importBills";
+
+export type { AccountActivityTotals } from "./application/ports/ledgerStore";
+export { postPricedSettlement, type PricedSettlementInput } from "./application/useCases/postPricedSettlement";
+export { expandCompactDayPart, isLocalReminderCategory, isReminderRequest, localDay, localReminderCategories, parseReminderRequest, reminderTime, type LocalReminderCategory, type ReminderFields } from "./domain/localReminder";

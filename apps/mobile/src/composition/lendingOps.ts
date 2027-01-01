@@ -11,7 +11,7 @@ import {
   type Workspace,
 } from "@flowbook/core";
 import type { AppLedger } from "./appLedger";
-import { commandOf } from "./controllerSupport";
+import { commandOf, financeDay } from "./controllerSupport";
 import { notPosted, postedOutcome, type PostOutcome } from "./invoicePost";
 import type { AdvanceRowModel, LendingBoardModel, LoanRowModel } from "../ui/model/dailyModels";
 import type { ScreenFailure } from "../ui/model/core5Models";
@@ -168,11 +168,12 @@ export function repayLoan(env: LendEnv, workspace: Workspace, entryId: string, a
   if (principal === undefined) {
     return notPosted(env.requestId, "not_found", "找不到这笔借贷的本金账户。");
   }
+  const txDate = financeDay(env.nowIso, workspace.type);
   const posted = postRepayment(env.store, commandOf(env.actor, env.logger, env.requestId, env.nowIso), {
     entryId: env.entryId(),
     workspaceId: workspace.id,
-    txDate: env.nowIso.slice(0, 10),
-    accrualPeriod: env.nowIso.slice(0, 7),
+    txDate,
+    accrualPeriod: txDate.slice(0, 7),
     description: entry.entry.description,
     cashAccountId,
     principalAccountId: principal.accountId,
@@ -200,11 +201,12 @@ export function writeOffLoan(env: LendEnv, workspace: Workspace, entryId: string
   if (receivable === undefined || sink === undefined) {
     return notPosted(env.requestId, "not_found", "转坏账需要应收账户和一个不计入净资产的账户。");
   }
+  const txDate = financeDay(env.nowIso, workspace.type);
   const posted = postBadDebt(env.store, commandOf(env.actor, env.logger, env.requestId, env.nowIso), {
     entryId: env.entryId(),
     workspaceId: workspace.id,
-    txDate: env.nowIso.slice(0, 10),
-    accrualPeriod: env.nowIso.slice(0, 7),
+    txDate,
+    accrualPeriod: txDate.slice(0, 7),
     description: "转坏账",
     receivableAccountId: receivable.accountId,
     sinkAccountId: sink.id,

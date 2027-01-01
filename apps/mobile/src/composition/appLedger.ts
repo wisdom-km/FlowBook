@@ -20,13 +20,16 @@ export interface AccountProfile {
   readonly includeInNetWorth: boolean;
   readonly bankPresetCode: string | null;
   readonly cardLast4: string | null;
+  readonly creditLimitMinor?: number | null;
   readonly dueDay: number | null;
   readonly archivedAt: string | null;
 }
 
 export interface AppLedger extends LedgerStore {
   listWorkspaces(actor: ActorContext): Result<readonly Workspace[], DomainError>;
+  saveRecurringRule(actor: ActorContext, rule: RecurringRule): Result<RecurringRule, DomainError>;
   listRecurringRules(actor: ActorContext, workspaceId: string): Result<readonly RecurringRule[], DomainError>;
+  readAccountProfiles?(actor: ActorContext, workspaceId: string): Result<readonly AccountProfile[], DomainError>;
   readAccountProfile(actor: ActorContext, accountId: string): Result<AccountProfile, DomainError>;
   listAttachmentEntryIds(actor: ActorContext, workspaceId: string): Result<readonly string[], DomainError>;
   listCategories(actor: ActorContext, workspaceId: string): Result<readonly { readonly id: string; readonly name: string; readonly kind: "expense" | "income" }[], DomainError>;

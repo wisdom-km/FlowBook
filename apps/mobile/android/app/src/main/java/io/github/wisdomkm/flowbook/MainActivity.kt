@@ -1,5 +1,6 @@
 package io.github.wisdomkm.flowbook
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -17,6 +18,28 @@ import com.facebook.react.defaults.DefaultReactActivityDelegate
 import expo.modules.ReactActivityDelegateWrapper
 
 class MainActivity : ReactActivity() {
+  // Dismiss Android's floating selection toolbar before the next outside tap
+  // reaches React (including drawer and navigation gestures). Leave editors alone.
+  override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+    if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+      val text = currentFocus as? android.widget.TextView
+      if (text != null && text !is android.widget.EditText && text.isTextSelectable) {
+        val bounds = android.graphics.Rect()
+        if (!text.getGlobalVisibleRect(bounds) || !bounds.contains(event.rawX.toInt(), event.rawY.toInt())) {
+          text.clearFocus()
+        }
+      }
+    }
+    return super.dispatchTouchEvent(event)
+  }
+
+  // A retained task can receive the notification before React subscribes to URLs.
+  // Keep the latest intent available to Linking.getInitialURL during cold start.
+  override fun onNewIntent(intent: Intent) {
+    setIntent(intent)
+    super.onNewIntent(intent)
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // Set the theme to AppTheme BEFORE onCreate to support
     // coloring the background, status bar, and navigation bar.

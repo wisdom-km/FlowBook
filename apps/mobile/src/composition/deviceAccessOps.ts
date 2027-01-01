@@ -48,17 +48,15 @@ async function writeLock(host: UtilityHost, enabled: boolean): Promise<void> {
   host.deps.logger.info("settings_saved", host.deps.requestId(), "mobile.settings", { biometric_lock: enabled });
 }
 
-async function probe(port: BiometricPort | undefined): Promise<boolean> {
+async function probe(port: BiometricPort | undefined): Promise<boolean | null> {
   if (port === undefined) {
     return false;
   }
   try {
     return await port.isAvailable();
-  } catch (error) {
-    if (!(error instanceof Error)) {
-      throw error;
-    }
-    return false;
+  } catch {
+    // An unavailable sensor and an interrupted probe are different states.
+    return null;
   }
 }
 
@@ -69,7 +67,8 @@ export async function readBiometricStatus(host: UtilityHost, unlocked: boolean):
   }
   const enabled = await readLock(host);
   const available = await probe(host.deps.device.biometric);
-  return { ok: true, enabled, available, locked: enabled && available && !unlocked };
+  if (enabled && available === null) return fail(requestId, "暂时无法检查生物识别，请重试。");
+  return { ok: true, enabled, available: available === true, locked: enabled && available === true && !unlocked };
 }
 
 export async function setBiometricEnabled(host: UtilityHost, enabled: boolean, markUnlocked: (value: boolean) => void): Promise<DoneView | ScreenFailure> {
@@ -110,6 +109,7 @@ export async function unlockBiometric(host: UtilityHost, markUnlocked: (value: b
   }
   const enabled = await readLock(host);
   const available = await probe(device.biometric);
+  if (enabled && available === null) return fail(requestId, "生物识别暂时不可用，请重试。");
   if (!enabled || !available || device.biometric === undefined) {
     markUnlocked(true);
     return { ok: true, requestId, message: "这台设备没有锁死账本。" };
@@ -204,6 +204,7 @@ export async function shareCalendarFile(host: UtilityHost, months: 1 | 3): Promi
   if (!exported.ok) {
     return exported;
   }
+  if (!exported.itemCount) return fail(exported.requestId, "所选范围没有可分享的日程。");
   return share(host, `flowbook-${months}m.ics`, "text/calendar", new TextEncoder().encode(exported.text));
 }
 

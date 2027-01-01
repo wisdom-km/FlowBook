@@ -339,10 +339,10 @@ describe("phase 10 speed, scroll, dock, and range", () => {
     expect(home).toContain("scrollToEnd({ animated: false })");
     expect(home).toContain("height: 24");
     const dock = source("src/ui/components/FlowTabBar.tsx");
-    expect(dock).toContain("borderRadius: 10");
-    expect(dock).toContain('overflow: "hidden"');
-    expect(dock).toContain('backgroundColor: active ? theme.primary : "transparent"');
-    expect(dock).toContain('key={`${tab.id}-${active ? "on" : "off"}`}');
+    expect(dock).not.toContain("capsule");
+    expect(dock).toContain("color={active ? theme.onPrimary : chatSurface.muted}");
+    expect(dock).toContain('accessibilityRole="tab"');
+    expect(dock).toContain('accessibilityState={{ selected: active }}');
     const sheet = source("src/ui/components/CustomRangeSheet.tsx");
     const personal = source("src/ui/screens/FinanceHubPersonalScreen.tsx");
     expect(sheet).toContain("月份选择");

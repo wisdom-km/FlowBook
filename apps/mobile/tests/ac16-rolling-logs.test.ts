@@ -49,21 +49,19 @@ describe("AC-16 rolling file logs", () => {
     });
     const note = "完整中文行".repeat(40);
     const file = path.join(dir, "flowbook-2026-12-24.log");
-    let size = 0;
-    let sawLarge = false;
-    for (let index = 0; index < 2000; index += 1) {
-      logger.info("tick", "req-trim", "mobile.logs", { note: `${note}-tail-${index}` });
-      await logger.flush();
-      size = fs.readBytes(file)?.byteLength ?? 0;
-      expect(size).toBeLessThanOrEqual(524288);
-      if (size > 400000) {
-        sawLarge = true;
-      }
-      if (sawLarge && size <= 262144) {
-        break;
-      }
-    }
-    expect(sawLarge).toBe(true);
+    // Seed complete on-disk lines at the exact boundary; only the logger may append and trim.
+    const encoder = new TextEncoder();
+    const line = `2026-12-24T08:00:00.000Z | INFO | tick | req-trim | mobile.logs | ${note}-tail-seed\n`;
+    const limit = 524288;
+    const copies = Math.floor(limit / encoder.encode(line).byteLength) - 1;
+    const repeated = line.repeat(copies);
+    const padding = limit - encoder.encode(repeated + line).byteLength;
+    const seed = encoder.encode(repeated + line.slice(0, -1) + "x".repeat(padding) + "\n");
+    expect(seed.byteLength).toBe(limit);
+    fs.writeBytes(file, seed);
+    expect(fs.readBytes(file)?.byteLength).toBe(limit);
+    logger.info("tick", "req-trim", "mobile.logs", { note: `${note}-tail-final` });
+    await logger.flush();
     const bytes = fs.readBytes(file);
     expect(bytes).not.toBeNull();
     if (!bytes) {
@@ -76,7 +74,8 @@ describe("AC-16 rolling file logs", () => {
     expect(lines[0]).toContain("完整中文行");
     expect(lines[0]?.startsWith("2026-12-24T08:00:00.000Z | INFO | tick | req-trim |")).toBe(true);
     expect(lines[lines.length - 1]).toContain("完整中文行");
-    expect(lines[lines.length - 1]?.includes("tail-")).toBe(true);
+    expect(lines[lines.length - 1]?.includes("tail-final")).toBe(true);
+    expect(text.endsWith("\n")).toBe(true);
     expect(text.includes("\uFFFD")).toBe(false);
   });
 

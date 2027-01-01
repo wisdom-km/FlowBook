@@ -81,3 +81,28 @@ export function formatMinor(amountMinor: number, currency: CurrencyCode): string
   assertSafeIntegerMinor(amountMinor, "amountMinor");
   return `${currency} ${formatAbs(amountMinor, minorScale(currency))}`;
 }
+
+export function formatMinorDigits(amountMinor: number, scale: 0 | 2): string {
+  assertSafeIntegerMinor(amountMinor, "amountMinor");
+  return formatAbs(amountMinor, scale);
+}
+
+export function parseDecimalToMinor(raw: string, scale: 0 | 2): number | null {
+  const trimmed = raw.trim();
+  if (scale === 0) {
+    const whole = /^(\d{1,9})$/.exec(trimmed);
+    if (whole?.[1] === undefined) {
+      return null;
+    }
+    const value = Number(whole[1]);
+    return Number.isSafeInteger(value) ? value : null;
+  }
+  const match = /^(\d{1,9})(?:\.(\d{0,2}))?$/.exec(trimmed);
+  if (match?.[1] === undefined) {
+    return null;
+  }
+  const frac = (match[2] ?? "").padEnd(2, "0");
+  const combined = `${match[1]}${frac}`.replace(/^0+(?=\d)/, "");
+  const value = Number(combined);
+  return Number.isSafeInteger(value) ? value : null;
+}

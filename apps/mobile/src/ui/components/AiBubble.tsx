@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Copy } from "lucide-react-native";
+import { Clipboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Sparkles } from "lucide-react-native";
 import { parseReplyBlocks, type FormatBlock } from "@flowbook/core";
+import { FinanceReadPanel } from "./FinanceReadPanel";
+import type { FinanceDetailHandler, FinanceReadView } from "../model/financeReadView";
+import { chatSurface } from "../tokens/chatSurface";
+import type { ChatCardModel } from "../model/core5Models";
+import type { FinancialReminderAction } from "../model/dailyModels";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole, type WorkspaceKind } from "../tokens/tokens";
-
-interface DraftChip {
-  readonly id: string;
-  readonly title: string;
-  readonly amountLabel: string;
-}
+import { MIN_TOUCH_TARGET, color, radius, tabularNums, typeRole } from "../tokens/tokens";
 
 interface AiBubbleProps {
+  readonly onCopied?: () => void;
   readonly role: "user" | "assistant";
-  readonly kind: WorkspaceKind;
   readonly text: string;
   readonly blocks: readonly FormatBlock[];
   readonly alert: string | null;
@@ -21,9 +21,13 @@ interface AiBubbleProps {
   readonly thoughtSeconds?: number;
   readonly live?: boolean;
   readonly defaultThinkingOpen?: boolean;
-  readonly cards: readonly DraftChip[];
+  readonly cards: readonly ChatCardModel[];
+  readonly financeRead?: FinanceReadView;
+  readonly onFinanceDetail?: FinanceDetailHandler;
+  readonly financialReminder?: FinancialReminderAction;
   readonly hiddenCount: number;
-  readonly onPressCard: (id: string) => void;
+  readonly onPressCard: (id: string, reminderOnly?: true) => void;
+  readonly onSimulation?: (id: string, decision: "select" | "confirm" | "cancel", kind: ChatCardModel["toolKind"]) => void;
   readonly onLayoutExpand?: () => void;
 }
 
@@ -39,7 +43,7 @@ function RichLine(props: { readonly text: string; readonly heading?: boolean; re
   const theme = useAppTheme();
   const parts = props.text.split("**");
   return (
-    <Text style={[props.heading ? styles.heading : styles.body, { color: props.heading ? theme.primary : theme.ink }, props.inRow ? styles.flexFill : null, props.callout ? styles.calloutText : null]}>
+    <Text selectable style={[props.heading ? styles.heading : styles.body, { color: props.heading ? theme.primary : theme.ink }, props.inRow ? styles.flexFill : null, props.callout ? styles.calloutText : null]}>
       {parts.map((part, index) =>
         index % 2 === 1 ? (
           <Text key={`${index}-${part}`} style={styles.bold}>{part}</Text>
@@ -87,9 +91,8 @@ export function ReplyBlocks(props: { readonly blocks: readonly FormatBlock[] }) 
         }
         if (block.kind === "callout") {
           return (
-            <View key={`c-${index}`} style={[styles.callout, { backgroundColor: theme.wash }]}>
-              <View style={[styles.calloutBar, { backgroundColor: theme.primary }]} />
-              <RichLine text={block.text} inRow callout />
+            <View key={`c-${index}`} style={[styles.callout, { backgroundColor: theme.wash, borderLeftColor: theme.primary }]}>
+              <RichLine text={block.text} callout />
             </View>
           );
         }
@@ -139,8 +142,18 @@ export function AiBubble(props: AiBubbleProps) {
       props.onLayoutExpand?.();
     }
   };
+  const plain=blocks.map(block=>{
+    if(block.kind==="spacer" || block.kind==="divider")return "";
+    if(block.kind==="ul")return block.items.map(row=>"• "+row).join("\n");
+    if(block.kind==="ol")return block.items.map(row=>row.number+". "+row.text).join("\n");
+    return block.text;
+  }).join("\n").replaceAll("**","");
+  const receipt=props.financeRead;
+  const content=[user?props.text:plain,props.alert,receipt?.title,receipt?.source,...(receipt?.facts??[]),
+    ...(receipt?.rows.map(row=>[row.label,...row.parts].join(" · "))??[]),
+    ...props.cards.flatMap(card=>[card.title,card.amountLabel,card.toolResult])].filter(Boolean).join("\n");
   const body = user ? (
-    props.text.trim().length > 0 ? <Text style={[styles.body, { color: theme.ink }]}>{props.text}</Text> : null
+    props.text.trim().length > 0 ? <Text selectable style={[styles.body, { color: chatSurface.white }]}>{props.text}</Text> : null
   ) : blocks.length > 0 ? (
     <ReplyBlocks blocks={blocks} />
   ) : null;
@@ -148,11 +161,58 @@ export function AiBubble(props: AiBubbleProps) {
     <>
       {props.alert !== null ? (
         <View style={styles.alert}>
-          <Text style={styles.alertText}>{props.alert}</Text>
+          <Text selectable style={styles.alertText}>{props.alert}</Text>
         </View>
       ) : null}
+      {props.financeRead ? <FinanceReadPanel receipt={props.financeRead} onDetail={props.onFinanceDetail} /> : null}
+      {props.financialReminder ? (
+        <Pressable accessibilityRole="button" onPress={() => {
+          if (props.financialReminder) props.onPressCard(props.financialReminder.id, true);
+        }} style={[styles.card, { borderColor: theme.border }]}>
+          <Text style={[styles.cardTitle, { color: theme.primary }]}>{props.financialReminder.title}</Text>
+        </Pressable>
+      ) : null}
       {visible.map((card) => (
-        <Pressable key={card.id} accessibilityRole="button" onPress={() => props.onPressCard(card.id)} style={[styles.card, { borderColor: theme.border }]}>
+        card.simulation ? (
+          <View key={card.id} style={[styles.card, { borderColor: theme.border }]}>
+            <Text style={[styles.cardTitle, { color: theme.ink }]}>{card.title}</Text>
+            {card.amountLabel ? <Text style={[styles.cardAmount, { color: theme.inkMuted }]}>{card.amountLabel}</Text> : null}
+            {card.simulation === "pending" && card.toolResult ? <Text style={{ color: theme.ink }}>{card.toolResult}</Text> : null}
+            {card.simulation === "pending" ? (
+              <View style={styles.simulationActions}>
+                <Pressable accessibilityRole="button" onPress={() => props.onSimulation?.(card.id, "cancel", card.toolKind)} style={styles.simulationButton}>
+                  <Text style={{ color: theme.ink }}>{card.toolKind === "posting" ? "取消" : card.reminderCandidate ? "取消选择" : card.reminderAction === "cancel" ? "保留提醒" :
+                    card.reminderAction === "reschedule" ? "保留原时间" : card.reminderAction === "copy" ? "放弃" : "取消"}</Text>
+                </Pressable>
+                {card.reminderCandidate || card.toolKind !== "reminder" || card.toolResult ? (
+                  <Pressable accessibilityRole="button" onPress={() => props.onSimulation?.(card.id, card.reminderCandidate ? "select" : "confirm", card.toolKind)} style={styles.simulationButton}>
+                    <Text style={{ color: theme.primary, fontWeight: typeRole.emphasis }}>{card.toolKind === "posting" ? (card.title==="核对重复交易"?"仍记另一笔":card.title) : card.reminderCandidate ? `选择 ${card.reminderCandidate}` :
+                      card.reminderAction === "cancel" ? "确认取消" : card.reminderAction === "reschedule" ? "确认改期" :
+                        card.reminderAction === "copy" ? "确认复制" : card.reminderAction === "create" ? "确认保存提醒" :
+                          card.reminderAction === "snooze" ? "确认 5 分钟后再响" :
+                            card.reminderAction === "undo" ? "确认恢复" :
+                          card.toolKind === "account" ? "确认查看" : "确认模拟"}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : (
+              <Text accessibilityLiveRegion="polite" style={{ color: theme.inkMuted }}>
+                {card.toolKind === "reminder" ?
+                  { confirmed: card.toolResult ?? "提醒已更新。", cancelled: "已保留原提醒。", expired: "提醒请求已失效。" }[card.simulation] : card.toolKind === "account"
+                  ? { confirmed: card.toolResult ?? "账户结果已隐藏。", cancelled: "已取消读取。", expired: "查看请求已失效。" }[card.simulation]
+                  : card.toolKind === "posting" ? { confirmed: card.toolResult ?? "已另记一笔。", cancelled: "已保留原记录。",
+                    expired: "交易待核对卡已失效。" }[card.simulation]
+                  : { confirmed: "已确认模拟，流水保持原样。", cancelled: "已取消模拟。", expired: "模拟已失效，请重新发起。" }[card.simulation]}
+              </Text>
+            )}
+            {card.postingEntryId && props.onFinanceDetail ? (
+              <Pressable accessibilityRole="button" style={styles.simulationButton}
+                onPress={() => props.onFinanceDetail?.("entry", card.postingEntryId!)}>
+                <Text style={{ color: theme.primary }}>查看新流水</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : <Pressable key={card.id} accessibilityRole="button" onPress={() => props.onPressCard(card.id)} style={[styles.card, { borderColor: theme.border }]}>
           <Text style={[styles.cardTitle, { color: theme.ink }]}>{card.title}</Text>
           <Text style={[styles.cardAmount, { color: theme.inkMuted }]}>{card.amountLabel}</Text>
         </Pressable>
@@ -165,8 +225,9 @@ export function AiBubble(props: AiBubbleProps) {
     </>
   );
   if (user) {
-    return <View style={[styles.userBubble, { backgroundColor: theme.wash, borderColor: theme.border }]}>{body}</View>;
+    return <View style={[styles.userBubble, { backgroundColor: theme.primary, borderColor: theme.border }]}>{body}</View>;
   }
+  const wide = blocks.some((block) => block.kind === "ul" || block.kind === "ol" || block.kind === "callout") || hasThinking || props.cards.length > 0 || !!props.financialReminder || !!props.financeRead;
   const collapsedGap = hasThinking && !openThinking && hasBody;
   const thoughtContent = (
     <View style={[styles.thoughtRail, { borderLeftColor: theme.border }]}>
@@ -174,14 +235,18 @@ export function AiBubble(props: AiBubbleProps) {
     </View>
   );
   return (
-    <View style={styles.assistant}>
+    <View style={[styles.assistant, wide ? styles.assistantWide : null]}>
       <View style={styles.head}>
         <View style={[styles.badge, { backgroundColor: theme.primary }]}>
           <Sparkles color={theme.onPrimary} size={12} strokeWidth={2} />
         </View>
         <Text style={[styles.headText, { color: theme.inkMuted }]}>流记助手</Text>
+        {!live && !!content && <Pressable accessibilityLabel="复制整条回复" accessibilityRole="button"
+          hitSlop={8} style={{padding:5}} onPress={()=>{ Clipboard.setString(content); props.onCopied?.(); }}>
+          <Copy size={15} color={theme.inkMuted}/>
+        </Pressable>}
       </View>
-      <View style={[styles.assistantBubble, { backgroundColor: theme.card, borderColor: theme.border }]}>
+      <View style={[styles.assistantBubble, { backgroundColor: chatSurface.white, borderColor: theme.border }]}>
         {live && !hasBody && !hasThinking ? (
           <View style={[styles.capsule, { backgroundColor: theme.surfaceSubtle }]}>
             <Text style={[styles.capsuleText, { color: theme.inkMuted }]}>思考中…</Text>
@@ -219,6 +284,8 @@ export function AiBubble(props: AiBubbleProps) {
 }
 
 const styles = StyleSheet.create({
+  simulationActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
+  simulationButton: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET },
   userBubble: {
     alignSelf: "flex-end",
     backgroundColor: "transparent",
@@ -230,6 +297,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   assistant: { alignSelf: "flex-start", gap: 6, marginVertical: 6, maxWidth: "92%" },
+  assistantWide: { width: "92%" },
   head: { alignItems: "center", flexDirection: "row", gap: 6 },
   badge: { alignItems: "center", borderRadius: 10, height: 20, justifyContent: "center", width: 20 },
   headText: { fontSize: 12, fontWeight: typeRole.emphasis },
@@ -251,16 +319,15 @@ const styles = StyleSheet.create({
   list: { gap: 3 },
   item: { alignItems: "flex-start", flexDirection: "row" },
   marker: { fontSize: 15, fontVariant: tabularNums, fontWeight: typeRole.emphasis, lineHeight: 21, marginRight: 6 },
-  callout: { alignItems: "stretch", borderRadius: 10, flexDirection: "row", marginTop: 4, overflow: "hidden" },
-  calloutBar: { width: 3 },
-  flexFill: { flex: 1 },
-  calloutText: { fontSize: 13.5, lineHeight: 19, paddingHorizontal: 10, paddingVertical: 7 },
+  callout: { borderLeftWidth: 3, borderRadius: 10, marginTop: 4, overflow: "hidden", paddingHorizontal: 10, paddingVertical: 7 },
+  flexFill: { flexShrink: 1 },
+  calloutText: { fontSize: 13.5, fontVariant: tabularNums, lineHeight: 19 },
   divider: { height: 1 },
   alert: { backgroundColor: color.warningWash, borderRadius: radius.thumb, marginTop: 8, padding: 8 },
   alertText: { color: color.warning, fontWeight: typeRole.emphasis },
   card: { borderRadius: radius.card, borderWidth: 1, marginTop: 8, minHeight: MIN_TOUCH_TARGET, padding: 10 },
   cardTitle: { fontWeight: typeRole.emphasis },
-  cardAmount: {},
+  cardAmount: { fontVariant: tabularNums },
   hit: { justifyContent: "center", minHeight: MIN_TOUCH_TARGET },
   fold: { fontWeight: typeRole.emphasis },
 });

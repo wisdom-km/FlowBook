@@ -11,6 +11,7 @@ function decodeText(bytes: Uint8Array): string {
 }
 
 export interface ChatTurn {
+  readonly postingEntryId?: string;
   readonly role: string;
   readonly text: string;
   readonly thinking?: string;
@@ -134,6 +135,7 @@ function parseSessions(json: string): SessionFile | null {
       const thoughtSeconds = typeof cell.thoughtSeconds === "number" ? cell.thoughtSeconds : undefined;
       turns.push({
         role: cell.role,
+        ...(cell.role === "assistant" && typeof cell.postingEntryId === "string" && /^[A-Za-z0-9:_-]{1,120}$/.test(cell.postingEntryId) ? { postingEntryId: cell.postingEntryId } : {}),
         text: cell.text,
         ...(thinking !== undefined ? { thinking } : {}),
         ...(thoughtSeconds !== undefined ? { thoughtSeconds } : {}),
@@ -170,8 +172,34 @@ function readParsed<T>(fs: FileSystemPort, file: string, parse: (json: string) =
   }
 }
 
+// Restore is synchronous. Inspect the committed file before showing the new ledger.
+export function maskAfterRestore(fs: FileSystemPort, file: string): boolean {
+  try {
+    const bytes = fs.readBytes(file);
+    if (!bytes) return fs.exists(file + ".replacing");
+    const prefs = parsePreferences(decodeText(bytes));
+    return prefs === null || prefs.privacyHidden === true;
+  } catch {
+    return true;
+  }
+}
+
 export function readPreferences(fs: FileSystemPort, file: string, log: SidecarLog): Promise<Record<string, unknown>> {
-  return enqueue(file, () => readParsed(fs, file, parsePreferences, {}, log));
+  return enqueue(file, () => {
+    // Atomic replacement may have stopped after moving the previous preferences aside.
+    const previous = file + ".replacing";
+    if (fs.exists(previous)) {
+      if (fs.exists(file)) {
+        const bytes = fs.readBytes(file);
+        let complete = false;
+        try { complete = !!bytes && parsePreferences(decodeText(bytes)) !== null; } catch { /* torn JSON */ }
+        if (complete) fs.remove(previous);
+        else quarantine(fs, file);
+      }
+      if (!fs.exists(file)) fs.rename(previous, file);
+    }
+    return readParsed(fs, file, parsePreferences, {}, log);
+  });
 }
 
 export function writePreferences(fs: FileSystemPort, file: string, value: Record<string, unknown>): Promise<void> {

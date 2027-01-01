@@ -191,7 +191,7 @@ export function readSettlements(
     return allowed;
   }
   return ok(
-    allRows(db, "SELECT * FROM settlement_links WHERE workspace_id = ? ORDER BY rowid", workspaceId).map(mapSettlement),
+    allRows(db, "SELECT s.* FROM settlement_links s JOIN journal_entries e ON e.id=s.from_entry_id AND e.workspace_id=s.workspace_id WHERE s.workspace_id = ? AND e.approval_status <> 'voided' ORDER BY s.rowid", workspaceId).map(mapSettlement),
   );
 }
 

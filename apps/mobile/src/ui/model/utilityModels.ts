@@ -28,6 +28,9 @@ export interface PickerInput {
   readonly currency: CurrencyCode;
   readonly groupKind: GroupKind;
   readonly openingBalanceText: string;
+  readonly billingDayText?: string;
+  readonly dueDayText?: string;
+  readonly creditLimitText?: string;
   readonly includeInNetWorth: boolean;
   readonly presetCode: string | null;
 }
@@ -104,6 +107,8 @@ export interface AiPublicView {
   readonly visionConfigured: boolean;
   readonly chatBaseUrl: string;
   readonly chatModel: string;
+  readonly assistantToolReasoning?: "default" | "low";
+  readonly assistantToolMode?: "off" | "native" | "json" | "json-stream";
   readonly visionBaseUrl: string;
   readonly visionModel: string;
 }
@@ -112,6 +117,8 @@ export interface AiSaveInput {
   readonly chatBaseUrl: string;
   readonly chatModel: string;
   readonly chatApiKey: string;
+  readonly assistantToolReasoning?: "default" | "low";
+  readonly assistantToolMode?: "off" | "native" | "json" | "json-stream";
   readonly visionBaseUrl: string;
   readonly visionModel: string;
   readonly visionApiKey: string;

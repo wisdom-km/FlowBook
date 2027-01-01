@@ -23,7 +23,8 @@ import type {
   PdfPlanView,
   PendingDraftView,
 } from "../ui/model/utilityModels";
-import { calendarQuery, commandOf, shiftMonth, todayOf } from "./controllerSupport";
+import { queryReminders } from "../adapters/sqlite/localReminders";
+import { calendarQuery, commandOf, financeDay, shiftMonth } from "./controllerSupport";
 import { notPosted, type PostOutcome } from "./invoicePost";
 import { accountNamed } from "./onboardingOps";
 import type { UtilityHost } from "./utilityHost";
@@ -64,7 +65,7 @@ export function stageDraftCards(host: UtilityHost, cards: readonly DraftSeed[]):
   for (const card of cards) {
     host.suggestions.set(card.id, {
       description: card.title,
-      txDate: todayOf(host.deps.now()),
+      txDate: financeDay(host.deps.now(), workspace.type),
       paymentAccountId: card.paymentAccountId,
       categoryAccountId: card.categoryAccountId,
       amountMinor: card.amountMinor,
@@ -105,7 +106,7 @@ export function pendingDrafts(host: UtilityHost): readonly PendingDraftView[] {
 export function confirmBatchCards(
   host: UtilityHost,
   cardIds: readonly string[],
-  overrides?: { readonly paymentAccountId?: string; readonly categoryAccountId?: string },
+  overrides?: { readonly fillMissingPaymentOnly?: boolean; readonly paymentAccountId?: string; readonly categoryAccountId?: string },
 ): PostOutcome {
   const requestId = host.deps.requestId();
   const workspace = host.current();
@@ -114,6 +115,9 @@ export function confirmBatchCards(
   }
   if (cardIds.length === 0) {
     return notPosted(requestId, "rejected", "请先勾选要入账的草稿。");
+  }
+  if (new Set(cardIds).size !== cardIds.length) {
+    return notPosted(requestId, "duplicate_card", "含重复草稿，本批未执行。");
   }
   const pending = new Set(host.deps.chat.getState().book(workspace.id).pendingCards.map((card) => card.id));
   const prepared = [];
@@ -125,18 +129,20 @@ export function confirmBatchCards(
     if (!pending.has(id) || suggestion === undefined) {
       return notPosted(requestId, "not_found", "找不到这张待确认草稿。");
     }
-    const paymentAccountId = overrides?.paymentAccountId ?? suggestion.paymentAccountId;
-    const categoryAccountId = categoryForBatch(host, workspace.id, suggestion.categoryAccountId, overrides?.categoryAccountId);
+    if (suggestion.paymentCurrency) return notPosted(requestId, "settlement_single_card", "跨币种草稿请打开卡片，核对实扣与本位币后单独确认。");
+    const retainAccount = (suggestion.accountRequired || overrides?.fillMissingPaymentOnly) && suggestion.paymentAccountId;
+    const paymentAccountId = retainAccount ? suggestion.paymentAccountId : overrides?.paymentAccountId ?? suggestion.paymentAccountId;
+    const categoryAccountId = categoryForBatch(host, workspace.id, suggestion.categoryAccountId, overrides?.categoryAccountId, suggestion.direction);
     if (paymentAccountId.length === 0 || categoryAccountId.length === 0) {
       return notPosted(requestId, "rejected", "请先选择支付账户和分类账户。");
     }
     prepared.push({ ...suggestion, cardId: id, paymentAccountId, categoryAccountId });
   }
   let last = notPosted(requestId, "rejected", "没有入账。");
-  for (const input of prepared) {
+  for (const [index, input] of prepared.entries()) {
     last = host.confirmCard(input);
     if (!last.posted) {
-      return last;
+      return { ...last, batchProgress: { succeeded: index, failed: 1, notRun: prepared.length - index - 1 }, message: `成功 ${index} 笔，失败 1 笔，未执行 ${prepared.length - index - 1} 笔。第 ${index + 1} 笔：${last.message}` };
     }
   }
   return { ...last, message: `已批量入账 ${prepared.length} 笔` };
@@ -154,17 +160,20 @@ export function transferCardToWorkspace(host: UtilityHost, cardId: string, targe
   if (card === undefined || target === undefined) {
     return fail(requestId, card === undefined ? "找不到这张待确认草稿。" : "没有可转交的另一类账本。");
   }
-  host.deps.chat.getState().setPendingCards(workspace.id, pending.filter((item) => item.id !== cardId));
+  const original = host.suggestions.get(cardId);
+  if (!original || host.confirmed.has(cardId) || (original.workspaceId && original.workspaceId !== workspace.id) ||
+      target.archivedAt !== null || !host.deps.actor.authorizedWorkspaceIds.includes(target.id) ||
+      host.deps.chat.getState().book(target.id).pendingCards.some((item) => item.id === cardId)) {
+    return fail(requestId, "无法转交，请核对草稿及账本权限。");
+  }
+  host.forgetCard(workspace.id, cardId);
+  host.suggestions.set(cardId, { ...original, workspaceId: target.id, paymentAccountId: "", categoryAccountId: "", linkPersonalAdvance: false });
   const dest = host.deps.chat.getState().book(target.id).pendingCards;
   host.deps.chat.getState().setPendingCards(target.id, [...dest, { ...card, workspaceType: target.type }]);
-  const suggestion = host.suggestions.get(cardId);
-  if (suggestion !== undefined) {
-    host.suggestions.set(cardId, { ...suggestion, paymentAccountId: "", categoryAccountId: "" });
-  }
   return { ok: true, requestId, message: "已转到另一账本的待确认队列，没有切换当前账本。" };
 }
 
-function categoryForBatch(host: UtilityHost, workspaceId: string, suggested: string, override: string | undefined): string {
+function categoryForBatch(host: UtilityHost, workspaceId: string, suggested: string, override: string | undefined, direction?: "income" | "expense"): string {
   if (override !== undefined) {
     return override;
   }
@@ -176,7 +185,7 @@ function categoryForBatch(host: UtilityHost, workspaceId: string, suggested: str
     return "";
   }
   const open = listed.value.filter((item) => item.archivedAt === null && !item.includeInNetWorth);
-  return open.find((item) => item.name === "日常支出")?.id ?? open[0]?.id ?? "";
+  return open.find((item) => item.name === (direction === "income" ? "日常收入" : "日常支出"))?.id ?? (direction === "income" ? "" : open[0]?.id ?? "");
 }
 
 export function exportCalendarRange(host: UtilityHost, months: 1 | 3, channel: "ics" | "gemini_prompt"): CalendarExportView | ScreenFailure {
@@ -188,9 +197,9 @@ export function exportCalendarRange(host: UtilityHost, months: 1 | 3, channel: "
   if (months !== 1 && months !== 3) {
     return fail(requestId, "只能导出本月或未来 3 个月。");
   }
-  const today = todayOf(host.deps.now());
+  const today = financeDay(host.deps.now(), workspace.type);
   const start = { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
-  const filter = host.deps.chat.getState().book(workspace.id).calendar.filter;
+  const filter = "all";
   const items: CalendarItem[] = [];
   for (let index = 0; index < months; index += 1) {
     const month = shiftMonth(start.year, start.month, index);
@@ -203,7 +212,21 @@ export function exportCalendarRange(host: UtilityHost, months: 1 | 3, channel: "
       return fail(requestId, board.error.message);
     }
     for (const cell of Object.values(board.value.cells)) {
-      items.push(...cell.items);
+      for (const item of cell.items) {
+        items.push({ ...item, singleOccurrence: true, id: item.kind === "card_due" ? item.id + ":" + item.date : item.id });
+      }
+    }
+    const db = host.database();
+    if (db && workspace.type === "personal") {
+      try {
+        const key = month.year + "-" + String(month.month).padStart(2, "0");
+        for (const row of queryReminders(db, workspace.id, key)) {
+          if (row.state === "dismissed") continue;
+          items.push({ id: "reminder:" + row.id, date: row.date, localTime: row.time, singleOccurrence: true,
+            tone: "info", family: "reminder", kind: "reminder", title: row.title, amountMinor: null,
+            currency: null, cycle: null, intervalDays: null, remindDaysBefore: 0, accountId: null });
+        }
+      } catch { return fail(requestId, "读取本机提醒失败，请稍后重试。"); }
     }
   }
   const exported = exportCalendar({ requestId, logger: host.deps.logger }, items, channel);
@@ -275,6 +298,7 @@ function importBody(host: UtilityHost, input: ImportRequest, commit: boolean, st
   if (workspace === null || device === undefined) {
     return fail(requestId, "还没有账本。");
   }
+  if (device.testOnly) return fail(requestId, "测试空间请从设置生成合成账单。");
   const expenseAccountId = accountNamed(host.deps.store, host.deps.actor, workspace.id, "日常支出");
   const incomeAccountId = accountNamed(host.deps.store, host.deps.actor, workspace.id, "日常收入");
   const transferAccountId = accountNamed(host.deps.store, host.deps.actor, workspace.id, "校准调整");

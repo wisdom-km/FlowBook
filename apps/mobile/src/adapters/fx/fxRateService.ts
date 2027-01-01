@@ -175,7 +175,7 @@ export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
       if (!cached.ok) {
         return err(cached.error);
       }
-      if (cached.value) {
+      if (cached.value && (!query.requireDateEvidence || cached.value.source === "public_dated")) {
         return ok({
           baseCurrency: query.baseCurrency,
           quoteCurrency: query.quoteCurrency,
@@ -203,6 +203,12 @@ export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
       } catch {
         return useFallback(query, "invalid_body", response.status);
       }
+      const evidence = /"time_last_update_unix"\s*:\s*(\d+)/.exec(body)?.[1];
+      const published = evidence ? new Date(Number(evidence) * 1000) : null;
+      const dated = published !== null && Number.isFinite(published.valueOf()) &&
+        published.toISOString().slice(0, 10) === query.rateDate;
+      if (query.requireDateEvidence && !dated) return useFallback(query, "invalid_body", response.status);
+      const source = dated ? "public_dated" : "public";
       const rate = rateFromBody(body, query.quoteCurrency);
       if (rate === null) {
         return useFallback(query, "invalid_body", response.status);
@@ -213,7 +219,7 @@ export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
         quoteCurrency: query.quoteCurrency,
         rateDate: query.rateDate,
         rateE6: rate,
-        source: "public",
+        source,
       });
       if (!saved.ok) {
         return err(saved.error);
@@ -225,7 +231,7 @@ export function createFxRateService(options: FxRateServiceOptions): FxRatePort {
         rateDate: query.rateDate,
         rateE6: rate,
         isFallback: false,
-        source: "public",
+        source,
       });
     },
   };

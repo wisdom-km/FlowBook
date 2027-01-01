@@ -6,6 +6,7 @@ export interface SqlRunResult {
 }
 
 export interface SqlExecutor {
+  serializeSync?(): Uint8Array;
   execSync(source: string): void;
   runSync(source: string, ...params: SqlValue[]): SqlRunResult;
   getAllSync(source: string, ...params: SqlValue[]): readonly unknown[];

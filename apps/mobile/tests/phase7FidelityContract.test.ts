@@ -218,14 +218,15 @@ describe("phase 7 fidelity", () => {
     expect(assets).toContain("hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}");
     expect(assets).toContain("iconHit");
     expect(dock).not.toContain("Keyboard.addListener");
-    expect(dock).toContain("size={20}");
+    expect(dock).toContain("size={24}");
     expect(dock).toContain("height: insets.bottom");
-    expect(dock).toContain("backgroundColor: theme.dock");
+    expect(dock).toContain("backgroundColor: theme.chrome ?? chatSurface.white");
     expect(activity).toContain("WindowCompat.setDecorFitsSystemWindows(window, false)");
     expect(activity).toContain("isNavigationBarContrastEnforced = false");
     expect(styles).toContain('android:enforceNavigationBarContrast');
-    expect(shell.match(/edges=\{\["top", "left", "right", "bottom"\]\}/g)?.length).toBe(4);
+    expect(shell.match(/edges=\{\["top", "left", "right", "bottom"\]\}/g)?.length).toBe(5);
     expect(shell).toContain('edges={["top", "left", "right"]}');
+    expect(shell).toMatch(/edges=.{0,66}bottom.{0,160}\r?\n\s*<ReminderEditor/);
     expect(drawer).toContain("paddingTop: insets.top");
     expect(drawer).toContain("paddingBottom: insets.bottom");
     expect(picker).toContain("账户币种");

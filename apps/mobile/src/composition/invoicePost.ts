@@ -7,9 +7,12 @@ import {
   type Workspace,
 } from "@flowbook/core";
 import type { AppLedger } from "./appLedger";
+import { validDraftDate } from "./assistantDraftAccounts";
 import { commandOf, totalsMatch } from "./controllerSupport";
 
 export interface InvoiceConfirmInput {
+  readonly direction?: "income" | "expense";
+  readonly accountRequired?: boolean;
   readonly description: string;
   readonly txDate: string;
   readonly paymentAccountId: string;
@@ -21,6 +24,14 @@ export interface InvoiceConfirmInput {
   readonly taxRateBps?: number;
   readonly linkPersonalAdvance: boolean;
   readonly cardId?: string;
+  readonly imageUri?: string;
+  readonly workspaceId?: string;
+  readonly currency?: import("@flowbook/core").CurrencyCode;
+  readonly paymentCurrency?: import("@flowbook/core").CurrencyCode;
+  readonly settledAmountMinor?: number;
+  readonly bookAmountMinor?: number;
+  readonly useFxEstimate?: boolean;
+  readonly pdfSource?: { readonly uri: string; readonly page: number; readonly total: number };
 }
 
 export interface ManualPostInput {
@@ -30,6 +41,7 @@ export interface ManualPostInput {
 }
 
 export interface PostOutcome {
+  readonly batchProgress?: { readonly succeeded: number; readonly failed: number; readonly notRun: number };
   readonly ok: boolean;
   readonly posted: boolean;
   readonly requestId: string;
@@ -101,13 +113,13 @@ function layersOf(deps: PostDeps, workspaceId: string): PostOutcome {
   };
 }
 
-function pick(store: AppLedger, actor: ActorContext, workspaceId: string, kind: "payment" | "category" | "receivable" | "payable"): string | null {
+function pick(store: AppLedger, actor: ActorContext, workspaceId: string, kind: "payment" | "category" | "receivable" | "payable", currency?: InvoiceConfirmInput["currency"]): string | null {
   const listed = store.listAccounts(actor, workspaceId);
   if (!listed.ok) {
     return null;
   }
   for (const account of listed.value) {
-    if (account.archivedAt !== null) {
+    if (account.archivedAt !== null || (currency && account.currency !== currency)) {
       continue;
     }
     if (kind === "payment" && account.groupKind === "liquid" && account.includeInNetWorth) {
@@ -153,6 +165,27 @@ export function postManual(deps: PostDeps, workspace: Workspace, input: ManualPo
 }
 
 export function confirmInvoice(deps: PostDeps, workspace: Workspace, workspaces: readonly Workspace[], input: InvoiceConfirmInput): PostOutcome {
+  if (input.workspaceId !== undefined && input.workspaceId !== workspace.id) {
+    deps.logger.warn("scan_rejected", deps.requestId, "mobile.receipt", { reason_code: "workspace_mismatch" });
+    return notPosted(deps.requestId, "workspace_mismatch", "这张草稿属于另一个账本，没有写入当前账本。");
+  }
+  if (input.currency !== undefined) {
+    if (!validDraftDate(input.txDate)) return notPosted(deps.requestId, "invalid_date", "请核对交易日期。");
+    const accounts = deps.store.listAccounts(deps.actor, workspace.id);
+    if (!accounts.ok) return notPosted(deps.requestId, accounts.error.reasonCode, accounts.error.message);
+    const active = accounts.value.filter((a) => a.archivedAt === null);
+    const pay = active.find((a) => a.id === input.paymentAccountId && a.includeInNetWorth && a.groupKind === "liquid");
+    const category = active.find((a) => a.id === input.categoryAccountId && !a.includeInNetWorth);
+    if (input.direction === "income" && (category?.name !== "日常收入" || input.linkPersonalAdvance)) {
+      return notPosted(deps.requestId, "income_account_required", "请核对收入科目，收入不能按垫付支出记账。");
+    }
+    const advance = input.linkPersonalAdvance && workspace.type === "company";
+    if ((!advance && pay?.currency !== input.currency) || category?.currency !== input.currency ||
+        workspace.baseCurrency !== input.currency) {
+      deps.logger.warn("scan_rejected", deps.requestId, "mobile.receipt", { reason_code: "currency_or_account" });
+      return notPosted(deps.requestId, "currency_or_account", "请核对原币、账本及账户。识票只支持同币种支付，跨币种请手动核对入账。");
+    }
+  }
   const matched = totalsMatch(input.netMinor, input.taxMinor, input.grossMinor, input.amountMinor);
   if (!matched.ok) {
     return notPosted(deps.requestId, matched.error.reasonCode, matched.error.message);
@@ -160,10 +193,10 @@ export function confirmInvoice(deps: PostDeps, workspace: Workspace, workspaces:
   const ctx = commandOf(deps.actor, deps.logger, deps.requestId, deps.nowIso);
   if (input.linkPersonalAdvance && workspace.type === "company") {
     const personal = workspaces.find((item) => item.type === "personal" && item.archivedAt === null);
-    const cash = personal === undefined ? null : pick(deps.store, deps.actor, personal.id, "payment");
-    const receivable = personal === undefined ? null : pick(deps.store, deps.actor, personal.id, "receivable");
-    const payable = pick(deps.store, deps.actor, workspace.id, "payable");
-    if (personal === undefined || cash === null || receivable === null || payable === null) {
+    const cash = personal === undefined ? null : pick(deps.store, deps.actor, personal.id, "payment", input.currency);
+    const receivable = personal === undefined ? null : pick(deps.store, deps.actor, personal.id, "receivable", input.currency);
+    const payable = pick(deps.store, deps.actor, workspace.id, "payable", input.currency);
+    if (personal === undefined || (input.currency && personal.baseCurrency !== input.currency) || cash === null || receivable === null || payable === null) {
       return notPosted(deps.requestId, "not_found", "公私垫付的账户还不齐，这次没有入账。");
     }
     const personalEntryId = deps.entryId();
@@ -195,7 +228,7 @@ export function confirmInvoice(deps: PostDeps, workspace: Workspace, workspaces:
     txDate: input.txDate,
     accrualPeriod: input.txDate.slice(0, 7),
     description: input.description,
-    categoryKind: "expense",
+    categoryKind: input.direction ?? "expense",
     categoryId: null,
     paymentAccountId: input.paymentAccountId,
     categoryAccountId: input.categoryAccountId,

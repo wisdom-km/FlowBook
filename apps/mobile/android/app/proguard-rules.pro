@@ -12,3 +12,6 @@
 -keep class com.facebook.react.turbomodule.** { *; }
 
 # Add any project specific keep options here:
+-keepattributes RuntimeVisibleAnnotations
+-keep class io.github.wisdomkm.flowbook.FlowPdfModule { *; }
+-keep class io.github.wisdomkm.flowbook.FlowPdfPackage { *; }

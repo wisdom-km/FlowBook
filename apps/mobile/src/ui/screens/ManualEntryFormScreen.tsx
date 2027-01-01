@@ -1,8 +1,9 @@
+import { ScreenTopBar } from "../components/ScreenTopBar";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Check } from "lucide-react-native";
 import type { AccountChoice, AppController } from "../../composition/appController";
-import { EXPENSE_CHIPS, INCOME_CHIPS, fundingChoices, transitionAccountId } from "../../composition/manualEntryChoices";
+import { EXPENSE_CHIPS, INCOME_CHIPS, fundingChoices, manualDescription, transitionAccountId } from "../../composition/manualEntryChoices";
 import { BankBadge } from "../components/BankBadge";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { PrimaryButton } from "../components/FlowButtons";
@@ -41,6 +42,7 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
   const funding = fundingChoices(choices);
   const [kind, setKind] = useState<EntryKindName>("expense");
   const [description, setDescription] = useState("");
+  const [templateNote, setTemplateNote] = useState(false);
   const [chip, setChip] = useState("餐饮");
   const [amountText, setAmountText] = useState("");
   const [settledText, setSettledText] = useState("");
@@ -53,6 +55,7 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
   const categoryKind = kind === "income" ? "income" : "expense";
   const resolvedOther = kind === "expense" || kind === "income" ? transitionAccountId(choices, categoryKind) : otherAccountId;
   const other = choices.find((item) => item.id === resolvedOther);
+  const priced = kind === "expense" || kind === "income" || kind === "transfer" ? other : payment;
   const cross = payment !== undefined && other !== undefined && payment.currency !== other.currency;
   const chips = kind === "income" ? INCOME_CHIPS : EXPENSE_CHIPS;
   useEffect(() => {
@@ -72,13 +75,18 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
   const counterpartyLabel = kind === "transfer" ? "转入账户" : "借贷本金账户";
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
+      {theme.chrome && <ScreenTopBar title={"手动记一笔"} />}
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.title, { color: theme.ink }]}>手动记一笔</Text>
+        {!theme.chrome && <Text style={[styles.title, { color: theme.ink }]}>手动记一笔</Text>}
         <Text style={[styles.muted, { color: theme.inkMuted }]}>语音请用系统输入法。分类在后台入账，不展示内部过渡户。</Text>
         <SegmentedControl
           options={KINDS}
           value={kind}
           onChange={(id) => {
+            if (id !== kind && templateNote) {
+              setDescription("");
+              setTemplateNote(false);
+            }
             setKind(id);
             if (id === "income") {
               setChip("工资");
@@ -95,6 +103,7 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
               onPress={() => {
                 setKind(item.kind);
                 setDescription(item.description);
+                setTemplateNote(true);
                 if (item.kind === "income") {
                   setChip("工资");
                 } else if (item.kind === "expense") {
@@ -108,7 +117,7 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
           ))}
         </ScrollView>
         <View style={[styles.amountCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          <Text style={[styles.currency, { color: theme.primary }]}>{payment?.currency ?? workspace.baseCurrency}</Text>
+          <Text style={[styles.currency, { color: theme.primary }]}>{priced?.currency ?? workspace.baseCurrency}</Text>
           <TextInput
             value={amountText}
             onChangeText={setAmountText}
@@ -150,10 +159,10 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
           </>
         )}
         <FlowTextField label="日期" value={txDate} onChangeText={setTxDate} placeholder="YYYY-MM-DD" />
-        <FlowTextField label="备注" value={description} onChangeText={setDescription} placeholder="这笔是什么" />
+        <FlowTextField label="备注" value={description} onChangeText={text => { setTemplateNote(false); setDescription(text); }} placeholder="这笔是什么" />
         {cross ? (
           <>
-            <FlowTextField label={kind === "transfer" ? "实际转出" : "实际扣款"} value={settledText} onChangeText={setSettledText} keyboardType="decimal-pad" placeholder="实扣或实到金额" />
+            <FlowTextField label={`${kind === "transfer" ? "实际转出" : kind === "income" ? "实际到账" : "实际扣款"}（${payment?.currency}）`} value={settledText} onChangeText={setSettledText} keyboardType="decimal-pad" placeholder="实扣或实到金额" />
             <Text style={[styles.muted, { color: theme.inkMuted }]}>{rateText === null ? "填写两边金额后显示锁定汇率" : `锁定汇率 ${rateText}`}</Text>
           </>
         ) : null}
@@ -167,7 +176,7 @@ export function ManualEntryFormScreen(props: ManualEntryFormScreenProps) {
                 setNotice("还没有内部收支分类，这笔没有入账。");
                 return;
               }
-              const note = description.trim().length > 0 ? description : chip;
+              const note = manualDescription(kind, description, chip);
               const posted = props.controller.postEntryForm({
                 kind,
                 description: note,

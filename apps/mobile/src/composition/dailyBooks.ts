@@ -1,6 +1,8 @@
-import { minorScale, type PersonalPeriodSelection, type Workspace } from "@flowbook/core";
+import { ok } from "@flowbook/core";
+import { correctAssistantPersonal, minorScale, type PersonalPeriodSelection, type Workspace } from "@flowbook/core";
 import type { ScreenFailure } from "../ui/model/core5Models";
 import type { EntryFormInput, RatePreviewInput, StreamFilter } from "../ui/model/dailyModels";
+import { commandOf } from "./controllerSupport";
 import { calibrateAccount, readAccountDetail, toggleNetWorth } from "./accountOps";
 import type { AppControllerDeps } from "./appControllerTypes";
 import { refundEntry as postRefundEntry, restoreEntry, reviseEntry, voidPosted } from "./entryOps";
@@ -14,6 +16,7 @@ export function bindDaily(
   deps: AppControllerDeps,
   current: () => Workspace | null,
   workspaces: () => readonly Workspace[],
+  hidden: () => boolean,
 ) {
   const suggestions = new Map<string, AiSuggestion>();
   function remember(entryId: string, description: string, categoryId: string | null): void {
@@ -71,6 +74,26 @@ export function bindDaily(
         }
         const requestId = deps.requestId();
         return flag(reviseEntry(envFor(requestId), workspace.id, input.entryId, input.description, input.categoryId), requestId, "已保存修改");
+      },
+      correctAssistantAmount(input: { entryId: string; amountText: string; originalAmountMinor: number;
+        description: string; categoryId: string | null }): PostOutcome & { entryId?: string } {
+        const workspace = book();
+        if (workspace === null) return missing();
+        const requestId = deps.requestId();
+        const amount = parseMinor(input.amountText, 2, false);
+        if (!amount.ok) return notPosted(requestId, amount.error.reasonCode, amount.error.message);
+        if (hidden()) return notPosted(requestId, "rejected", "请先关闭隐私模式再核对金额。");
+        try {
+          const result = correctAssistantPersonal(deps.store, commandOf(deps.actor, deps.logger, requestId, deps.now()), {
+            workspaceId: workspace.id, originalId: input.entryId, originalAmountMinor: input.originalAmountMinor,
+            originalDescription: input.description, originalCategoryId: input.categoryId,
+            newAmountMinor: amount.value, newEntryId: deps.entryId(), voidEntryId: deps.entryId(),
+          });
+          return result.ok ? { ...postedOutcome(requestId, "已冲销原金额并完成更正"), entryId: result.value.id }
+            : notPosted(requestId, result.error.reasonCode, result.error.message);
+        } catch {
+          return notPosted(requestId, "rejected", "更正未完成，请核对原记录。");
+        }
       },
       restoreSuggestion(entryId: string): PostOutcome {
         const workspace = book();
@@ -141,6 +164,20 @@ export function bindDaily(
           return missing();
         }
         return postForm(envFor(deps.requestId()), workspace, input);
+      },
+      archivePersonalAccount(accountId:string) {
+        const workspace=book();
+        if(!workspace || workspace.type!=="personal")return "请回到个人账本";
+        const result=deps.store.runInTransaction(tx=>{
+          const account=tx.getAccount(deps.actor,accountId);
+          if(!account.ok)return account;
+          const detail=readAccountDetail(envFor(deps.requestId()),workspace,accountId);
+          if(!detail.ok || detail.balanceMinor!==0 || detail.subscriptions.length)
+            return ok("请先核对并结清余额、解绑活跃订阅，再移除账户。");
+          tx.updateAccount({...account.value,archivedAt:deps.now()});
+          return ok("");
+        });
+        return result.ok ? result.value : "未移除，请重新检查账户。";
       },
       accountDetail(accountId: string) {
         const workspace = book();

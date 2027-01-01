@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useAppTheme } from "../tokens/ThemeContext";
 
-export function ScreenTopBar(props: { readonly left?: ReactNode; readonly title: ReactNode; readonly right?: ReactNode }) {
+export function ScreenTopBar(props: { readonly backgroundColor?: string; readonly left?: ReactNode; readonly title: ReactNode; readonly right?: ReactNode }) {
   const theme = useAppTheme();
   const title = typeof props.title === "string" ? (
     <Text numberOfLines={1} style={[styles.title, { color: theme.ink }]}>{props.title}</Text>
@@ -10,7 +10,7 @@ export function ScreenTopBar(props: { readonly left?: ReactNode; readonly title:
     props.title
   );
   return (
-    <View style={styles.bar}>
+    <View style={[styles.bar, { backgroundColor: theme.chrome ?? props.backgroundColor }]}>
       <View style={styles.left}>{props.left}</View>
       <View style={styles.center}>{title}</View>
       <View style={styles.right}>{props.right}</View>

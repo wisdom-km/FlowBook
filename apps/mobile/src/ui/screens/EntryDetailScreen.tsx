@@ -1,3 +1,5 @@
+import { AssistantAmountCorrection } from "../components/AssistantAmountCorrection";
+import { ScreenTopBar } from "../components/ScreenTopBar";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AppController } from "../../composition/appController";
@@ -30,8 +32,8 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmVoid, setConfirmVoid] = useState(false);
   const hidden = props.controller.privacyHidden();
-  function reload(): void {
-    const next = props.controller.entryDetail(props.entryId);
+  function reload(entryId = props.entryId): void {
+    const next = props.controller.entryDetail(entryId);
     setModel(next);
     if (next.ok) {
       setDescription(next.description);
@@ -60,10 +62,15 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
   const field = [styles.input, { backgroundColor: theme.canvas, borderColor: theme.border, color: theme.ink }];
   return (
     <KeyboardSafeView style={[styles.screen, { backgroundColor: theme.canvas }]}>
+      {theme.chrome && <ScreenTopBar title={model.description} />}
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.title, { color: theme.ink }]}>{model.description}</Text>
+        {!theme.chrome && <Text style={[styles.title, { color: theme.ink }]}>{model.description}</Text>}
         <MoneyText amountMinor={model.amountMinor} currency={model.currency} hidden={hidden} size="section" />
-        <Text style={{ color: theme.inkMuted }}>{`${model.currency} · 锁定汇率 ${model.rateLabel}`}</Text>
+        <Text style={{ color: theme.inkMuted }}>{model.pricing?.estimated ? "估算扣款" : model.pricing ? "实际扣款" : model.currency} · 锁定汇率 {model.rateLabel}</Text>
+        {model.pricing && <Text style={{ color: theme.inkMuted }}>
+          { `原价 ${formatDisplayMoney(model.pricing.originalMinor, model.pricing.originalCurrency, hidden)}` }
+          { model.pricing.referenceDate ? ` · 参考 ${model.pricing.referenceDate} · ${model.pricing.referenceSource}` : "" }
+        </Text>}
         <Text style={{ color: theme.inkMuted }}>{`入账 ${model.txDate} · 账期 ${model.accrualPeriod}`}</Text>
         <Text style={{ color: theme.inkMuted }}>{model.voided ? "状态：已冲销" : model.locked ? "状态：已封账" : "状态：可纠偏"}</Text>
         <GroupedCard>
@@ -92,7 +99,7 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
             });
             setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
             if (saved.posted) {
-              reload();
+              reload(model.entryId);
               props.onChange();
             }
           }}
@@ -105,26 +112,30 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
             const saved = props.controller.restoreSuggestion(model.entryId);
             setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
             if (saved.posted) {
-              reload();
+              reload(model.entryId);
               props.onChange();
             }
           }}
         />
-        <Text style={[styles.label, { color: theme.ink }]}>发起退款 / AA 冲抵</Text>
-        <TextInput value={refundText} onChangeText={setRefundText} editable={!blocked} keyboardType="decimal-pad" placeholder="退款金额" placeholderTextColor={theme.inkSubtle} style={field} />
-        <SecondaryButton
-          kind={kind}
-          label="确认退款"
-          disabled={blocked}
-          onPress={() => {
-            const saved = props.controller.refundEntry({ entryId: model.entryId, amountText: refundText });
-            setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
-            if (saved.posted) {
-              setRefundText("");
-              props.onChange();
-            }
-          }}
-        />
+        {model.canCorrectAssistantAmount ? <AssistantAmountCorrection entry={model} controller={props.controller} disabled={blocked || hidden}
+          onSaved={entryId => { reload(entryId); props.onChange(); }} /> : null}
+        {model.canRefund && !blocked ? <>
+          <Text style={[styles.label, { color: theme.ink }]}>发起退款 / AA 冲抵</Text>
+          <TextInput value={refundText} onChangeText={setRefundText} editable={!blocked} keyboardType="decimal-pad" placeholder="退款金额" placeholderTextColor={theme.inkSubtle} style={field} />
+          <SecondaryButton
+            kind={kind}
+            label="确认退款"
+            disabled={blocked}
+            onPress={() => {
+              const saved = props.controller.refundEntry({ entryId: model.entryId, amountText: refundText });
+              setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
+              if (saved.posted) {
+                setRefundText("");
+                props.onChange();
+              }
+            }}
+          />
+        </> : null}
         <Pressable accessibilityRole="button" disabled={blocked} onPress={() => setConfirmVoid(true)} style={styles.hit}>
           <Text style={[styles.voidText, blocked ? { color: theme.inkSubtle } : null]}>红字冲销</Text>
         </Pressable>
@@ -141,7 +152,7 @@ export function EntryDetailScreen(props: EntryDetailScreenProps) {
             setConfirmVoid(false);
             setNotice(saved.posted ? saved.message : `${saved.message} ${saved.requestId}`);
             if (saved.posted) {
-              reload();
+              reload(model.entryId);
               props.onChange();
             }
           }}

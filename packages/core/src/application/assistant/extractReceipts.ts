@@ -1,4 +1,5 @@
 import type { WorkspaceType } from "../../domain/ledgerTypes";
+import { parseIsoDate } from "../../domain/recurring";
 import { planPdfPageSelection } from "../../domain/pdfSelection";
 import { REASON, domainError, err, ok, type DomainError, type Result } from "../../domain/result";
 import { verifyInvoiceTotals } from "../../domain/tax";
@@ -15,6 +16,9 @@ export interface ReceiptImage {
 }
 
 export interface PersonalReceiptDraft {
+  readonly docType?: string;
+  readonly direction?: "income" | "expense";
+  readonly accountHint?: string;
   readonly schema: "personal";
   readonly txDate: string;
   readonly amountMinor: number;
@@ -25,7 +29,10 @@ export interface PersonalReceiptDraft {
 }
 
 export interface CompanyReceiptDraft {
+  readonly direction?: "income" | "expense";
+  readonly accountHint?: string;
   readonly schema: "company";
+  readonly currency?: string;
   readonly docType: string;
   readonly invoiceNo: string;
   readonly invoiceDate: string;
@@ -54,6 +61,7 @@ export interface ImageExtractValue {
 }
 
 export interface PdfExtractInput {
+  readonly isCurrent?: () => boolean;
   readonly requestId: string;
   readonly workspaceType: WorkspaceType;
   readonly relPath: string;
@@ -65,6 +73,7 @@ export interface PdfExtractInput {
 
 export interface PdfExtractValue {
   readonly relPath: string;
+  readonly totalPages: number;
   readonly needsUserSelection: boolean;
   readonly suggestedPages: readonly number[];
   readonly selectedPages: readonly number[];
@@ -93,7 +102,7 @@ function readString(record: Record<string, unknown>, key: string): string | null
 function readMinor(record: Record<string, unknown>, key: string): Result<number, DomainError> {
   const value = record[key];
   if (typeof value !== "number" || !Number.isSafeInteger(value)) {
-    return err(domainError(REASON.moneyNotInteger, `${key} 必须是整数分。见 ARCHITECTURE.md 第 9.1 节。`));
+    return err(domainError(REASON.moneyNotInteger, `${key} 必须是整数。见 ARCHITECTURE.md 第 9.1 节。`));
   }
   return ok(value);
 }
@@ -114,11 +123,16 @@ function parsePersonal(record: Record<string, unknown>): Result<PersonalReceiptD
   if (amountMinor.value <= 0) {
     return err(domainError(REASON.nonPositiveAmount, "金额必须大于 0。见 PRD.md 第 7 节。"));
   }
-  if (!txDate || !currency || !merchant || !categoryHint) {
-    return err(domainError(REASON.visionRejected, "个人票据缺少日期、金额、币种、商户或分类，没有写入账本。"));
+  if (!txDate || !parseIsoDate(txDate).ok) {
+    return err(domainError(REASON.visionRejected, "无法核实个人票据的交易日期。请核对票据后手动记账。"));
+  }
+  if (!currency || !merchant || !categoryHint) {
+    return err(domainError(REASON.visionRejected, "个人票据缺少金额、币种、商户或分类，没有写入账本。"));
   }
   return ok({
     schema: "personal",
+    ...(typeof record.docType === "string" ? { docType: record.docType } : {}),
+    ...paymentDetails(record),
     txDate,
     amountMinor: amountMinor.value,
     currency,
@@ -133,6 +147,15 @@ const VAT_DOC_TYPES = new Set(["vat_special", "vat_normal"]);
 function readText(record: Record<string, unknown>, key: string): string {
   const value = record[key];
   return typeof value === "string" ? value.trim() : "";
+}
+
+function paymentDetails(record: Record<string, unknown>): Pick<PersonalReceiptDraft, "direction" | "accountHint"> {
+  const direction = record.direction;
+  const accountHint = readString(record, "accountHint");
+  return {
+    ...(direction === "income" || direction === "expense" ? { direction } : {}),
+    ...(accountHint ? { accountHint } : {}),
+  };
 }
 
 function parseCompany(record: Record<string, unknown>): Result<CompanyReceiptDraft, DomainError> {
@@ -163,6 +186,8 @@ function parseCompany(record: Record<string, unknown>): Result<CompanyReceiptDra
   }
   return ok({
     schema: "company",
+    ...paymentDetails(record),
+    currency: readText(record, "currency"),
     docType,
     invoiceNo,
     invoiceDate,
@@ -294,6 +319,7 @@ export async function extractPdfReceipts(input: PdfExtractInput): Promise<Result
   if (plan.value.needsUserSelection) {
     return ok({
       relPath: input.relPath,
+      totalPages,
       needsUserSelection: true,
       suggestedPages: plan.value.suggestedPages,
       selectedPages: plan.value.selectedPages,
@@ -329,6 +355,7 @@ export async function extractPdfReceipts(input: PdfExtractInput): Promise<Result
     total_pages: totalPages,
     selected_count: selected.length,
   });
+  if (input.isCurrent && !input.isCurrent()) return err(domainError(REASON.visionRejected, "识别已取消。"));
   const images = jpegPages.map((bytes) => ({ mimeType: "image/jpeg", base64: bytesToBase64(bytes) }));
   const drafts = await readDrafts(input.requestId, input.workspaceType, images, input.gateway);
   if (!drafts.ok) {
@@ -336,6 +363,7 @@ export async function extractPdfReceipts(input: PdfExtractInput): Promise<Result
   }
   return ok({
     relPath: input.relPath,
+    totalPages,
     needsUserSelection: false,
     suggestedPages: plan.value.suggestedPages,
     selectedPages: selected,

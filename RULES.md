@@ -33,7 +33,7 @@
 ## 4. 依赖引入与版权规则
 
 - 新增任何依赖前必须说明：**用途、许可证、体积、替代方案**，并更新锁文件（`pnpm-lock.yaml`）。
-- 允许基础白名单：React Native / Expo SDK（`expo-sqlite`、`expo-secure-store`、`expo-local-authentication`、`expo-file-system`、`expo-sharing`、`expo-document-picker`）、`zustand`、`vitest`、`typescript`、`lucide-react-native`、SIL OFL 1.1 开源字体（`Inter`、`Noto Sans SC` Regular/Bold）、开源银行矢量图标（`cellier/bank-icon-cn`、`icongo/bank-logos`、`datatrans/payment-logos`）。
+- 允许基础白名单：React Native / Expo SDK（`expo-sqlite`、`expo-secure-store`、`expo-local-authentication`、`expo-file-system`、`expo-sharing`、`expo-document-picker`、`expo-image-picker`）、`zustand`、`vitest`、`typescript`、`lucide-react-native`、SIL OFL 1.1 开源字体（`Inter`、`Noto Sans SC` Regular/Bold）、开源银行矢量图标（`cellier/bank-icon-cn`、`icongo/bank-logos`、`datatrans/payment-logos`）。
 - **严禁**：① 引入第二套数据库 / 状态管理 / HTTP 客户端；② 引入 WebView 或运行时 CDN；③ 提取打包 Apple San Francisco / 苹方等闭源字体，或把 MiSans 等禁止单独分发的品牌字体提交进公开仓库。
 
 ## 5. 分支、提交与 PR

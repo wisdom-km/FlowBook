@@ -111,6 +111,9 @@ export function LedgerStreamScreen(props: LedgerStreamScreenProps) {
                   </View>
                   <View style={styles.amountCol}>
                     <MoneyText amountMinor={row.amountMinor} currency={row.currency} hidden={hidden} sign={row.flowSign} toneColor={amountColor(row, theme.ink)} />
+                    {row.pricing && <Text style={[styles.approx, { color: theme.inkMuted }]}>
+                      { `原价 ${formatDisplayMoney(row.pricing.originalMinor, row.pricing.originalCurrency, hidden)} · ${row.pricing.estimated ? "估算" : "实扣"}` }
+                    </Text>}
                     {row.crossCurrency ? <Text style={[styles.approx, { color: theme.inkMuted }]}>{`≈ ${formatDisplayMoney(row.baseMinor, row.baseCurrency, hidden, row.flowSign)}`}</Text> : null}
                   </View>
                 </View>
@@ -131,13 +134,13 @@ const styles = StyleSheet.create({
   pills: { gap: 8, paddingBottom: 8 },
   chip: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 6 },
   day: { marginTop: 12 },
-  dayHead: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 10 },
+  dayHead: { flexWrap: "wrap", alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 10 },
   dayTitle: { fontWeight: typeRole.emphasis },
   daySum: { fontVariant: tabularNums },
   hairline: { height: 1 },
-  row: { alignItems: "center", flexDirection: "row", gap: 10 },
-  rowText: { flex: 1, gap: 4 },
-  amountCol: { alignItems: "flex-end" },
+  row: { flexWrap: "wrap", alignItems: "center", flexDirection: "row", gap: 10 },
+  rowText: { flexBasis: 108, flexGrow: 1, gap: 4 },
+  amountCol: { maxWidth: "100%", marginLeft: "auto", alignItems: "flex-end" },
   approx: { fontVariant: tabularNums, textAlign: "right" },
   name: { fontWeight: typeRole.emphasis },
 });

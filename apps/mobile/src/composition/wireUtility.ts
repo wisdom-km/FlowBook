@@ -8,6 +8,7 @@ export function wireUtility(input: {
   readonly deps: AppControllerDeps;
   current(): Workspace | null;
   workspaces(): readonly Workspace[];
+  onReopen(): void;
   setCurrent(id: string): void;
   readonly suggestions: Map<string, InvoiceConfirmInput>;
   readonly confirmed: Set<string>;
@@ -18,7 +19,7 @@ export function wireUtility(input: {
   readonly chats: ChatSelection;
 }) {
   let database = input.deps.device?.db ?? null;
-  return bindUtility({
+  const api = bindUtility({
     deps: input.deps,
     current: input.current,
     workspaces: input.workspaces,
@@ -30,6 +31,7 @@ export function wireUtility(input: {
     database: () => database,
     setDatabase: (db) => {
       database = db;
+      input.onReopen();
     },
     adoptStore: (store) => {
       Object.assign(input.deps, { store });
@@ -40,4 +42,5 @@ export function wireUtility(input: {
     setPrivacy: input.setPrivacy,
     replaceThread: input.replaceThread,
   }, input.chats);
+  return { api, database: () => database };
 }

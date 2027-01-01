@@ -1,3 +1,4 @@
+import { readAssetBalances, valueAssetBalances } from "./useCases/calculateAssets";
 import type { CommandContext } from "./commandContext";
 import type { LedgerTx } from "./ports/ledgerStore";
 import { draftLine } from "../domain/draftLine";
@@ -17,6 +18,7 @@ import { addMinor, subtractMinor } from "../domain/money";
 import { REASON, domainError, err, ok, type DomainError, type Result } from "../domain/result";
 
 export interface PairSpec {
+  readonly importFingerprint?: string;
   readonly entryId: string;
   readonly workspaceId: string;
   readonly entryKind: EntryKind;
@@ -84,7 +86,7 @@ export function postJournalEntry(
     return locked;
   }
   if (locked.value) {
-    return err(domainError(REASON.periodLocked, "已封账月份禁止写入。见 PRD.md 第 7 节。"));
+    return err(domainError(REASON.periodLocked, "这个月已封账，不能再记入流水。请核对交易日期。"));
   }
   const balanced = assertBalanced(draft.lines);
   if (!balanced.ok) {
@@ -123,6 +125,10 @@ export function postJournalEntry(
     const stored: JournalLine = { ...line, entryId: entry.id };
     tx.insertLine(stored);
   }
+  // Reject unsafe running balances within the same transaction as the journal lines.
+  const balances = readAssetBalances(tx,ctx.actor,draft.workspaceId);
+  if (!balances.ok) return balances;
+  valueAssetBalances(balances.value);
   return ok(entry);
 }
 
@@ -211,6 +217,7 @@ export function postBalancedPair(tx: LedgerTx, ctx: CommandContext, spec: PairSp
     categoryId: spec.categoryId,
     categoryKind: spec.categoryKind,
     source: spec.source,
+    importFingerprint: spec.importFingerprint ?? null,
     linkedEntryId: spec.linkedEntryId,
     parentEntryId: spec.parentEntryId,
     lines: [debit, credit],

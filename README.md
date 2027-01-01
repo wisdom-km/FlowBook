@@ -18,16 +18,24 @@ flowchart TD
   core --> db[本机 SQLite + 票据附件]
 ```
 
-## 当前状态
+## Android v1.1.0
 
-- **版本**：v1.0.0 已正式发布（Android 首发，GitHub Release 附安装包与 SHA-256 校验）。
-- **产品**：全套 19 屏 Stitch v2、10 套渐变主题、AI 思考链与多模态识票、个人/公司双账本与 4 层资产、`.flowbook` 备份恢复。
-- **视觉合同**：`D:\flowbook-ui-stitch\v2\`。2026-12-26 用户书面确认已在真机安装并通过：发送后 AI 气泡完整展示不遮挡、短思考区无空白、支付宝风滚轮日期选择器与本季纯展示栏正常、苹果风设置页正常。与设计稿的逐像素对照仍未核实。
-- **字体方案**：默认「系统原生中文字体 + 开源 `Inter` 金融数字」，支持切换开源 `思源黑体 Noto Sans SC`（全部 SIL OFL 1.1，严禁打包苹果字体）。
+[下载 ARM64 安装包](https://github.com/wisdom-km/FlowBook/releases/download/v1.1.0/FlowBook-v1.1.0-arm64-release.apk) · [发布说明与 SHA-256](https://github.com/wisdom-km/FlowBook/releases/tag/v1.1.0) · [更新日志](CHANGELOG.md)
+
+- 个人与公司分账管理。支持手动记账、信用消费与还款、多币种资产和订阅到期提醒。到期提醒不会自动登记支出。
+- 个人 AI 助手可查账、记账和处理还款更正。修改和撤销前请核对确认卡中的账户与金额。遇到超时先查流水，避免重复提交。
+- 可在设置中进入隔离测试空间练习。在线 AI 需要自行配置，启用后请求会发送到所选服务。请勿在公开问题或截图中包含密钥、账本和票据。
+
+### 安装和升级
+
+1. 升级前在设置中导出 `.flowbook` 备份，另存到应用外。恢复会替换当前正式账本，请只选择可信文件。
+2. 下载 APK 和同名 `.sha256`，运行 `Get-FileHash .\FlowBook-v1.1.0-arm64-release.apk -Algorithm SHA256` 核对摘要。
+3. Android 版本码为 3。Release 构建沿用本地 Android Debug 签名。签名冲突时请停止安装并保留原应用和备份。
+4. 恢复中断后，留出可用存储空间，重新打开应用，等主界面加载完成再核对余额、流水、附件和订阅。
 
 ## 开源协议与仓库
 
-- 许可证：[MIT License](LICENSE)（仓库计划开源发布于 GitHub：`wisdom-km/FlowBook`）。
+- 许可证：[MIT License](LICENSE)（GitHub：`wisdom-km/FlowBook`）。
 - 公开仓库**严禁**提交任何 `.env`、API Key、`local.properties`、`*.db`、`*.apk`、`*.flowbook` 或非开源品牌字体包。
 
 ## 开发环境（Windows）
@@ -60,7 +68,7 @@ pnpm install --frozen-lockfile
 ```powershell
 $env:JAVA_HOME = "D:\Andiord\jbr"
 .\gradlew.bat assembleRelease
-Copy-Item app\build\outputs\apk\release\app-release.apk D:\FlowBook\apk\流记-v1.0.0-release.apk -Force
+Copy-Item app\build\outputs\apk\release\app-release.apk D:\FlowBook\apk\流记-v1.1.0-release.apk -Force
 Copy-Item app\build\outputs\apk\release\app-release.apk D:\FlowBook\apk\流记-release.apk -Force
 ```
 
@@ -68,12 +76,7 @@ Copy-Item app\build\outputs\apk\release\app-release.apk D:\FlowBook\apk\流记-r
 
 ## 版本回滚步骤
 
-1. 先在流记设置里导出 `.flowbook` 备份，确认文件还在。没有这份备份时，不要覆盖安装更旧的包。
-2. 代码退回上一版标签：`git checkout <上一个版本标签>`。当前发布标签是 `v1.0.0`。这一版之前没有更早的发布标签。要安装更旧的包时，仍须先导出 `.flowbook` 备份。
-3. 安装上一版 APK。Android 不能直接把 versionCode 2 降到 1。先卸载，或先保留上面的备份再安装旧包，然后用备份恢复。
-4. 数据库结构从第 2 版退回第 1 版时，只删除 `journal_lines_entry_direction` 索引和两条 `audit_logs` 触发器，不删除账本行。开发侧调用 `rollbackMigration(db, 1)`。第 1 版没有 `down`，不能退回 0。
-
-Android Studio 打开 `apps/mobile/android` 前，确认本机 `apps/mobile/android/local.properties` 含 `sdk.dir=D\:\\DevAndroidSdk`（该文件不进 Git），Gradle JDK 指向 `D:\Andiord\jbr`。
+使用 `git switch --detach v1.0.0` 在独立工作区查看旧代码。Android 不支持直接覆盖降级，旧版也可能无法读取新版数据库。请保留原应用数据，仅在独立设备上使用对应版本的备份验证。
 
 ## Phase 0 依赖
 

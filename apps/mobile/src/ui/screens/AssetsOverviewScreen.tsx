@@ -1,3 +1,5 @@
+import { useWindowDimensions } from "react-native";
+import { stackAmounts } from "../tokens/moneyFormat";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ChevronDown, ChevronRight, Eye, EyeOff, Plus } from "lucide-react-native";
@@ -36,6 +38,7 @@ function accountHint(cardLast4: string | null, currency: string, base: string): 
 }
 
 export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
+  const {width, fontScale} = useWindowDimensions();
   const theme = useAppTheme();
   const [open, setOpen] = useState<Readonly<Record<string, boolean>>>({ liquid: true, valuation: true, receivable: true, liability: true });
   const [split, setSplit] = useState(false);
@@ -54,7 +57,7 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
   const hidden = props.controller.privacyHidden();
   return (
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
-    <ScreenTopBar
+    <ScreenTopBar backgroundColor={theme.card}
       title="资产"
       right={(
         <Pressable accessibilityRole="button" accessibilityLabel="添加账户" onPress={props.onOpenAdd} style={styles.iconHit}>
@@ -71,7 +74,9 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
               {hidden ? <EyeOff color={theme.primary} size={18} strokeWidth={ICON_STROKE} /> : <Eye color={theme.primary} size={18} strokeWidth={ICON_STROKE} />}
             </Pressable>
           </View>
-          <MoneyText amountMinor={model.netWorthMinor} currency={model.currency} hidden={hidden} size="hero" showCurrency={false} />
+          <View style={{paddingHorizontal:12}}>
+            <MoneyText amountMinor={model.netWorthMinor} currency={model.currency} hidden={hidden} size="hero" showCurrency={false} />
+          </View>
           <View style={styles.segment}>
             <SegmentedControl
               options={[{ id: "base", label: "折合主币" }, { id: "split", label: "分币种" }]}
@@ -90,16 +95,15 @@ export function AssetsOverviewScreen(props: AssetsOverviewScreenProps) {
                 base={model.currency}
                 hidden={hidden}
                 split={split}
-                percent={row.percent}
               />
             ))}
           </View>
           <View style={[styles.hairline, { backgroundColor: theme.border }]} />
-          <View style={styles.grid}>
+          <View style={stackAmounts(width, fontScale, model.currency, [model.assetMinor, model.liabilityMinor]) ? styles.stack : styles.grid}>
             <Metric label="总资产" amountMinor={model.assetMinor} currency={model.currency} hidden={hidden} />
             <Metric label="总负债" amountMinor={model.liabilityMinor} currency={model.currency} hidden={hidden} />
           </View>
-          <View style={styles.grid}>
+          <View style={stackAmounts(width, fontScale, model.currency, [model.borrowedMinor, model.lentMinor]) ? styles.stack : styles.grid}>
             <Pressable accessibilityRole="button" accessibilityLabel="总借入" onPress={props.onOpenLending} style={styles.metricHit}>
               <Metric label="总借入" amountMinor={model.borrowedMinor} currency={model.currency} hidden={hidden} />
             </Pressable>
@@ -135,17 +139,12 @@ function CurrencyLine(props: {
   readonly base: CurrencyCode;
   readonly hidden: boolean;
   readonly split: boolean;
-  readonly percent: number;
 }) {
   const theme = useAppTheme();
   const mark = currencyMarkOf(props.currency);
   const native = formatNumberOnly(props.nativeMinor, props.currency, props.hidden);
   const equated = formatNumberOnly(props.baseEquivalentMinor, props.base, props.hidden);
-  const share = props.hidden ? "**%" : `${props.percent}%`;
-  const primary = props.split ? native : props.currency === props.base ? equated : `≈ ${equated}`;
-  const secondary = props.split
-    ? props.currency === props.base ? `占比 ${share}` : `≈ ${equated} ${props.base}`
-    : `原币 ${native} · 占比 ${share}`;
+  const primary = props.split ? native : props.currency === props.base ? equated : "≈ " + equated + " " + props.base;
   return (
     <View style={[styles.currencyCard, { backgroundColor: theme.surfaceSubtle }]}>
       <View style={styles.currencyMark}>
@@ -156,7 +155,6 @@ function CurrencyLine(props: {
       </View>
       <View style={styles.amountCol}>
         <Text style={[styles.primaryAmount, { color: theme.ink }]}>{primary}</Text>
-        <Text style={[styles.approx, { color: theme.inkMuted }]}>{secondary}</Text>
       </View>
     </View>
   );
@@ -216,7 +214,7 @@ function GroupSection(props: {
                 <View style={styles.row}>
                   <BankBadge bankPresetCode={account.bankPresetCode} />
                   <View style={styles.rowText}>
-                    <Text style={[styles.name, { color: theme.ink }]}>{account.name}</Text>
+                    <Text style={[styles.accountName, { color: theme.ink }]}>{account.name}</Text>
                     {hint !== null ? <Text style={{ color: theme.inkMuted }}>{hint}</Text> : null}
                   </View>
                   <View style={styles.amountCol}>
@@ -247,25 +245,28 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 14,
     flexDirection: "row",
+    flexWrap: "wrap", gap: 6,
     justifyContent: "space-between",
     minHeight: 58,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  currencyMark: { alignItems: "center", flex: 1, flexDirection: "row", gap: 8 },
+  currencyMark: { alignItems: "center", flexGrow: 1, minWidth: 116, flexDirection: "row", gap: 8 },
   badge: { alignItems: "center", borderRadius: 14, height: 28, justifyContent: "center", width: 28 },
-  codeName: { flex: 1, fontWeight: "700" },
+  codeName: { flexShrink: 1, fontWeight: "700" },
   primaryAmount: { fontVariant: tabularNums, fontWeight: "700", textAlign: "right" },
   hairline: { height: 1, marginHorizontal: 12, marginTop: 4 },
   grid: { flexDirection: "row" },
-  metric: { flex: 1, alignItems: "center", paddingHorizontal: 12, paddingVertical: 10, gap: 4 },
-  metricHit: { flex: 1 },
+  stack: { flexDirection: "column" },
+  metric: { flexGrow: 1, flexBasis: "auto", alignItems: "center", paddingHorizontal: 12, paddingVertical: 10, gap: 4 },
+  metricHit: { flexGrow: 1, flexBasis: "auto" },
   warn: { color: color.danger, marginTop: 8 },
   group: { gap: 8 },
-  groupHead: { alignItems: "center", flexDirection: "row", gap: 8, minHeight: MIN_TOUCH_TARGET },
-  row: { alignItems: "center", flexDirection: "row", gap: 10 },
-  rowText: { flex: 1 },
-  amountCol: { alignItems: "flex-end" },
+  groupHead: { flexWrap: "wrap", alignItems: "center", flexDirection: "row", gap: 8, minHeight: MIN_TOUCH_TARGET },
+  row: { flexWrap: "wrap", alignItems: "center", flexDirection: "row", gap: 10 },
+  rowText: { flexGrow: 1, flexBasis: 98, gap: 3 },
+  accountName: { fontSize: 16, fontWeight: typeRole.emphasis },
+  amountCol: { alignItems: "flex-end", gap: 3, maxWidth: "100%", marginLeft: "auto" },
   approx: { fontVariant: tabularNums, textAlign: "right" },
-  name: { flex: 1, fontWeight: typeRole.emphasis },
+  name: { flexGrow: 1, minWidth: 72, fontWeight: typeRole.emphasis },
 });

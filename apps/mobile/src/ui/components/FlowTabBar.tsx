@@ -1,14 +1,13 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Layers, ReceiptText, Sparkles, Wallet } from "lucide-react-native";
+import { chatSurface } from "../tokens/chatSurface";
 import { useAppTheme } from "../tokens/ThemeContext";
-import { type WorkspaceKind } from "../tokens/tokens";
 
 export type FlowTabId = "ai" | "ledger" | "books" | "assets";
 
 interface FlowTabBarProps {
   readonly selected: FlowTabId;
-  readonly kind: WorkspaceKind;
   readonly onSelect: (tab: FlowTabId) => void;
 }
 
@@ -27,8 +26,8 @@ export function FlowTabBar(props: FlowTabBarProps) {
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
   return (
-    <View style={[styles.bar, { backgroundColor: theme.dock, borderTopColor: theme.border }]}>
-      <View style={styles.row}>
+    <View style={[styles.bar, { backgroundColor: theme.chrome ?? chatSurface.white, borderTopColor: theme.border }]}>
+      <View accessibilityRole="tablist" style={styles.row}>
         {TABS.map((tab) => {
           const active = tab.id === props.selected;
           const Icon = tab.Icon;
@@ -41,20 +40,17 @@ export function FlowTabBar(props: FlowTabBarProps) {
               onPress={() => props.onSelect(tab.id)}
               style={styles.tab}
             >
-              <View
-                key={`${tab.id}-${active ? "on" : "off"}`}
-                style={[styles.capsule, { backgroundColor: active ? theme.primary : "transparent", borderRadius: 10 }]}
-              >
-                <Icon color={active ? theme.onPrimary : theme.inkSubtle} size={20} strokeWidth={active ? 2 : 1.75} />
+              <View style={[styles.iconPlate,{backgroundColor:active ? (theme.dockActive ?? theme.primary) : (theme.chrome ?? chatSurface.white)}]}>
+                <Icon color={active ? theme.onPrimary : chatSurface.muted} size={24} strokeWidth={active ? 2.5 : 2} />
               </View>
-              <Text style={[styles.label, { color: active ? theme.primary : theme.inkSubtle, fontWeight: active ? "700" : "400" }]}>
+              <Text style={[styles.label, { color: active ? (theme.dockActive ?? theme.primary) : chatSurface.muted, fontWeight: active ? "700" : "400" }]}>
                 {tab.label}
               </Text>
             </Pressable>
           );
         })}
       </View>
-      <View style={{ height: insets.bottom, backgroundColor: theme.dock }} />
+      <View style={{ height: insets.bottom, backgroundColor: theme.chrome ?? chatSurface.white }} />
     </View>
   );
 }
@@ -63,6 +59,6 @@ const styles = StyleSheet.create({
   bar: { borderTopWidth: 0.8, width: "100%" },
   row: { flexDirection: "row", minHeight: 58 },
   tab: { alignItems: "center", flex: 1, justifyContent: "center", paddingBottom: 6, paddingTop: 6 },
-  capsule: { alignItems: "center", borderRadius: 10, height: 30, justifyContent: "center", overflow: "hidden", width: 52 },
-  label: { fontSize: 11, lineHeight: 14, marginTop: 4, textAlign: "center" },
+  iconPlate: { width: 52, height: 34, overflow:"hidden", borderRadius: 13, alignItems:"center", justifyContent:"center" },
+  label: { fontSize: 12, lineHeight: 16, marginTop: 4, textAlign: "center" },
 });

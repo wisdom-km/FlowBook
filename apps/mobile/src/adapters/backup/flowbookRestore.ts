@@ -1,5 +1,5 @@
 import {
-  REASON,
+  REASON, DB_SCHEMA_VERSION,
   domainError,
   err,
   isForbiddenArchivePath,
@@ -12,9 +12,10 @@ import {
 } from "@flowbook/core";
 import type { FileSystemPort } from "../storage/fileSystemPort";
 import { joinPath } from "../storage/pathJoin";
+import { checkedReplace, commitRestore, startRestoreJournal, recoverInterruptedRestore } from "./restoreJournal";
 import { withBackupLock } from "./backupLock";
 import { backupFailed, backupRestored } from "./backupLog";
-import { decodeText, unpackZip } from "./zipArchive";
+import { decodeText, encodeText, unpackZip } from "./zipArchive";
 
 export interface FlowbookRestoreInput {
   readonly fs: FileSystemPort;
@@ -23,11 +24,28 @@ export interface FlowbookRestoreInput {
   readonly filesRoot: string;
   readonly snapshotDir: string;
   readonly now: () => Date;
-  readonly prepareDatabase: (tempDbPath: string) => void;
+  readonly prepareDatabase: (tempDbPath: string, attachments: readonly string[]) => void;
+  readonly recoveryFiles?: ReadonlyMap<string,Uint8Array>;
   readonly onBeforeSnapshot?: () => void;
   readonly onBeforeReplace?: () => void;
   readonly logger: AppLogger;
   readonly requestId: string;
+}
+
+function protectedPreferences(input: FlowbookRestoreInput, bytes: Uint8Array): Uint8Array {
+  const read = (data:Uint8Array):Record<string,unknown> => {
+    const parsed: unknown = JSON.parse(decodeText(data));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw Error("InvalidPreferences");
+    return parsed as Record<string,unknown>;
+  };
+  const prefs = read(bytes);
+  const stored = input.fs.readBytes(joinPath(input.filesRoot,"preferences.json"));
+  const current = stored ? read(stored) : {};
+  // Authentication belongs to this installation. Never make hidden figures visible on import.
+  if (typeof current.biometricLock === "boolean") prefs.biometricLock=current.biometricLock;
+  else delete prefs.biometricLock;
+  if (current.privacyHidden === true) prefs.privacyHidden=true;
+  return encodeText(JSON.stringify(prefs));
 }
 
 function restoreStamp(date: Date): string {
@@ -52,14 +70,6 @@ function removeSidecars(fs: FileSystemPort, dbPath: string): void {
   fs.remove(`${dbPath}-shm`);
 }
 
-function restoreSidecar(fs: FileSystemPort, file: string, bytes: Uint8Array | null): void {
-  if (bytes) {
-    fs.writeBytes(file, bytes);
-    return;
-  }
-  fs.remove(file);
-}
-
 function fail(input: FlowbookRestoreInput, cause: string, message: string): Result<number, DomainError> {
   backupFailed(input.logger, input.requestId, "flowbook", cause);
   return err(domainError(REASON.archiveRejected, message));
@@ -70,7 +80,7 @@ function restoreBody(input: FlowbookRestoreInput): Result<number, DomainError> {
   if (!raw) {
     return fail(input, "not_zip", "找不到备份文件。");
   }
-  const unpacked = unpackZip(raw);
+  const unpacked = unpackZip(raw, { verifyIntegrity: true });
   if (!unpacked.ok) {
     const cause = unpacked.error.message.includes("魔数") ? "not_zip" : "corrupt_zip";
     backupFailed(input.logger, input.requestId, "flowbook", cause);
@@ -86,20 +96,34 @@ function restoreBody(input: FlowbookRestoreInput): Result<number, DomainError> {
   if (!manifestBytes || !ledger) {
     return fail(input, "manifest_rejected", "备份缺少清单或账本文件，现有账本没有改动。");
   }
+  const version = ledger.length >= 100 ? new DataView(ledger.buffer, ledger.byteOffset).getUint32(60) : 0;
+  if (ledger.length < 512 || decodeText(ledger.slice(0, 16)) !== "SQLite format 3\0" ||
+      version < 1 || version > DB_SCHEMA_VERSION) {
+    return fail(input, "manifest_rejected", "无法打开备份中的数据库，文件为空、损坏或版本不兼容，现有账本没有改动。");
+  }
   const manifest = readManifest(decodeText(manifestBytes));
   if (!manifest.ok || manifest.value.kind !== "flowbook") {
     return fail(input, "manifest_rejected", "备份清单无法通过校验，现有账本没有改动。");
   }
+  const expected = new Set(["ledger.db","manifest.json",...manifest.value.referencedAttachments]);
+  if (unpacked.value["preferences.json"]) expected.add("preferences.json");
+  if (manifest.value.entriesCount !== expected.size - 1 || Object.keys(unpacked.value).some(name => !expected.has(name))) {
+    return fail(input, "manifest_rejected", "文件与备份清单不一致，已中止恢复。");
+  }
   for (const rel of manifest.value.referencedAttachments) {
+    if (!/^(attachments|receipts)\//.test(rel) || rel.includes("%") || !isSafeRelativePath(rel)) {
+      return fail(input, "unsafe_path", "票据文件位置无效，已中止恢复。");
+    }
     if (!unpacked.value[rel]) {
       return fail(input, "missing_attachment", "备份里的票据不完整，现有账本没有改动。");
     }
   }
   const temp = joinPath(input.snapshotDir, "restore-tmp.db");
   input.fs.mkdir(input.snapshotDir);
+  removeSidecars(input.fs, temp);
   input.fs.writeBytes(temp, ledger);
   try {
-    input.prepareDatabase(temp);
+    input.prepareDatabase(temp, manifest.value.referencedAttachments);
   } catch (error) {
     const name = error instanceof Error ? error.name : "Error";
     return fail(input, "corrupt_zip", `解出的账本无法打开（${name}），现有账本没有改动。`);
@@ -112,32 +136,31 @@ function restoreBody(input: FlowbookRestoreInput): Result<number, DomainError> {
   if (!live) {
     return fail(input, "archive_rejected", "现有账本不存在，已中止恢复。");
   }
-  const liveWal = input.fs.readBytes(`${input.dbPath}-wal`);
-  const liveShm = input.fs.readBytes(`${input.dbPath}-shm`);
   input.fs.writeBytes(joinPath(input.snapshotDir, `before-restore-${restoreStamp(input.now())}.db`), live);
   pruneSnapshots(input.fs, input.snapshotDir);
+  const files = new Map(input.recoveryFiles);
+  for (const rel of new Set(["preferences.json",...manifest.value.referencedAttachments])) {
+    const bytes = unpacked.value[rel];
+    if (bytes) files.set(rel,rel === "preferences.json" ? protectedPreferences(input,bytes) : bytes);
+  }
+  let replacing = false;
   try {
     input.onBeforeReplace?.();
-    input.fs.writeBytes(input.dbPath, ledger);
-    removeSidecars(input.fs, input.dbPath);
-    const preferences = unpacked.value["preferences.json"];
-    if (preferences) {
-      input.fs.writeBytes(joinPath(input.filesRoot, "preferences.json"), preferences);
+    startRestoreJournal(input,Array.from(files.keys()));
+    replacing = true;
+    for (const [rel, bytes] of files) checkedReplace(input.fs,joinPath(input.filesRoot,rel),bytes);
+    removeSidecars(input.fs,input.dbPath);
+    checkedReplace(input.fs,input.dbPath,ledger);
+    commitRestore(input);
+  } catch {
+    let complete = !replacing;
+    if (replacing) {
+      try { complete = recoverInterruptedRestore(input); }
+      catch { complete = false; }
     }
-    for (const rel of manifest.value.referencedAttachments) {
-      const bytes = unpacked.value[rel];
-      if (!bytes) {
-        throw new Error("票据在替换时消失。");
-      }
-      input.fs.writeBytes(joinPath(input.filesRoot, rel), bytes);
-    }
-  } catch (error) {
-    input.fs.writeBytes(input.dbPath, live);
-    restoreSidecar(input.fs, `${input.dbPath}-wal`, liveWal);
-    restoreSidecar(input.fs, `${input.dbPath}-shm`, liveShm);
-    const name = error instanceof Error ? error.name : "Error";
     backupFailed(input.logger, input.requestId, "flowbook", "replace_failed");
-    return err(domainError(REASON.archiveRejected, `替换账本失败，已从安全快照回滚（${name}）。`));
+    return err(domainError(REASON.archiveRejected, complete ? "替换账本失败，已回滚本次更改。" :
+      "恢复未完成，部分文件无法回滚。请保留安全快照并检查可用空间。"));
   }
   backupRestored(input.logger, input.requestId, "flowbook", manifest.value.entriesCount);
   return ok(manifest.value.entriesCount);

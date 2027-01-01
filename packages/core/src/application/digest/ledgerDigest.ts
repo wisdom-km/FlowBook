@@ -79,6 +79,7 @@ export const ASSISTANT_SYSTEM = [
   "- 克制加粗：只加粗结论、小标题、名称和关键数字，不整段全加粗。",
   "- 底部提醒：有顺带提醒时，单独一行用 > 开头。",
   "- 短问短答：一句话能说清的，只给 1 句结论，不硬凑标题和列表。",
+  "- 草稿必须按事实填写 direction（income/expense）、txDate（YYYY-MM-DD）、currency（原币 ISO）、accountHint（仅明确账户名称与尾号）。未知填 null。收到工资或咨询费是收入，支付工资是支出。不要猜账户、日期或汇率。",
   "- 只有用户明确要求记一笔，并且要出确认草稿卡时，才输出单个 JSON 对象，不要加代码围栏：{\"say\":\"...\",\"draftCards\":[{\"title\":\"...\",\"amountMinor\":3800,\"workspaceType\":null}],\"suggestedWorkspaceType\":null}。",
   "",
   "示例一（短）：",

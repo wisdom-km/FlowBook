@@ -240,3 +240,130 @@ describe("phase 4b2 review fixes", () => {
     }
   });
 });
+
+describe("正式空间清理", () => {
+  it("需要最新预览、准确确认且不能重放", () => {
+    const {controller:c,live}=boot();
+    const a=c.previewMainReset();
+    if(!a.ok) throw Error(a.message);
+    expect(c.confirmMainReset(a.token,"no").ok).toBe(false);
+    expect(c.confirmMainReset(a.token,"RESET").ok).toBe(false);
+    const b=c.previewMainReset();
+    if(!b.ok) throw Error(b.message);
+    live.db.execSync("UPDATE workspaces SET name=name");
+    expect(c.confirmMainReset(b.token,"RESET").ok).toBe(false);
+    expect(c.workspaceCount()).toBe(2);
+  });
+  it("清空个人与公司、隔离聊天、保留密钥，空账本可恢复", async () => {
+    const {controller:c,fs,filesRoot,secrets,live}=boot();
+    const chat=joinPath(filesRoot,"chats/chat-sessions-book.json");
+    fs.mkdir(joinPath(filesRoot,"chats"));
+    fs.writeBytes(chat,new Uint8Array([1,2]));
+    await secrets.setSecret("fixture","sample");
+    const a=c.previewMainReset();
+    if(!a.ok) throw Error(a.message);
+    expect(c.recoverMainReset().ok).toBe(false);
+    mustOk(c.confirmMainReset(a.token,"RESET"));
+    expect(c.workspaceCount()).toBe(0);
+    expect(fs.exists(chat)).toBe(false);
+    expect(await secrets.getSecret("fixture")).toBe("sample");
+    expect(live.db.getFirstSync("SELECT COUNT(*) n FROM accounts")).toMatchObject({n:0});
+    expect(c.confirmMainReset(a.token,"RESET").ok).toBe(false);
+    mustOk(c.recoverMainReset());
+    expect(c.workspaceCount()).toBe(2);
+    expect(fs.exists(chat)).toBe(true);
+    expect(c.recoverMainReset().ok).toBe(false);
+  });
+  it("备份不可写时保留所有账本",()=>{
+    const {controller:c,fs}=boot();
+    const a=c.previewMainReset();
+    if(!a.ok) throw Error(a.message);
+    const write=fs.writeBytes;
+    fs.writeBytes=(path,bytes)=>{ if(path.endsWith("ledger.flowbook")) throw Error("full"); write(path,bytes); };
+    expect(c.confirmMainReset(a.token,"RESET").ok).toBe(false);
+    expect(c.workspaceCount()).toBe(2);
+  });
+});
+
+it("磁盘满时日志失败由 flush 报告，未写入快照不得清空",async()=>{
+  const {controller:c,fs,dir}=boot();
+  const logger=new RollingFileLogger({fs,logsDir:path.join(dir,"logs"),now:()=>new Date(NOW)});
+  const a=c.previewMainReset();
+  if(!a.ok) throw Error(a.message);
+  fs.writeBytes=()=>{throw Error("full");};
+  expect(c.confirmMainReset(a.token,"RESET").ok).toBe(false);
+  expect(c.workspaceCount()).toBe(2);
+  logger.warn("main_reset_failed","test","mobile.settings",{reason_code:"reset_blocked"});
+  await expect(logger.flush()).rejects.toThrow("full");
+});
+
+it("损坏的 SQLite 镜像即使打包成功也不能清空",()=>{
+  const {controller:c,live}=boot();
+  live.db.serializeSync=()=>new Uint8Array(2048).fill(1);
+  const a=c.previewMainReset();
+  if(!a.ok) throw Error(a.message);
+  expect(c.confirmMainReset(a.token,"RESET").ok).toBe(false);
+  expect(c.workspaceCount()).toBe(2);
+});
+
+it("rejects blank and newer ledgers before replacing the current workspace", () => {
+  const {controller:c}=boot();
+  const packed=c.exportBackup();
+  mustOk(packed);
+  const zip=unpackZip(packed.bytes);
+  mustOk(zip);
+  const future=zip.value["ledger.db"]!.slice();
+  new DataView(future.buffer,future.byteOffset).setUint32(60,999);
+  for(const bytes of [new Uint8Array(0),future]){
+    expect(c.restoreBackup(packZip({...zip.value,"ledger.db":bytes})).ok).toBe(false);
+    expect(c.workspaceCount()).toBe(2);
+  }
+});
+
+it("expires in-flight local reminder requests across a same-ID restore", async () => {
+  const {controller:c,live}=boot();
+  const packed=c.exportBackup();
+  mustOk(packed);
+  const pending=c.sendMessage("提醒我明天早上9点核对账单");
+  mustOk(c.restoreBackup(packed.bytes));
+  await pending;
+  expect(live.db.getFirstSync("SELECT COUNT(*) n FROM local_reminders")).toMatchObject({n:0});
+});
+
+it.each(["base_amount_minor=0","base_amount_minor=1500.5","amount_minor=1000 WHERE direction='credit'"])(
+  "rejects invalid journal units before restoring %s", clause => {
+    const {controller:c,dir,fs,live}=boot();
+    expect(c.postManual({amountMinor:1500,description:"QA",txDate:"2026-12-10"}).posted).toBe(true);
+    const packed=c.exportBackup();
+    mustOk(packed);
+    const zip=unpackZip(packed.bytes);
+    mustOk(zip);
+    const scratch=path.join(dir,"scratch.db");
+    fs.writeBytes(scratch,zip.value["ledger.db"]!);
+    const db=openNodeSqlExecutor(scratch);
+    try { db.execSync("UPDATE journal_lines SET "+clause); } finally { db.closeSync(); }
+    const corrupt=packZip({...zip.value,"ledger.db":fs.readBytes(scratch)!});
+    expect(c.restoreBackup(corrupt).ok).toBe(false);
+    expect(live.db.getAllSync("SELECT amount_minor FROM journal_lines")).toEqual([{amount_minor:1500},{amount_minor:1500}]);
+  },
+);
+
+it("an imported preference cannot disable local privacy or change device authentication",()=>{
+  const {controller:c,fs,filesRoot}=boot();
+  const file=joinPath(filesRoot,"preferences.json");
+  const save=(lock:boolean)=>fs.writeBytes(file,new TextEncoder().encode(JSON.stringify({
+    biometricLock:lock, privacyHidden:lock, fontPreference:"system_inter",
+  })));
+  for(const lock of [true,false]){
+    save(!lock);
+    const backup=c.exportBackup();
+    mustOk(backup);
+    save(lock);
+    c.setPrivacyHidden(false);
+    mustOk(c.restoreBackup(backup.bytes));
+    expect(c.privacyHidden()).toBe(true);
+    const prefs=JSON.parse(new TextDecoder().decode(fs.readBytes(file)!)) as Record<string,unknown>;
+    expect(prefs.biometricLock).toBe(lock);
+    expect(prefs.privacyHidden).toBe(true);
+  }
+});

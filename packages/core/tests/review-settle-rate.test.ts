@@ -73,7 +73,14 @@ describe("settlement links, reconcile rates, and entry identity", () => {
 
     const voided = pairBooks();
     must(advance(voided.store, voided.ctx, 8_800, 1));
-    must(voidEntry(voided.store, voided.ctx, { workspaceId: "ws-c", entryId: "c-1", voidEntryId: "void-c" }));
+    expect(code(voidEntry(voided.store, voided.ctx, { workspaceId: "ws-c", entryId: "c-1", voidEntryId: "void-c" }))).toBe("workspace_forbidden");
+    // A legacy one-sided reversal can exist on restore, even though new ones are now forbidden.
+    const prior = voided.store.inspect().entries.find(e => e.id === "c-1");
+    if (!prior) throw Error("missing fixture");
+    must(voided.store.runInTransaction(tx => {
+      tx.updateEntry({ ...prior, approvalStatus: "voided" });
+      return { ok: true, value: undefined };
+    }));
     const afterVoid = settleLinks(voided.store, voided.ctx, {
       txDate: DAY,
       accrualPeriod: PERIOD,

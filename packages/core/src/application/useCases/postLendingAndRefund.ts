@@ -4,6 +4,7 @@ import type { LedgerStore, LedgerTx } from "../ports/ledgerStore";
 import { runCommand } from "../runCommand";
 import { lockToBase, type LockedAmount } from "../../domain/fxLock";
 import type { EntryKind, JournalEntry, JournalLine } from "../../domain/ledgerTypes";
+import { bigintToSafeNumber, roundDivHalfAway } from "../../domain/fixedPoint";
 import { addMinor } from "../../domain/money";
 import { REASON, domainError, err, ok, type DomainError, type Result } from "../../domain/result";
 
@@ -58,17 +59,17 @@ function debitBaseTotal(lines: readonly JournalLine[]): number {
   return total;
 }
 
-function refundedBase(
+function refundedAmounts(
   tx: LedgerTx,
   ctx: CommandContext,
   workspaceId: string,
   originalEntryId: string,
-): Result<number, DomainError> {
+): Result<{base:number; cash:number; priced:number}, DomainError> {
   const entries = tx.listEntries(ctx.actor, workspaceId);
   if (!entries.ok) {
     return entries;
   }
-  let already = 0;
+  let base = 0, cash = 0, priced = 0;
   for (const entry of entries.value) {
     if (entry.entryKind !== "refund" || entry.parentEntryId !== originalEntryId || entry.approvalStatus === "voided") {
       continue;
@@ -77,9 +78,13 @@ function refundedBase(
     if (!lines.ok) {
       return lines;
     }
-    already = addMinor(already, debitBaseTotal(lines.value));
+    base = addMinor(base, debitBaseTotal(lines.value));
+    for (const line of lines.value) {
+      if (line.direction === "debit") cash = addMinor(cash,line.amountMinor);
+      else priced = addMinor(priced,line.amountMinor);
+    }
   }
-  return ok(already);
+  return ok({base,cash,priced});
 }
 
 function lockedBase(
@@ -278,15 +283,37 @@ export function postRefund(
     if (originalBase <= 0) {
       return err(domainError(REASON.notFound, "原支出没有借方本位币金额。"));
     }
-    const already = refundedBase(tx, ctx, input.workspaceId, input.originalEntryId);
+    const already = refundedAmounts(tx, ctx, input.workspaceId, input.originalEntryId);
     if (!already.ok) {
       return already;
     }
-    const locked = lockedBase(tx, ctx, input);
-    if (!locked.ok) {
-      return locked;
+    if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) {
+      return err(domainError(REASON.nonPositiveAmount,"退款金额须为正整数最小单位。"));
     }
-    if (addMinor(already.value, locked.value.baseAmountMinor) > originalBase) {
+    let refundCash: LockedAmount, refundCategory: LockedAmount;
+    const cash = originalLines.value.find(l=>l.direction==="credit" && l.accountId===input.cashAccountId);
+    const priced = originalLines.value.find(l=>l.direction==="debit" && l.accountId===input.principalAccountId);
+    if (cash && input.amountMinor > cash.amountMinor - already.value.cash) {
+      return err(domainError(REASON.openAmountExceeded,"退款超过原实付金额。"));
+    }
+    if (cash && priced && originalLines.value.length===2) {
+      const totalCash = addMinor(already.value.cash,input.amountMinor);
+      // Allocate by cumulative refunded cash to reconcile the final cent to the original invoice.
+      // A partial refund must leave a representable residual on both sides.
+      const share = (total:number) => totalCash === cash.amountMinor ? total :
+        Math.min(total-1,bigintToSafeNumber(roundDivHalfAway(
+          BigInt(total)*BigInt(totalCash), BigInt(cash.amountMinor)), "refund"));
+      const baseAmountMinor = share(originalBase) - already.value.base;
+      const amountMinor = share(priced.amountMinor) - already.value.priced;
+      if (baseAmountMinor <= 0 || amountMinor <= 0) return err(domainError(REASON.nonPositiveAmount,"退款小于可分摊的最小货币单位。"));
+      refundCash = {currency:cash.currency,amountMinor:input.amountMinor,baseAmountMinor,exchangeRateE6:cash.exchangeRateE6};
+      refundCategory = {currency:priced.currency,amountMinor,baseAmountMinor,exchangeRateE6:priced.exchangeRateE6};
+    } else {
+      const locked = lockedBase(tx, ctx, input);
+      if (!locked.ok) return locked;
+      refundCash = refundCategory = locked.value;
+    }
+    if (addMinor(already.value.base, refundCash.baseAmountMinor) > originalBase) {
       return err(domainError(REASON.openAmountExceeded, "退款合计不能超过原支出。见 PRD.md AC-09。"));
     }
     return postBalancedPair(tx, ctx, {
@@ -301,8 +328,8 @@ export function postRefund(
       source: null,
       linkedEntryId: null,
       parentEntryId: input.originalEntryId,
-      debit: { lineId: `${input.entryId}:dr`, accountId: input.cashAccountId, locked: locked.value },
-      credit: { lineId: `${input.entryId}:cr`, accountId: input.principalAccountId, locked: locked.value },
+      debit: { lineId: `${input.entryId}:dr`, accountId: input.cashAccountId, locked: refundCash },
+      credit: { lineId: `${input.entryId}:cr`, accountId: input.principalAccountId, locked: refundCategory },
     });
   }, (entry) => saved(ctx, entry));
 }

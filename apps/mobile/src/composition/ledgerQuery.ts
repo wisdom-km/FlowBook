@@ -1,6 +1,8 @@
+import { ASSISTANT_PERSONAL_SOURCE } from "@flowbook/core";
 import {
   entryDebitBase,
   summarizeDayFlow,
+  SUPPORTED_CURRENCIES,
   type ActorContext,
   type CurrencyCode,
   type DayFlowEntry,
@@ -27,6 +29,22 @@ export function rateLabel(rateE6: number): string {
 
 function fail(requestId: string, message: string): ScreenFailure {
   return { ok: false, requestId, message };
+}
+
+function pricing(source: string | null): EntryDetailModel["pricing"] {
+  if (!source?.startsWith('{"kind":"priced_settlement",')) return undefined;
+  try {
+    const item = JSON.parse(source) as Record<string, unknown>;
+    const currency = SUPPORTED_CURRENCIES.find(value => value === item.originalCurrency);
+    if (!currency || typeof item.originalMinor !== "number" || !Number.isSafeInteger(item.originalMinor) || item.originalMinor <= 0) return undefined;
+    return {
+      originalCurrency: currency, originalMinor: item.originalMinor, estimated: item.settlementKind === "estimated",
+      referenceDate: typeof item.rateDate === "string" ? item.rateDate : null,
+      referenceSource: typeof item.referenceSource === "string" ? item.referenceSource : null,
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 function badgeOf(entry: JournalEntry): EntryBadge | null {
@@ -132,7 +150,8 @@ export function searchLedger(
       const account = byId.get(item.accountId);
       return account !== undefined && !(isTransitionAccount(account.name) && !account.includeInNetWorth);
     });
-    const line = real ?? headline(lines.value);
+    const price = pricing(entry.source);
+    const line = price ? headline(lines.value) : real ?? headline(lines.value);
     if (line === null) {
       continue;
     }
@@ -155,6 +174,7 @@ export function searchLedger(
         accountName: account?.name ?? "",
         bankPresetCode: profile.ok ? profile.value.bankPresetCode : null,
         crossCurrency: line.currency !== base,
+        pricing: price,
       },
       flow: {
         txDate: entry.txDate,
@@ -213,6 +233,8 @@ export function readEntryDetail(
   }
   return {
     ok: true,
+    canRefund: entry.entryKind === "standard" && entry.categoryKind === "expense" && entry.approvalStatus === "posted" && entry.lockedAt === null,
+    ...(entry.entryKind === "standard" && entry.source === ASSISTANT_PERSONAL_SOURCE ? { canCorrectAssistantAmount: true as const } : {}),
     entryId: entry.id,
     description: entry.description,
     categoryId: entry.categoryId,
@@ -225,6 +247,7 @@ export function readEntryDetail(
     rateE6: line.exchangeRateE6,
     rateLabel: rateLabel(line.exchangeRateE6),
     suggestion,
+    pricing: pricing(entry.source),
     lines: lines.value.map((item) => ({
       accountName: names.get(item.accountId) ?? item.accountId,
       direction: item.direction,
